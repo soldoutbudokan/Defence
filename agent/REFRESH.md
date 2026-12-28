@@ -181,7 +181,9 @@ A card is warranted only if you can honestly answer all of these with yes:
 - Is there a concrete reason it is worth *their* time, tied to one of their topics?
 - Did you read the source yourself, and does it say what the card says?
 - Does it add variety? At most two cards in a run from one site, and no more than one
-  release note. If the last few cards all came from one site, look elsewhere first.
+  release note, and no more than one paper of which you could open only the abstract. New
+  preprints are the easiest thing to find and seldom the best: look first at posts by
+  people who built or measured something. If the last few cards all came from one site, look elsewhere first.
 - Is it free of rage bait, engagement bait and culture war, in both subject and tone?
 
 If the source is paywalled, unreachable, or thinner than its headline, drop it.
