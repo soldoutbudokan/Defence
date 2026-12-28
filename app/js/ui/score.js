@@ -16,8 +16,8 @@ function Delta({ now, prev, lowerBetter, neutral, unit = '' }) {
   const d = Math.round(now - prev);
   if (d === 0) return html`<span class="delta">same as last week</span>`;
   const good = lowerBetter ? d < 0 : d > 0;
-  if (neutral) return html`<span class="delta">${d > 0 ? '+' : ''}${d}${unit} vs last week</span>`;
-  return html`<span class=${cx('delta', good ? 'up' : 'down')}>${d > 0 ? '+' : ''}${d}${unit} vs last week</span>`;
+  if (neutral) return html`<span class="delta">${d > 0 ? '+' : '−'}${Math.abs(d)}${unit} vs last week</span>`;
+  return html`<span class=${cx('delta', good ? 'up' : 'down')}>${d > 0 ? '+' : '−'}${Math.abs(d)}${unit} vs last week</span>`;
 }
 
 export function ScoreView() {

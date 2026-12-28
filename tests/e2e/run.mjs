@@ -108,7 +108,7 @@ test('looking at another tab does not lose your place, and a skip is not a day k
   await H.swipe(page, 'right', { ms: 0 }); await settle(page);
   assert.equal(await page.evaluate(() => window.__defenceStore.get('state/progress').streak.n), 1);
   const here = await topTitle(page), segs = () => page.evaluate(() => [...document.querySelectorAll('.seg')].map((e) => e.className).join('|')), before = await segs();
-  await page.getByRole('button', { name: 'Train' }).first().click(); await page.clock.runFor(300);
+  await page.getByRole('button', { name: 'Train', exact: true }).first().click(); await page.clock.runFor(300);
   await page.getByRole('button', { name: 'Feed' }).first().click(); await page.clock.runFor(300);
   assert.equal(await topTitle(page), here); assert.equal(await segs(), before);
   await H.swipe(page, 'left', { ms: 0 }); await settle(page);
@@ -447,7 +447,7 @@ const TAG = (r) => (/^[2-6]$/.test(r) ? 1 : /^[789]$/.test(r) ? 0 : -1);
 const DRILLS = { ...plain, count: { on: true, unlocked: 5 }, french: { on: true, level: 'A1' }, games: { on: true }, srs: { on: true } };
 async function train(b, tile, extra = {}) {
   const o = await H.open(b, { seed: { 'state/profile': DRILLS, ...extra }, clock: T0 });
-  await o.page.getByRole('button', { name: 'Train' }).first().click();
+  await o.page.getByRole('button', { name: 'Train', exact: true }).first().click();
   await o.page.locator('.train-tile, .node-row', { hasText: tile }).first().click();
   await o.page.locator('.session .drill').waitFor();
   return o;
@@ -619,8 +619,8 @@ test('scoreboard adds up the week from the daily records', async (b) => {
   assert.equal((await v.locator('.hero-num .v').first().textContent()).trim(), '21');
   const tiles = await v.locator('.tiles2 .panel').allTextContents();
   assert.match(tiles[0], /^4\s*Twitter visits intercepted/);
-  assert.match(tiles[1], /^5\s*cards marked alpha/);
-  assert.match(tiles[2], /^10\s*facts reviewed/);
+  assert.match(tiles[1], /^5\s*Cards marked alpha/);
+  assert.match(tiles[2], /^10\s*Facts reviewed/);
   await v.getByRole('button', { name: 'Previous week' }).click();
   assert.equal((await v.locator('.hero-num .v').first().textContent()).trim(), '30');
 });
@@ -687,7 +687,7 @@ test('layout: cards at the length limit keep the source link and buttons clear, 
 test('layout: after a wrong answer the feedback and Continue are on screen on a small phone', async (b) => {
   for (const [w, h] of [[375, 667], [320, 568]]) {
     const { page } = await H.open(b, { device: { ...H.IPHONE, viewport: { width: w, height: h } }, seed: { 'state/profile': { ...plain, count: { on: true, unlocked: 5, level: 4 } } }, clock: T0 });
-    await page.getByRole('button', { name: 'Train' }).first().click();
+    await page.getByRole('button', { name: 'Train', exact: true }).first().click();
     await page.locator('.train-tile, .node-row', { hasText: 'Basic strategy' }).click(); await page.clock.runFor(400);
     let wrong = false;
     for (let k = 0; k < 12 && !wrong; k++) {

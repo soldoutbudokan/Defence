@@ -30,6 +30,10 @@ const placeOf = (el) => { const m = new DOMMatrix(getComputedStyle(el).transform
 
 export function Deck({ onToast, onStreak, paused, keep, goto }) {
   useStore();
+  const stageSeen = useRef(false);
+  // A finished deck, or one that had no cards, is not worth coming back to once there are some.
+  if (keep.current && !stageSeen.current) { const k = keep.current; if ((k.index >= k.queue.slots.length || !k.queue.feedCount) && model.currentDeck().feedCount > 0) keep.current = null; }
+  stageSeen.current = true;
   const [queue, setQueue] = useState(() => keep.current?.queue || model.currentDeck());
   const [index, setIndex] = useState(() => keep.current?.index || 0);
   const [marks, setMarks] = useState(() => keep.current?.marks || {});           // slot key -> 'alpha' | 'slop' | 'done'
