@@ -41,6 +41,12 @@ export function FrenchDrill({ active, next, kind: forced }) {
     setXp((x) => x + res.gained);
     return res;
   };
+  const onOverrule = (res) => {
+    const r = model.overrule('french', res.before);
+    model.noteWeak('weakFr', ex.item.id, true);
+    setMarks((m) => m.map((v, k) => (k === m.length - 1 ? 'ok' : v)));
+    setXp((x) => x + r.gained - res.gained);
+  };
   const advance = () => { stopSpeaking(); setI((n) => n + 1); };
   const steps = burst.map((_, k) => marks[k] || (k === i ? 'cur' : ''));
   const level = F.levelFromSkill(model.skill('french').skill);
@@ -49,11 +55,13 @@ export function FrenchDrill({ active, next, kind: forced }) {
     <${Shell} kind="french" icon=${I.fr} name="French" sub=${done ? `Level ${level}` : `${KIND[ex.kind]} · ${ex.item.level}`} skillId="french" steps=${steps}
       foot=${done ? html`<${Continue} onClick=${next} />` : null}>
       ${done ? html`<${Summary} right=${marks.filter((m) => m === 'ok').length} total=${burst.length} xp=${xp} />`
-        : html`<${Exercise} key=${i} ex=${ex} active=${active} accent=${p.french.accent} onResult=${onResult} advance=${advance} />`}
+        : html`<${Exercise} key=${i} ex=${ex} active=${active} accent=${p.french.accent} onResult=${onResult} onOverrule=${onOverrule} advance=${advance} />`}
     <//>`;
 }
 
-function Exercise({ ex, active, accent, onResult, advance }) {
+function Exercise({ ex, active, accent, onResult, onOverrule, advance }) {
+  const [silent, setSilent] = useState(false);
+  const [overruled, setOverruled] = useState(false);
   const [result, setResult] = useState(null);
   const [picked, setPicked] = useState(null);
   const [typed, setTyped] = useState('');
@@ -65,7 +73,7 @@ function Exercise({ ex, active, accent, onResult, advance }) {
   const listen = ex.kind === 'listen';
   const typing = ex.mode === 'type';
 
-  const say = async (rate = 1) => { setPlaying(true); await speakFrench(item.fr, { rate, accent }); setPlaying(false); };
+  const say = async (rate = 1) => { setPlaying(true); const ok = await speakFrench(item.fr, { rate, accent }); setPlaying(false); if (!ok) setSilent(true); };
   // Autoplay needs a prior tap; by the time a drill card is on top there has been one.
   useEffect(() => { if (listen && active) { const t = setTimeout(() => say(1), 350); return () => clearTimeout(t); } return undefined; }, [active]);
   useEffect(() => { if (typing && active && window.matchMedia('(pointer: fine)').matches) input.current?.focus({ preventScroll: true }); }, [active]);
@@ -96,6 +104,7 @@ function Exercise({ ex, active, accent, onResult, advance }) {
       <div class="center" style="flex:none;padding:4px 0 2px">
         <button class=${cx('speak', playing && 'playing')} onClick=${() => say(1)} aria-label="Play the sentence" data-nodrag><${I.speaker} /></button>
         <button class="linkish" onClick=${() => say(0.72)} data-nodrag>Slower</button>
+        ${silent ? html`<p class="note" style="text-align:center">No sound came out on this device. Read it instead:<br/><span class="fr" style="font-size:18px;color:var(--ink)">${item.fr}</span></p>` : null}
       </div>` : html`
       <div><div class="prompt">${ex.kind === 'vocab' ? 'What does this mean?' : ex.kind === 'build' ? 'Build this in French' : 'How do you say…'}</div>
         <div class=${cx('read', ex.kind === 'vocab' && 'big')} style="margin-top:4px">${ex.prompt}</div></div>`}
@@ -119,7 +128,9 @@ function Exercise({ ex, active, accent, onResult, advance }) {
       <${Verdict} ok=${result.ok} xp=${result.gained}
         title=${result.ok ? (check?.accentOnly ? 'Right. Mind the accents:' : check?.typo ? 'Right, with a typo:' : 'Correct.') : 'Correct answer:'}>
         ${ex.kind === 'vocab' ? html`<span class="more fr">${item.fr} = ${item.en}</span>` : html`<span class="more fr">${item.fr}</span><span class="more">${item.en}</span>`}
-        ${item.focus && !result.ok ? html`<span class="more" style="margin-top:4px">${item.focus}</span>` : null}
+        ${item.focus && !result.ok && !overruled ? html`<span class="more" style="margin-top:4px">${item.focus}</span>` : null}
+        ${overruled ? html`<span class="more" style="margin-top:4px">Counted as right.</span>` : null}
       <//>
+      ${typing && !listen && !result.ok && !overruled ? html`<button class="linkish" style="align-self:center" data-nodrag onClick=${() => { setOverruled(true); onOverrule(result); }}>My answer was also right</button>` : null}
       ${!result.ok || check?.accentOnly || check?.typo ? html`<div class="drill-foot" style="padding:0 0 16px"><${Continue} onClick=${advance} /></div>` : html`<div style="height:6px"></div>`}` : null}`;
 }

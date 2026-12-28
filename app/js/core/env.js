@@ -18,9 +18,21 @@ function browserVoice(accent) {
   return voices.find((v) => v.lang === want) || voices.find((v) => v.lang?.replace('_', '-').startsWith(want.slice(0, 2) + '-')) || voices.find((v) => v.lang?.startsWith('fr')) || null;
 }
 
+// True only when there is something that can actually pronounce French: the
+// artifact's speech service, or a French voice installed in this browser.
+// Browsers load their voice list late, so wait briefly for it.
 export async function canSpeak() {
   if (await getClaudeTts()) return true;
-  return typeof window.speechSynthesis !== 'undefined';
+  const synth = window.speechSynthesis;
+  if (!synth) return false;
+  if (!synth.getVoices().length) {
+    await new Promise((resolve) => {
+      const done = () => { synth.removeEventListener?.('voiceschanged', done); resolve(); };
+      synth.addEventListener?.('voiceschanged', done);
+      setTimeout(done, 1200);
+    });
+  }
+  return !!browserVoice('fr-CA');
 }
 
 // Speaks French text. Resolves when finished, or immediately if it can't.

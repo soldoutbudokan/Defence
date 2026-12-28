@@ -498,42 +498,99 @@ export function drillRunning(level, rng) {
 }
 
 /**
- * True-count conversion drill.
- * Levels 1-2: 2 decks, whole decks left, exact division (level 2 adds negatives).
- * Levels 3-4: 6 decks, whole decks, exact division (level 4 adds negatives).
+ * The largest |running count| that `cardsSeen` cards dealt from `totalDecks`
+ * decks can produce. Each deck has 20 low cards (+1), 20 high cards (-1) and
+ * 12 neutral ones, so the count is at most one per card dealt, at most the 20
+ * per deck that exist, and, deep in the shoe, at most the number of cards
+ * still undealt (the dealt part must by then contain cards of the other sign).
+ */
+export function maxRunningCount(totalDecks, cardsSeen) {
+  const total = totalDecks * 52;
+  const n = Math.min(total, Math.max(0, cardsSeen));
+  return Math.max(0, Math.min(n, 20 * totalDecks, total - n));
+}
+
+// A running count a player would actually meet: within 2.5 standard
+// deviations of zero for that many cards dealt without replacement.
+function plausibleRunning(totalDecks, cardsSeen) {
+  const total = totalDecks * 52;
+  const sd = Math.sqrt((cardsSeen * (40 / 52) * (total - cardsSeen)) / (total - 1));
+  return Math.min(maxRunningCount(totalDecks, cardsSeen), Math.ceil(2.5 * sd));
+}
+
+/**
+ * True-count conversion drill. Every state is one a real shoe can be in:
+ * some cards have been dealt (decks remaining is always less than the shoe),
+ * the discard tray (`cardsSeen`) agrees with `decksRemaining` at the drill's
+ * `precision`, and the running count is reachable from the cards dealt
+ * (see maxRunningCount) and not freakishly large for that depth.
+ *
+ * Levels 1-2: 2 decks; 1, ½ or 1½ decks left; exact division (level 2 adds negatives).
+ * Levels 3-4: 6 decks, whole decks left, exact division (level 4 adds negatives).
  * Levels 5-6: 6 or 8 decks, whole decks, inexact division (level 6 adds negatives).
- * Levels 7-10: 6 or 8 decks, half decks, awkward running counts of either sign.
- * → {running, totalDecks, cardsSeen, decksRemaining, answer, options?, level}
+ * Levels 7-8: 6 or 8 decks, half-deck estimates, awkward counts of either sign.
+ * Levels 9-10: 6 or 8 decks, quarter-deck estimates, awkward counts of either sign.
+ *
+ * The answer is trueCount(running, decksRemaining): floored (see trueCount).
+ * → {running, totalDecks, cardsSeen, decksRemaining, decksDealt, precision, answer, options?, level}
  */
 export function drillTrue(level, rng) {
   const L = clampLevel(level);
+  const precision = L >= 9 ? 0.25 : 0.5;
   let totalDecks;
   let rem;
-  let running;
-  if (L <= 4) {
-    totalDecks = L <= 2 ? 2 : 6;
-    rem = L <= 2 ? randInt(rng, 1, 2) : randInt(rng, 1, 5);
-    const q = L === 1 ? randInt(rng, 0, 4) : L === 2 ? randInt(rng, -3, 5) : L === 3 ? randInt(rng, 0, 5) : randInt(rng, -5, 6);
-    running = q * rem;
+  if (L <= 2) {
+    totalDecks = 2;
+    rem = pick(rng, L === 1 ? [1, 1, 0.5] : [1, 1, 0.5, 1.5]);
+  } else if (L <= 4) {
+    totalDecks = 6;
+    rem = randInt(rng, 1, 5);
   } else {
     totalDecks = pick(rng, [6, 8]);
     if (L <= 6) rem = randInt(rng, 2, totalDecks - 1);
-    else {
+    else if (L <= 8) {
       // Half-deck resolution; favour a genuine half so the division is awkward.
-      const whole = randInt(rng, 0, totalDecks - 1);
-      rem = rng() < 0.7 ? whole + 0.5 : Math.max(1, whole);
+      const whole = randInt(rng, 1, totalDecks - 1);
+      rem = rng() < 0.7 ? whole + 0.5 : whole;
+    } else {
+      // Quarter-deck resolution: mostly ¼ and ¾, some halves.
+      const whole = randInt(rng, 1, totalDecks - 1);
+      const r = rng();
+      rem = whole + (r < 0.35 ? 0.25 : r < 0.7 ? -0.25 : r < 0.92 ? 0.5 : 0);
     }
-    const lo = L === 5 ? 1 : Math.max(-30, Math.ceil(-6 * rem));
-    const hi = Math.min(30, Math.floor(8 * rem));
-    running = randInt(rng, lo, hi);
-    // Prefer counts that do not divide evenly.
-    for (let i = 0; i < 6 && Number.isInteger(running / rem); i++) running = randInt(rng, lo, hi);
   }
+
+  // The discard tray: the dealt decks, give or take a few cards, but never so
+  // far off that the estimate would round to a different number of decks.
+  const jitter = precision === 0.25 ? 4 : 8;
   const base = Math.round((totalDecks - rem) * 52);
-  const cardsSeen = Math.min(totalDecks * 52 - 1, Math.max(0, base + randInt(rng, -8, 8)));
-  const decksRemaining = decksRemainingFromDiscards(totalDecks, cardsSeen, 0.5);
+  let cardsSeen = Math.min(totalDecks * 52 - 1, Math.max(1, base + randInt(rng, -jitter, jitter)));
+  if (decksRemainingFromDiscards(totalDecks, cardsSeen, precision) !== rem) cardsSeen = base;
+  const decksRemaining = decksRemainingFromDiscards(totalDecks, cardsSeen, precision);
+
+  // Running counts this state can show.
+  const bound = plausibleRunning(totalDecks, cardsSeen);
+  const negatives = L !== 1 && L !== 3 && L !== 5;
+  const exact = L <= 4;
+  const hi = exact ? bound : Math.min(bound, 30, Math.floor(8 * decksRemaining));
+  const lo = !negatives ? (L === 5 ? 1 : 0) : exact ? -bound : -Math.min(bound, 30, Math.floor(6 * decksRemaining));
+  const maxQuotient = L <= 2 ? 5 : 6;
+  const all = [];
+  for (let r = lo; r <= hi; r++) all.push(r);
+  const divides = (r) => Number.isInteger(r / decksRemaining);
+  let pool;
+  if (exact) pool = all.filter((r) => divides(r) && Math.abs(r / decksRemaining) <= maxQuotient);
+  else {
+    // Prefer counts that do not divide evenly; fall back to any non-zero one.
+    pool = all.filter((r) => !divides(r));
+    if (!pool.length) pool = all.filter((r) => r !== 0);
+  }
+  const running = pool.length ? pick(rng, pool) : 0;
+
   const answer = trueCount(running, decksRemaining);
-  const out = { running, totalDecks, cardsSeen, decksRemaining, answer, level: L };
+  const out = {
+    running, totalDecks, cardsSeen, decksRemaining, decksDealt: totalDecks - decksRemaining, precision, answer, level: L,
+  };
   if (L <= 4) {
     const opts = new Set([answer]);
     for (const c of shuffle(rng, [answer - 1, answer + 1, answer - 2, answer + 2, running, -answer, answer + 3])) {

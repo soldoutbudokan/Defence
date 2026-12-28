@@ -1,10 +1,10 @@
 // Builds the finite deck for one refresh window.
 //
-// A deck is: the unseen feed cards that survived ranking (capped), with one
-// drill slot after every two of them. Each drill type can be played at most
-// once per window in the deck, so the deck always ends. When there is
-// nothing new, the deck is just the drills not yet done this window, and
-// then the "caught up" card.
+// A deck is: the unseen feed cards that survived ranking (capped per window),
+// with one drill slot after every two of them. Each drill type can be played
+// at most once per window in the deck, so the deck always ends. When there
+// is nothing new the deck is empty and goes straight to the end card; the
+// one exception is the first visit of the day, which gets a warm-up round.
 
 export const WINDOW_MS = 20 * 60 * 1000;
 export const MAX_FEED = 10;
@@ -16,9 +16,19 @@ export const nextWindowAt = (now) => (windowId(now) + 1) * WINDOW_MS;
 // opts: {feed: Card[] (ranked, unseen), now, drills: {srs: bool,...},
 //        done: {srs: 1,...} for this window, srsDue: number, gameId}
 export function buildDeck(opts) {
-  const { feed = [], drills = {}, done = {}, srsDue = 0 } = opts;
-  const cards = feed.slice(0, MAX_FEED);
-  const pending = DRILL_ORDER.filter((k) => drills[k] !== false && !done[k] && (k !== 'srs' || srsDue > 0));
+  const { feed = [], drills = {}, done = {}, srsDue = 0, shownThisWindow = 0, warmup = false, rotate = 0 } = opts;
+  // At most MAX_FEED cards in any one 20-minute window, however large the
+  // backlog: the rest wait for the next window instead of a "show more".
+  const cards = feed.slice(0, Math.max(0, MAX_FEED - shownThisWindow));
+  // Start from a different drill each time so a short deck does not always
+  // offer the same one.
+  const order = DRILL_ORDER.map((_, i) => DRILL_ORDER[(i + rotate) % DRILL_ORDER.length]);
+  let pending = order.filter((k) => drills[k] !== false && !done[k] && (k !== 'srs' || srsDue > 0));
+  // Drills ride along with cards: one for every two cards (at least one).
+  // With no cards there are none, except the day's first warm-up round, so
+  // an empty refresh is never a fresh reason to stay.
+  if (!cards.length) pending = warmup ? pending : [];
+  else pending = pending.slice(0, Math.max(1, Math.ceil(cards.length / 2)));
   const out = [];
   let di = 0;
   cards.forEach((c, i) => {

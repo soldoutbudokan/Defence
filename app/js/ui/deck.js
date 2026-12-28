@@ -124,7 +124,7 @@ export function Deck({ onToast, paused }) {
         const b = stage.current.getBoundingClientRect();
         burst(b.right - 40, b.top + b.height * 0.4, 12);
       }
-      if (ev && ev.event !== 'kept') onToast?.({ streak: ev });
+      if (ev && ev.event !== 'kept') onToast?.({ streak: ev, undo: () => undo(slot) });
       else onToast?.({ text: r === 'alpha' ? 'Marked alpha' : r === 'slop' ? 'Marked slop' : 'Skipped', undo: () => undo(slot) });
     } else {
       model.markDrillDone(slot.type, slot.game);
@@ -149,8 +149,10 @@ export function Deck({ onToast, paused }) {
     if (e.button != null && e.button !== 0) return;
     const t = e.target;
     if (t.closest('input, textarea, select, [data-nodrag]')) return;
+    // Inside a scrolling region a sideways drag still rates the card; an
+    // up-and-down one is left to the browser as a scroll.
     const sc = t.closest('[data-scroll]');
-    if (sc && sc.scrollHeight > sc.clientHeight + 2) return;
+    g.scrolls = !!(sc && sc.classList.contains('scrolls'));
     g.id = e.pointerId; g.x0 = e.clientX; g.y0 = e.clientY; g.axis = null; g.active = true; g.moved = false;
     g.samples = [{ t: e.timeStamp, x: e.clientX, y: e.clientY }];
   }
@@ -160,6 +162,7 @@ export function Deck({ onToast, paused }) {
     if (!g.axis) {
       if (Math.abs(dx) < SLOP_PX && Math.abs(dy) < SLOP_PX) return;
       g.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (g.axis === 'y' && g.scrolls) { g.active = false; g.axis = null; return; }
       g.moved = true;
       try { stage.current.setPointerCapture(g.id); } catch { /* fine */ }
       stage.current.classList.remove('settling', 'advancing');
@@ -182,10 +185,10 @@ export function Deck({ onToast, paused }) {
     let dir = null, v = 0;
     if (g.axis === 'x' && isFeed) {
       v = vx;
-      if (Math.abs(dx) > w * 0.3 || (Math.abs(vx) > 0.45 && Math.abs(dx) > 28 && Math.sign(vx) === Math.sign(dx))) dir = dx > 0 ? 'alpha' : 'slop';
+      if (Math.abs(dx) > w * 0.3 || (Math.abs(vx) > 0.5 && Math.abs(dx) > 56 && Math.sign(vx) === Math.sign(dx))) dir = dx > 0 ? 'alpha' : 'slop';
     } else if (g.axis === 'y') {
       v = vy;
-      if (dy < -130 || (vy < -0.45 && dy < -28)) dir = 'skip';
+      if (dy < -130 || (vy < -0.5 && dy < -64)) dir = 'skip';
     }
     // Swallow the click that follows a drag.
     const kill = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
@@ -194,6 +197,20 @@ export function Deck({ onToast, paused }) {
     if (dir) commit(dir, v); else settle();
   }
   function cancel(e) { if (g.active && e.pointerId === g.id) { g.active = false; if (g.axis) settle(); } }
+
+  // Mark scroll regions that actually overflow, so only those take vertical
+  // touch (see [data-scroll].scrolls in the stylesheet).
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return undefined;
+    const mark = () => el.querySelectorAll('[data-scroll]').forEach((sc) => sc.classList.toggle('scrolls', sc.scrollHeight > sc.clientHeight + 2));
+    mark();
+    const mo = new MutationObserver(mark);
+    mo.observe(el, { childList: true, subtree: true, characterData: true });
+    const ro = new ResizeObserver(mark);
+    ro.observe(el);
+    return () => { mo.disconnect(); ro.disconnect(); };
+  }, []);
 
   // ----------------------------------------------------------- keyboard
   // Layout effect: re-bound before the browser handles the next key.

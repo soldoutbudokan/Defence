@@ -17,14 +17,19 @@ export function levelFromSkill(skill) {
 
 // ───────────────────────── text helpers ─────────────────────────
 
-/** Lowercase, trim, collapse spaces, straighten apostrophes, drop final punctuation. */
+/**
+ * Lowercase, trim, collapse spaces, straighten apostrophes and dashes, close
+ * up "j' ai", drop final punctuation.
+ */
 export function normalize(s) {
   return String(s ?? '')
     .normalize('NFC')
     .toLowerCase()
-    .replace(/[\u2019\u2018\u02bc\u0060\u00b4]/g, "'")
+    .replace(/[\u2019\u2018\u02bc\u0060\u00b4\u2032]/g, "'")
+    .replace(/[\u2010\u2011\u2012\u2013\u2014\u2212]/g, '-')
     .replace(/[\u00a0\u202f\u2009]/g, ' ')
     .replace(/\s+/g, ' ')
+    .replace(/(\p{L})' (?=\p{L})/gu, "$1'")
     .trim()
     .replace(/[\s.?!…:;,]+$/u, '');
 }
@@ -38,18 +43,173 @@ export function stripAccents(s) {
     .normalize('NFC');
 }
 
-// Comparison key: normalize, then ignore internal punctuation (a missing
-// comma in a dictation is not a French mistake worth failing).
-function key(s) {
-  return normalize(s).replace(/[,;:!?.…«»"()]/g, ' ').replace(/\s+/g, ' ').trim();
+// ── numbers ──
+const UNITS = ['zéro', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit', 'neuf', 'dix', 'onze',
+  'douze', 'treize', 'quatorze', 'quinze', 'seize', 'dix-sept', 'dix-huit', 'dix-neuf'];
+const TENS = { 2: 'vingt', 3: 'trente', 4: 'quarante', 5: 'cinquante', 6: 'soixante' };
+
+/** A whole number 0–999 999 spelled out in French ("quatre-vingt-onze"). */
+export function numberToFrench(n) {
+  n = Math.trunc(Number(n));
+  if (!Number.isFinite(n) || n < 0 || n > 999999) return String(n);
+  if (n < 20) return UNITS[n];
+  if (n < 70) {
+    const t = Math.floor(n / 10), u = n % 10;
+    if (u === 0) return TENS[t];
+    return u === 1 ? `${TENS[t]} et un` : `${TENS[t]}-${UNITS[u]}`;
+  }
+  if (n < 80) return n === 71 ? 'soixante et onze' : `soixante-${UNITS[n - 60]}`;
+  if (n < 100) return n === 80 ? 'quatre-vingts' : `quatre-vingt-${UNITS[n - 80]}`;
+  if (n < 1000) {
+    const h = Math.floor(n / 100), r = n % 100;
+    const head = h === 1 ? 'cent' : `${UNITS[h]} cent`;
+    if (r === 0) return h === 1 ? 'cent' : `${head}s`;
+    return `${head} ${numberToFrench(r)}`;
+  }
+  const k = Math.floor(n / 1000), r = n % 1000;
+  const head = k === 1 ? 'mille' : `${numberToFrench(k).replace(/cents$/, 'cent').replace(/vingts$/, 'vingt')} mille`;
+  return r === 0 ? head : `${head} ${numberToFrench(r)}`;
 }
-// Looser key: no accents, hyphens read as spaces ("peux tu" ~ "peux-tu").
+
+// Digits → words, so "6" and "six" compare equal. Clock times first:
+// "18 h", "18h", "18 h 30", "18h30", "18:30" → "dix-huit heures (trente)".
+function spellNumbers(s) {
+  const hours = (h, m) => {
+    const hh = Number(h);
+    const head = hh === 1 ? 'une heure' : `${numberToFrench(hh)} heures`;
+    return m && Number(m) ? `${head} ${numberToFrench(Number(m))}` : head;
+  };
+  return s
+    .replace(/(?<![\d\p{L}])(\d{1,2}) ?(?:h|:) ?(\d{2})(?![\d\p{L}])/gu, (_, h, m) => hours(h, m))
+    .replace(/(?<![\d\p{L}])(\d{1,2}) ?h(?![\p{L}\d])/gu, (_, h) => hours(h))
+    .replace(/(?<![\d\p{L}])1 (?=heure(?!\p{L}))/gu, 'une ')
+    .replace(/(?<![\d\p{L}])(\d+) ?min(?![\p{L}\d])/gu, '$1 minutes')
+    .replace(/(?<![\d\p{L}])1 ?er(?![\p{L}\d])/gu, 'premier')
+    .replace(/(?<![\d\p{L}])1 ?(?:re|ère)(?![\p{L}\d])/gu, 'première')
+    .replace(/(?<![\d\p{L}.,])\d{1,6}(?![\d\p{L}]|[.,]\d)/gu, (d) => numberToFrench(Number(d)));
+}
+
+// Spoken contractions written out, so both spellings compare equal:
+// "t'as" = "tu as", "y a" = "il y a" (only where "il" is simply dropped).
+function expandContractions(s) {
+  return s
+    .replace(/(^|[\s,;:.!?…(«"])t'(as|es|avais|étais|etais|auras|aurais|seras|serais|iras|allais)(?![\p{L}'-])/gu, '$1tu $2')
+    .replace(/(^|[,;:.!?…] ?)y (a|avait|aura|aurait|en a)(?![\p{L}'-])/gu, '$1il y $2');
+}
+
+// Spelling variants that are the same word.
+const SAME_WORD = [
+  [/(?<![\p{L}'-])clef(s?)(?![\p{L}'-])/gu, 'clé$1'],
+  [/(?<![\p{L}'-])weekend(s?)(?![\p{L}'-])/gu, 'week-end$1'],
+  [/(?<![\p{L}'-])(?:email|e-mail)(s?)(?![\p{L}'-])/gu, 'mail$1'],
+  [/(?<![\p{L}'-])okay(?![\p{L}'-])/gu, 'ok'],
+  [/(?<![\p{L}'-])(?:çà)(?![\p{L}'-])/gu, 'ça'],
+];
+
+// Comparison key: normalize, spell out numbers, write out contractions, then
+// ignore internal punctuation (a missing comma is not a French mistake worth
+// failing). The ligature œ is not on most keyboards: "soeur" is "sœur".
+function key(s) {
+  let k = normalize(s).replace(/œ/g, 'oe').replace(/æ/g, 'ae');
+  k = expandContractions(spellNumbers(k));
+  for (const [re, to] of SAME_WORD) k = k.replace(re, to);
+  return k.replace(/[,;:!?.…«»"()]/g, ' ').replace(/ -+ /g, ' ').replace(/\s+/g, ' ').trim();
+}
+// Hyphens read as spaces ("peux tu" ~ "peux-tu", "week end" ~ "week-end").
+function hyphenKey(k) {
+  return k.replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+}
+// Looser key: no accents either.
 function looseKey(s) {
-  return stripAccents(key(s)).replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+  return stripAccents(hyphenKey(key(s)));
 }
 
 function candidates(item) {
   return [item.fr, ...(item.alt || [])];
+}
+
+// ── optional "ne" ──
+// Dropping "ne" is normal in speech. It is accepted for a sentence only when
+// its data already accepts it (one rendering is another minus its "ne");
+// then it is accepted in every rendering of that sentence.
+const NEGATORS = /(?:^| )(?:pas|plus|rien|jamais|personne|aucun|aucune|que|ni|guère|nulle)(?: |$)|(?:^| )qu'/;
+function dropNe(k) {
+  return k.split(' ').filter((w) => w !== 'ne').map((w) => w.replace(/^n'/, '').replace(/^(qu|lorsqu|puisqu)'on n'/, "$1'on ")).join(' ');
+}
+const hasNe = (k) => /(?:^| )(?:ne |n')/.test(k);
+
+const itemCache = new WeakMap();
+// Everything checkTyped needs about an item, computed once:
+// [{text, k (key), informal}] with ne-less variants added where allowed.
+function prepared(item) {
+  let p = itemCache.get(item);
+  if (p) return p;
+  const cands = candidates(item);
+  const keys = cands.map(key);
+  const keySet = new Set(keys);
+  const neOptional = keys.some((k) => hasNe(k) && dropNe(k) !== k && keySet.has(dropNe(k)));
+  const informalItem = (item.tags || []).includes('informal');
+  const list = [];
+  const seen = new Map();
+  const add = (text, k, informal) => {
+    // Renderings that compare equal ("clés" / "clefs") share one entry.
+    const had = seen.get(k);
+    if (had) {
+      if (!had.texts.includes(text)) had.texts.push(text);
+      had.informal = had.informal || informal;
+      return;
+    }
+    const entry = { text, texts: [text], k, h: hyphenKey(k), loose: stripAccents(hyphenKey(k)), informal };
+    seen.set(k, entry);
+    list.push(entry);
+  };
+  // A rendering that has dropped its "ne" (or is tagged so) is informal:
+  // "j'sais pas" style spellings are accepted against those only.
+  const neLess = (k) => !hasNe(k) && NEGATORS.test(k);
+  cands.forEach((text, i) => add(text, keys[i], informalItem || (neOptional && neLess(keys[i]))));
+  if (neOptional) {
+    cands.forEach((text, i) => {
+      if (!hasNe(keys[i])) return;
+      // Each "ne" may be dropped on its own.
+      const words = keys[i].split(' ');
+      const spots = words.map((w, j) => (w === 'ne' || w.startsWith("n'") ? j : -1)).filter((j) => j >= 0);
+      for (let mask = 1; mask < 1 << Math.min(spots.length, 4); mask++) {
+        const out = words.map((w, j) => {
+          const at = spots.indexOf(j);
+          if (at < 0 || at > 3 || !(mask & (1 << at))) return w;
+          return w === 'ne' ? '' : w.slice(2);
+        }).filter(Boolean).join(' ');
+        add(text, out, true);
+      }
+    });
+  }
+  // "il y a" is often written "y a" in the middle of a sentence too
+  // ("il est parti y a dix minutes"); the start-of-clause case is in key().
+  for (const c of [...list]) {
+    const short = c.k.replace(/(^| )il y (?=(?:a|avait|aura|aurait|en a)(?: |$))/g, '$1y ');
+    if (short !== c.k) for (const text of c.texts) add(text, short, c.informal);
+  }
+  p = { list, neOptional };
+  itemCache.set(item, p);
+  return p;
+}
+
+// The ways a typed answer may be read. Each is {k, informalOnly}.
+function readings(input) {
+  const k = key(input);
+  const out = [{ k, informalOnly: false }];
+  // "1" was spelled "un"; before a feminine noun it is "une".
+  if (/\d/.test(normalize(input)) && /(?:^| )un(?: |$)/.test(k)) {
+    const digits = normalize(input).replace(/(?<![\d\p{L}])1(?![\d\p{L}])/gu, 'une');
+    const k2 = key(digits);
+    if (k2 !== k) out.push({ k: k2, informalOnly: false });
+  }
+  // "j'sais", "j'suis", "j'peux": the dropped e of "je" before a consonant.
+  for (const r of [...out]) {
+    const j = r.k.replace(/(^| )j'(?=[bcdfgjklmnpqrstvwxz])/g, '$1je ').replace(/(^| )chais(?= )/g, '$1je sais');
+    if (j !== r.k) out.push({ k: j, informalOnly: true });
+  }
+  return out;
 }
 
 /** Damerau-Levenshtein (optimal string alignment) distance. */
@@ -93,8 +253,8 @@ function getLexicon() {
 // edit, inside a word of ≥ 5 letters, the typed word is not itself a real
 // word, and the slip is not in the last two letters (French endings carry
 // the grammar: parle/parles/parlent, allé/allée, petit/petite).
-function isTypoOf(input, target) {
-  const a = looseKey(input), b = looseKey(target);
+// Both arguments are loose keys.
+function isTypoOf(a, b) {
   if (b.length < 12) return false;
   const wa = a.split(' '), wb = b.split(' ');
   if (wa.length !== wb.length) return false;
@@ -119,25 +279,86 @@ function isTypoOf(input, target) {
 }
 
 /**
- * Check a typed answer.
- * @returns {{ok:boolean, exact:boolean, accentOnly:boolean, typo:boolean, best:string}}
+ * Check a typed answer against the sentence and its accepted renderings.
+ *
+ * Accepted as the same answer: capitals, punctuation, spacing, apostrophe and
+ * dash styles; digits for spelled numbers and "h" clock times (6 = six,
+ * 18 h = dix-huit heures); œ typed as oe; "t'as" for "tu as" and "y a" for
+ * "il y a"; a dropped "ne" where the sentence's data already allows one.
+ * Accepted with a flag: a missing hyphen (`hyphen`), missing or wrong accents
+ * (`accentOnly`), one slip inside a long word (`typo`).
+ *
+ * @returns {{ok:boolean, exact:boolean, accentOnly:boolean, typo:boolean, hyphen:boolean, best:string}}
  */
 export function checkTyped(input, item) {
-  const cands = candidates(item);
-  const k = key(input);
-  const res = (ok, exact, accentOnly, typo, best) => ({ ok, exact, accentOnly, typo, best });
-  if (!k) return res(false, false, false, false, item.fr);
-  for (const c of cands) if (key(c) === k) return res(true, true, false, false, c);
-  const lk = looseKey(input);
-  for (const c of cands) if (looseKey(c) === lk) return res(true, false, true, false, c);
-  for (const c of cands) if (isTypoOf(input, c)) return res(true, false, false, true, c);
+  const res = (ok, exact, accentOnly, typo, best, hyphen = false) => ({ ok, exact, accentOnly, typo, hyphen, best });
+  const reads = readings(input);
+  // Of renderings that compare equal, show the one spelled as it was typed.
+  const typedAs = normalize(input);
+  const shown = (c) => c.texts.find((t) => normalize(t) === typedAs) || c.text;
+  if (!reads[0].k) return res(false, false, false, false, item.fr);
+  const { list } = prepared(item);
+  const usable = (r, c) => !r.informalOnly || c.informal;
+  for (const r of reads) for (const c of list) if (usable(r, c) && c.k === r.k) return res(true, true, false, false, shown(c));
+  for (const r of reads) {
+    const h = hyphenKey(r.k);
+    for (const c of list) if (usable(r, c) && c.h === h) return res(true, false, false, false, c.text, true);
+  }
+  for (const r of reads) {
+    const l = stripAccents(hyphenKey(r.k));
+    for (const c of list) if (usable(r, c) && c.loose === l) return res(true, false, true, false, c.text);
+  }
+  for (const r of reads) {
+    const l = stripAccents(hyphenKey(r.k));
+    for (const c of list) if (usable(r, c) && isTypoOf(l, c.loose)) return res(true, false, false, true, c.text);
+  }
   // Wrong: show the accepted rendering closest to what was typed.
+  const lk = stripAccents(hyphenKey(reads[0].k));
   let best = item.fr, bestD = Infinity;
-  for (const c of cands) {
-    const d = editDistance(lk, looseKey(c));
-    if (d < bestD) { bestD = d; best = c; }
+  for (const c of list) {
+    // The length difference is a floor on the distance: skip hopeless ones.
+    if (Math.abs(lk.length - c.loose.length) >= bestD) continue;
+    const d = editDistance(lk, c.loose);
+    if (d < bestD) { bestD = d; best = c.text; }
   }
   return res(false, false, false, false, best);
+}
+
+// Word-level edit distance, capped: 0, 1 or 2 (meaning "2 or more").
+function wordDistance(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return 2;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  let x = a.length - 1, y = b.length - 1;
+  while (x >= i && y >= i && a[x] === b[y]) { x--; y--; }
+  // What is left between the common prefix and suffix.
+  const restA = x - i + 1, restB = y - i + 1;
+  if (restA === 0 && restB === 0) return 0;
+  return restA <= 1 && restB <= 1 ? 1 : 2;
+}
+
+/**
+ * Was a rejected answer close enough that the learner may plausibly be right
+ * (so the UI can offer "I was right")? True when, against any accepted
+ * rendering, the answer differs by one word (changed, missing or extra) or
+ * by a small edit distance (at most 3 characters and 15% of the length).
+ * False for an empty answer or one that is nowhere near.
+ */
+export function nearMiss(typed, item) {
+  if (!item) return false;
+  const reads = readings(typed);
+  if (!reads[0].k) return false;
+  const { list } = prepared(item);
+  for (const r of reads) {
+    const l = stripAccents(hyphenKey(r.k));
+    const words = l.split(' ');
+    for (const c of list) {
+      if (wordDistance(words, c.loose.split(' ')) <= 1) return true;
+      const limit = Math.min(3, Math.max(1, Math.floor(c.loose.length * 0.15)));
+      if (Math.abs(l.length - c.loose.length) <= limit && editDistance(l, c.loose) <= limit) return true;
+    }
+  }
+  return false;
 }
 
 const EDGE_PUNCT = /^[\s,.;:!?…«»"()]+|[\s,.;:!?…«»"()]+$/gu;
@@ -254,29 +475,88 @@ function sentenceOptions(item, rng) {
   return shuffle(rng, [item.fr, ...chosen.map((c) => c.fr)]);
 }
 
-function vocabOptions(item, frToEn, rng) {
+// ── vocabulary distractors ──
+// Two entries "conflict" when a learner could defend either as the answer to
+// the other's prompt: same French or English, a shared word in their English
+// glosses (toujours "always; still" / encore "still; again"), or a shared
+// `syn` group in the data. Conflicting entries are never offered together.
+const GLOSS_STOP = new Set(['the', 'to', 'of', 'and', 'for', 'one', 'not']);
+
+/** The meaning-bearing words of an English gloss (brackets included). */
+export function glossWords(en) {
+  return new Set(String(en ?? '').toLowerCase().split(/[^a-zé']+/).filter((w) => w.length > 2 && !GLOSS_STOP.has(w)));
+}
+
+const glossCache = new Map();
+const wordsOf = (en) => {
+  let w = glossCache.get(en);
+  if (!w) glossCache.set(en, (w = glossWords(en)));
+  return w;
+};
+const shares = (A, B) => { for (const x of A) if (B.has(x)) return true; return false; };
+
+const normCache = new Map();
+const norm = (t) => {
+  let n = normCache.get(t);
+  if (n === undefined) normCache.set(t, (n = normalize(t)));
+  return n;
+};
+
+/** True when two vocabulary entries must not appear as options of one question. */
+export function vocabConflict(a, b) {
+  if (!a || !b) return false;
+  if (a === b || a.id === b.id) return false;
+  if (norm(a.fr) === norm(b.fr) || norm(a.en) === norm(b.en)) return true;
+  if (a.syn && b.syn && a.syn.some((g) => b.syn.includes(g))) return true;
+  return shares(wordsOf(a.en), wordsOf(b.en));
+}
+
+// The entries that may sit next to `item`, worked out once per item.
+const compatibleCache = new Map();
+function compatibleWith(item) {
+  let list = compatibleCache.get(item.id);
+  if (!list) compatibleCache.set(item.id, (list = VOCAB.filter((o) => o.id !== item.id && !vocabConflict(o, item))));
+  return list;
+}
+
+/**
+ * Four options for a vocabulary question, shuffled; exactly one is right.
+ * No two options conflict (see vocabConflict). The one deliberate exception
+ * is a faux ami's `trap` (the tempting wrong English meaning), which is
+ * offered next to the answer on purpose; nothing else may overlap the trap.
+ */
+export function vocabOptions(item, frToEn, rng) {
   const show = (o) => (frToEn ? o.en : o.fr);
   const answer = show(item);
   const li = LEVELS.indexOf(item.level);
-  const others = VOCAB.filter((o) => o.id !== item.id && o.en !== item.en && o.fr !== item.fr);
+  const others = compatibleWith(item);
   const tiers = [
     others.filter((o) => o.pos === item.pos && o.level === item.level),
     others.filter((o) => o.pos === item.pos && Math.abs(LEVELS.indexOf(o.level) - li) === 1),
     others.filter((o) => o.pos === item.pos),
     others,
   ];
-  const seen = new Set([normalize(answer)]);
+  const seen = new Set([norm(answer)]);
   const out = [];
-  const push = (text) => {
-    const k = normalize(text);
-    if (out.length >= 3 || seen.has(k)) return;
-    seen.add(k);
-    out.push(text);
-  };
+  const chosen = [];
   // The classic wrong meaning of a faux ami is the best distractor there is.
-  if (frToEn && item.trap) push(item.trap);
+  let trapWords = null;
+  if (frToEn && item.trap && !seen.has(norm(item.trap))) {
+    seen.add(norm(item.trap));
+    out.push(item.trap);
+    trapWords = wordsOf(item.trap);
+  }
   for (const tier of tiers) {
-    for (const o of shuffle(rng, tier)) push(show(o));
+    for (const o of shuffle(rng, tier)) {
+      if (out.length >= 3) break;
+      const text = show(o);
+      if (seen.has(norm(text))) continue;
+      if (trapWords && shares(trapWords, wordsOf(o.en))) continue;
+      if (chosen.some((c) => vocabConflict(c, o))) continue;
+      seen.add(norm(text));
+      chosen.push(o);
+      out.push(text);
+    }
     if (out.length >= 3) break;
   }
   return shuffle(rng, [answer, ...out]);
@@ -347,11 +627,11 @@ export function makeExercise(kind, skill, rng, ctx = {}) {
 export function checkExercise(ex, response) {
   if (ex.kind === 'build') {
     const ok = checkBuilt(response, ex.item);
-    return { ok, exact: ok, accentOnly: false, typo: false, best: ex.item.fr };
+    return { ok, exact: ok, accentOnly: false, typo: false, hyphen: false, best: ex.item.fr };
   }
   if (ex.kind === 'vocab' || ex.mode === 'choose') {
     const ok = normalize(response) === normalize(ex.answer);
-    return { ok, exact: ok, accentOnly: false, typo: false, best: ex.answer };
+    return { ok, exact: ok, accentOnly: false, typo: false, hyphen: false, best: ex.answer };
   }
   return checkTyped(response, ex.item);
 }

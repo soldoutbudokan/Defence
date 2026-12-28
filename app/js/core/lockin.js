@@ -55,18 +55,25 @@ export function arrive(day, now) {
   return d;
 }
 
-export function tick(day, now, dtMs) {
+// `dev` names the device doing the counting. Each device keeps its own slice
+// of the day so that two devices' records can be merged by adding them up,
+// not by keeping whichever happened to be larger.
+export function tick(day, now, dtMs, dev = 'this') {
   const d = ensureDay(day, now);
   const dt = Math.max(0, Math.min(MAX_TICK_MS, dtMs));
-  d.activeMs += dt;
+  d.byDev = { ...(d.byDev || (d.activeMs ? { earlier: d.activeMs } : {})) };
+  d.byDev[dev] = (d.byDev[dev] || 0) + dt;
+  d.activeMs = Object.values(d.byDev).reduce((a, b) => a + b, 0);
   d.visitMs += dt;
   d.lastSeen = now;
   return d;
 }
 
 const HARSH = {
-  gentle: { grace: [5, 3, 2, 1], holdS: [0, 2, 3, 4], typeAfter: 99, hardStopAfter: 99, dayIgnores: 99 },
-  firm:   { grace: [2, 1, 1, 0.5], holdS: [3, 5, 8, 10], typeAfter: 2, hardStopAfter: 99, dayIgnores: 3 },
+  // Even the gentle setting never gives a one-tap dismiss, and every setting
+  // ends the visit after enough ignores: only the number of chances differs.
+  gentle: { grace: [5, 3, 2, 1, 1, 0.5], holdS: [2, 3, 4, 6, 8, 10], typeAfter: 4, hardStopAfter: 6, dayIgnores: 2 },
+  firm:   { grace: [2, 1, 1, 0.5], holdS: [3, 5, 8, 10], typeAfter: 2, hardStopAfter: 4, dayIgnores: 1 },
   brutal: { grace: [1, 0.5], holdS: [6, 10], typeAfter: 1, hardStopAfter: 2, dayIgnores: 0 },
 };
 
@@ -75,6 +82,8 @@ export const PHRASES = [
   'I would rather scroll than do the thing',
   'I am ignoring my own limit again',
   'This is not where the alpha is',
+  'I have been here too long and I know it',
+  'I will close this as soon as I finish typing',
 ];
 
 export function status(day, limits = DEFAULT_LIMITS) {
@@ -123,23 +132,25 @@ export function ignore(day, limits = DEFAULT_LIMITS) {
 // {visits} = visits today, {limit} = the limit that was hit.
 const COPY = {
   gentle: [
-    ['That\u2019s your {limit} minutes.', 'Good stopping point. The feed will still be finite later.'],
+    ['That\u2019s your {limit} minutes.', 'Good stopping point. Time to lock in on the real thing.'],
     ['Still here.', 'You set this limit for a reason. Wrap it up.'],
-    ['Time to go.', 'Nothing new is coming for a while. Close it.'],
-    ['Enough for now.', 'You\u2019ve had {min} minutes today.'],
+    ['Time to go.', 'Nothing new is coming for a while. Close it and lock in.'],
+    ['This is drifting.', '{min} minutes today and {n} limits ignored. Each one buys you less.'],
+    ['You\u2019re stalling.', 'Whatever you\u2019re putting off is still there. Go and start it.'],
+    ['Last one.', 'One more ignore and this visit ends on its own.'],
+    ['Visit over.', '{n} ignores. Come back after a proper break.'],
   ],
   firm: [
     ['Lock in.', '{limit} minutes are up. You came for the alpha and you have it.'],
     ['Lock in. Again.', 'You already ignored this once. Nothing on the next card beats the thing you\u2019re avoiding.'],
     ['You\u2019re scrolling.', '{min} minutes today, {n} limits ignored. This is the Twitter habit wearing a nicer shirt.'],
-    ['Close it.', 'You\u2019ve ignored your own limit {n} times today. Nobody is making you do this.'],
-    ['Seriously.', '{min} minutes. {n} ignores. Put the phone down and go do the work.'],
+    ['Lock your ass in.', 'You\u2019ve ignored your own limit {n} times today. Nobody is making you do this. Last chance.'],
+    ['Done. Out.', '{min} minutes. {n} ignores. This visit is over; go do the work.'],
   ],
   brutal: [
     ['Lock in.', 'Time\u2019s up. Leave.'],
-    ['Lock your ass in.', 'You set {limit} minutes and blew through it. Go.'],
-    ['Pathetic.', '{min} minutes, {n} ignores. You are procrastinating and you know it.'],
-    ['Get out.', 'There is nothing here for you today. The work is elsewhere.'],
+    ['Lock your ass in.', 'You set {limit} minutes and blew through it. Last chance.'],
+    ['Get out.', '{min} minutes, {n} ignores. You are procrastinating and you know it. This visit is over.'],
   ],
 };
 
@@ -151,8 +162,10 @@ export function lockCopy(day, limits = DEFAULT_LIMITS) {
     .replace('{min}', Math.round(day.activeMs / 60000))
     .replace('{n}', day.ignores)
     .replace('{visits}', day.visits)
-    .replace('{limit}', st.reason === 'day' ? limits.dayMin : limits.visitMin);
+    .replace('{limit}', st.reason === 'day' ? limits.dayMin : limits.visitMin)
+    .replace(/\b1 minutes\b/g, '1 minute');
   let t = fill(title), b = fill(body);
+  if (st.reason === 'visit' && !st.canIgnore) b += ' It opens again after 15 minutes away.';
   if (st.reason === 'day') {
     b = fill('That\u2019s all {limit} minutes for today across {visits} visits. ') + (st.canIgnore ? 'Come back tomorrow.' : 'The feed is shut until tomorrow.');
     if (day.ignores === 0) t = limits.harshness === 'gentle' ? 'Done for today.' : 'Day\u2019s budget spent.';

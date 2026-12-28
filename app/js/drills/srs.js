@@ -11,7 +11,9 @@ const PER_CARD = 4;
 const GRADES = [[1, 'Again'], [2, 'Hard'], [3, 'Good'], [4, 'Easy']];
 
 export function SrsDrill({ active, next, count = PER_CARD }) {
-  const batch = useMemo(() => model.dueFacts().slice(0, count), []);
+  // A fact graded Again comes back once at the end of the set, for the
+  // retrieval practice; only its first answer moves its schedule.
+  const [batch, setBatch] = useState(() => model.dueFacts().slice(0, count));
   const [i, setI] = useState(0);
   const [shown, setShown] = useState(false);
   const [marks, setMarks] = useState([]);
@@ -22,9 +24,9 @@ export function SrsDrill({ active, next, count = PER_CARD }) {
   const reveal = () => { if (!shown && !done) { setShown(true); sfx.tap(); } };
   const grade = (r) => {
     if (!shown || done) return;
-    const res = model.reviewFact(fact, r);
     if (r > 1) { sfx.right(); buzz(8); } else { sfx.wrong(); }
-    setXp((x) => x + res.gained);
+    if (!fact.again) { const res = model.reviewFact(fact, r); setXp((x) => x + res.gained); }
+    if (r === 1 && !fact.again) setBatch((b) => [...b, { ...fact, again: true }]);
     setMarks((m) => [...m, r > 1 ? 'ok' : 'no']);
     setShown(false);
     setI(i + 1);
@@ -42,9 +44,9 @@ export function SrsDrill({ active, next, count = PER_CARD }) {
   const left = model.dueFacts().length;
 
   return html`
-    <${Shell} kind="srs" icon=${I.bulb} name="Your facts" sub=${done ? 'Reviewed' : fact?.srs.reps ? 'Due for review' : 'New fact'} skillId=${null} steps=${steps}
+    <${Shell} kind="srs" icon=${I.bulb} name="Your facts" sub=${done ? 'Reviewed' : fact?.again ? 'Once more' : fact?.srs.reps ? 'Due for review' : 'New fact'} skillId=${null} steps=${steps}
       foot=${done ? html`<${Continue} onClick=${next} />` : shown
-        ? html`<div class="grades" data-nodrag>${GRADES.map(([r, label]) => html`<button class=${'grade g' + r} onClick=${() => grade(r)}>${label}<small>${fsrs.fmtInterval(prev[r])}</small></button>`)}</div>`
+        ? html`<div class="grades" data-nodrag>${GRADES.map(([r, label]) => html`<button class=${'grade g' + r} onClick=${() => grade(r)}>${label}<small>${fact.again ? '' : fsrs.fmtInterval(prev[r])}</small></button>`)}</div>`
         : html`<button class="btn" onClick=${reveal}>Show answer<span class="kbd">space</span></button>`}>
       ${done ? html`
         <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${batch.length} xp=${xp}>

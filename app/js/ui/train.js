@@ -18,6 +18,7 @@ export function TrainView({ paused }) {
   useStore();
   const [session, setSession] = useState(null);
   const [round, setRound] = useState(0);
+  const [between, setBetween] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
   const p = model.profile();
 
@@ -26,11 +27,18 @@ export function TrainView({ paused }) {
     return html`
       <div class="session">
         <div class="bar"><button class="btn small quiet" onClick=${() => setSession(null)}><${I.left} />Done</button><span class="spacer" style="flex:1"></span><span class="note">Round ${round + 1}</span></div>
-        <div class="paper"><${C} key=${round} active=${!paused} next=${() => setRound(round + 1)} ...${session.props} /></div>
+        <div class="paper">${between
+          ? html`<div class="end round-end">
+              <h2>Round ${round + 1} done.</h2>
+              <p class="lede">${round >= 2 ? 'That’s three in a row. Spaced practice beats a long sitting; come back later.' : 'A round is the unit. Stop here or take one more.'}</p>
+              <button class="btn" onClick=${() => { setBetween(false); setSession(null); }}>Done</button>
+              ${round < 2 ? html`<button class="btn quiet" onClick=${() => { setBetween(false); setRound(round + 1); }}>One more round</button>` : null}
+            </div>`
+          : html`<${C} key=${round} active=${!paused} next=${() => setBetween(true)} ...${session.props} />`}</div>
       </div>`;
   }
 
-  const start = (type, props = {}) => { setRound(0); setSession({ type, props }); };
+  const start = (type, props = {}) => { setRound(0); setBetween(false); setSession({ type, props }); };
   const tile = (kind, icon, title, sub, skillId, onClick, locked) => {
     const s = skillId ? model.skill(skillId) : null;
     const acc = s ? accuracy(s) : null;

@@ -26,23 +26,27 @@
       <small>Paste the address you open Defence at. Until this is set, nothing is redirected.</small></label>
     <div><button id="save">Save</button></div>
     <p id="status" role="status"></p>
+    <p id="engine"></p>
   </section>
   <section>
     <div class="row2"><div><div class="num" id="today">0</div><p>sent to Defence today</p></div><div><div class="num" id="total">0</div><p>in total</p></div></div>
   </section>
   <section>
     <label class="row"><span>Interception on</span><input id="enabled" type="checkbox"></label>
-    <label class="row"><span>Let profile pages open<br><small>Off sends profiles to Defence too. Single posts always open.</small></span><input id="allowProfiles" type="checkbox"></label>
-    <label class="row"><span>Let search open<br><small>Search results scroll like a feed, so this is off by default.</small></span><input id="allowSearch" type="checkbox"></label>
+    <label class="row"><span>Let profile pages open<br><small>Off by default: a profile is a feed. Single posts always open.</small></span><input id="allowProfiles" type="checkbox"></label>
+    <label class="row"><span>Let search and hashtags open<br><small>Off by default: results scroll like a feed.</small></span><input id="allowSearch" type="checkbox"></label>
+    <label class="row"><span>End a post page where the conversation ends<br><small>Hides "Discover more" under a post, the trends sidebar and the Home, Explore and Notifications links. Not yet checked against the live site.</small></span><input id="cleanPosts" type="checkbox"></label>
     <div><button class="quiet" id="pause">I need X itself for 10 minutes</button> <span id="paused"></span></div>
   </section>
   <section>
     <table>
       <tr><td>A single post (x.com/name/status/…)</td><td>opens</td></tr>
+      <tr><td>Messages, settings, posting, login</td><td>opens</td></tr>
       <tr><td>Home, For you, Following</td><td>Defence</td></tr>
-      <tr><td>Explore, trends, search</td><td>Defence</td></tr>
+      <tr><td>Explore, trends, search, hashtags</td><td>Defence</td></tr>
       <tr><td>Notifications</td><td>Defence</td></tr>
-      <tr><td>Messages, settings, posting</td><td>opens</td></tr>
+      <tr><td>Profiles</td><td>Defence, unless allowed above</td></tr>
+      <tr><td>Everything else on X (lists, bookmarks, communities, Grok…)</td><td>Defence</td></tr>
     </table>
   </section>
 </main><script src="rules.js"></script><script src="options.js"></script></body></html>

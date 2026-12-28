@@ -1,8 +1,16 @@
 #!/usr/bin/env node
-// node pipeline/validate.mjs --cards cards.json --brief brief.json --seen seen.json --meta meta.json
-//      [--candidates cand.json] [--next-run-min 60] > ops.json
+// node pipeline/validate.mjs --cards cards.json --brief brief.json --candidates candidates.json
+//      [--opened opened.json] [--scan latest.json] [--seen seen.json] [--meta meta.json] [--next-run-min 60] > ops.json
 // Validates what the feed agent wrote, schedules releases, prints document-store ops (JSON) to stdout
 // and a short summary to stderr. Exit 0 even when everything is rejected; 2 for unreadable input.
+//
+// --candidates is mandatory: the output of pipeline/harvest.mjs (use a file containing [] when
+// nothing was harvested). A card's link must be one of those candidates, or appear in --opened, the
+// agent's own log of pages it read: [{ "url": "...", "status": 200, "title": "page title as seen",
+// "finalUrl": "... (only if redirected)" }].
+// --scan (digest job only) adds what pipeline/x/scan.mjs itself read to the candidates: the posts
+// in the scan, and the linked pages it fetched without a flag.
+export const USAGE = 'usage: node pipeline/validate.mjs --cards cards.json --brief brief.json --candidates candidates.json [--opened opened.json] [--scan latest.json] [--seen seen.json] [--meta meta.json] [--next-run-min 60] > ops.json';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { validateCards } from './lib/validate.mjs';
@@ -30,12 +38,30 @@ export function readJson(path, what) {
   try { return JSON.parse(raw); } catch { throw new Error(`${what} file is not valid JSON`); }
 }
 
+/** Candidates vouched for by an X scan: its posts (and quoted posts), and linked pages it fetched cleanly. */
+export function scanCandidates(scan) {
+  const out = [];
+  for (const acc of (scan && Array.isArray(scan.accounts) ? scan.accounts : [])) {
+    if (!acc || typeof acc !== 'object') continue;
+    for (const p of Array.isArray(acc.posts) ? acc.posts : []) {
+      if (p && typeof p.url === 'string') out.push({ url: p.url, source: 'X scan' });
+      if (p && p.quoted && typeof p.quoted.url === 'string') out.push({ url: p.quoted.url, source: 'X scan' });
+    }
+    for (const l of Array.isArray(acc.links) ? acc.links : []) {
+      if (!l || typeof l !== 'object' || (Array.isArray(l.flags) && l.flags.length)) continue;
+      for (const u of [l.finalCanon, l.canon, l.url]) if (typeof u === 'string') { out.push({ url: u, source: 'X scan link' }); break; }
+    }
+  }
+  return out.slice(0, 2000);
+}
+
 /** Pure core of the CLI: inputs are parsed JSON, output is { ops, summary: string[] }. */
-export function run({ cards, brief, seen, meta, candidates, nextRunMin = 60, now = Date.now() }) {
+export function run({ cards, brief, seen, meta, candidates, opened, scan, nextRunMin = 60, now = Date.now() }) {
   const cardList = Array.isArray(cards) ? cards : cards && Array.isArray(cards.cards) ? cards.cards : cards;
   const seenItems = Array.isArray(seen) ? seen : seen && Array.isArray(seen.items) ? seen.items : [];
-  const candList = candidates == null ? undefined
-    : Array.isArray(candidates) ? candidates : Array.isArray(candidates.candidates) ? candidates.candidates : [];
+  const candList = [...(candidates == null ? []
+    : Array.isArray(candidates) ? candidates : Array.isArray(candidates.candidates) ? candidates.candidates : []), ...scanCandidates(scan)];
+  const openedList = opened == null ? [] : Array.isArray(opened) ? opened : Array.isArray(opened.opened) ? opened.opened : [];
   const topics = (brief && Array.isArray(brief.topics) ? brief.topics : [])
     .map((t) => (typeof t === 'string' ? t : t && t.id)).filter((t) => typeof t === 'string');
   const accounts = brief && Array.isArray(brief.accounts) ? brief.accounts.filter((a) => typeof a === 'string') : [];
@@ -43,7 +69,7 @@ export function run({ cards, brief, seen, meta, candidates, nextRunMin = 60, now
   const mins = Number.isFinite(nextRunMin) && nextRunMin > 0 ? Math.min(nextRunMin, 1440) : 60;
   const nextRunAt = now + mins * 60000;
 
-  const { ok, rejected } = validateCards(cardList, { topics, accounts, seen: seenItems, now, candidates: candList });
+  const { ok, rejected } = validateCards(cardList, { topics, accounts, seen: seenItems, now, candidates: candList, opened: openedList });
   const { cards: scheduled, deferred } = scheduleReleases(ok, {
     now, nextRunAt, queuedTimes: existingMeta && Array.isArray(existingMeta.queuedTimes) ? existingMeta.queuedTimes : [],
   });
@@ -63,17 +89,21 @@ export function run({ cards, brief, seen, meta, candidates, nextRunMin = 60, now
 export function main(argv = process.argv.slice(2), io = { out: process.stdout, err: process.stderr }) {
   let input;
   try {
-    const args = parseArgs(argv, ['cards', 'brief', 'seen', 'meta', 'candidates', 'next-run-min']);
-    if (!args.cards || !args.brief) throw new Error('usage: node pipeline/validate.mjs --cards cards.json --brief brief.json --seen seen.json --meta meta.json [--candidates cand.json] [--next-run-min 60] > ops.json');
+    const args = parseArgs(argv, ['cards', 'brief', 'seen', 'meta', 'candidates', 'opened', 'scan', 'next-run-min']);
+    if (!args.cards || !args.brief || !args.candidates) throw new Error(`${!args.cards || !args.brief ? '--cards and --brief are required' : '--candidates is required (the harvest output; a file containing [] if nothing was harvested)'}\n${USAGE}`);
     input = {
       cards: readJson(args.cards, 'cards'),
       brief: readJson(args.brief, 'brief'),
       seen: args.seen ? readJson(args.seen, 'seen') : [],
       meta: args.meta ? readJson(args.meta, 'meta') : null,
-      candidates: args.candidates ? readJson(args.candidates, 'candidates') : undefined,
+      candidates: readJson(args.candidates, 'candidates'),
+      opened: args.opened ? readJson(args.opened, 'opened') : [],
+      scan: args.scan ? readJson(args.scan, 'scan') : null,
       nextRunMin: args['next-run-min'] === undefined ? 60 : Number(args['next-run-min']),
     };
     if (!input.brief || typeof input.brief !== 'object') throw new Error('brief file must be an object');
+    const cl = input.candidates;
+    if (!Array.isArray(cl) && !(cl && Array.isArray(cl.candidates))) throw new Error('candidates file must be an array or { candidates: [...] }');
   } catch (e) {
     io.err.write(`validate: ${e.message}\n`);
     return 2;

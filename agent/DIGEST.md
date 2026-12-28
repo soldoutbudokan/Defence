@@ -31,8 +31,20 @@ nobody watching. Do the steps in order, ask nothing, and end with the report in 
   `ratings`, future-dated `cards`, and yesterday's `digests/<date>` if it exists.
 
 If `scans/latest.json` is missing or older than 20 hours, write a digest with
-`status: "no-reader"` and a one-line `statusNote`, then stop. If the scan's status is
-`auth`, write `status: "error"` with the note "The X reader needs new cookies" and stop.
+`status: "no-reader"` and a one-line `statusNote`, then stop.
+
+Read the scan's own verdict before anything else:
+
+| scan says | what it means | what the digest says |
+| --- | --- | --- |
+| `status: "auth"` or `auth: "logged-out"` | login wall, or X served a logged-out page | `status: "error"`, note "The X reader needs new cookies." Stop. |
+| `status: "rate-limited"` | X answered 429; the cookies are probably fine | `status: "partial"` (or `"error"` if nothing was read), note that X rate-limited the reader. Summarise what was read. |
+| `auth: "unknown"` and no posts of any age on any account | the reader could not confirm it was logged in | `status: "error"`, note that the reader saw nothing and may need new cookies. Never "nothing today". |
+| `status: "ok"` / `"partial"` otherwise | a normal read | carry on |
+
+`pipeline/x/digest.mjs` applies the first three rows itself and overwrites `status`
+and `statusNote` if you get them wrong, so a logged-out reader can never be stored as
+a quiet day.
 
 ## Step 2: line it up
 
@@ -50,9 +62,12 @@ For each account on the person's list that is not muted, in the list's order:
 
 - At most two lines, each 20 to 260 characters, each about one specific thing the
   account posted, argued, measured or shared, in plain words, with the substance in
-  the line (the number, the claim, the name of the thing). Each line carries the URL
-  of the post it is about (`https://x.com/<handle>/status/<id>`, taken from the scan,
-  never constructed from memory) and `isNew: true` if it was not in the previous scan.
+  the line (the number, the claim, the name of the thing). **Every line must carry the
+  URL of the post it is about** (`https://x.com/<handle>/status/<id>`, copied from the
+  scan, never constructed from memory). A line with no URL, or with a URL that is not
+  a post in the scan, is dropped by the validator: if you cannot point at the post,
+  do not write the line. Set `isNew: true` if the post was not in the previous scan;
+  leave it out otherwise (it defaults to false).
 - If they linked something, say what the linked page says, not just that they linked it.
 - **"Nothing today" is a good answer.** Leave `lines` empty when the account only
   posted chatter, jokes, replies without content, self-promotion, outrage, politics as
@@ -71,7 +86,10 @@ that in a few words.
 
 No hype, no exclamation marks, no emoji, no @-mentions inside text, no hashtags, no
 quoting of more than a few words. Attribute claims ("argues", "reports", "measured"),
-do not assert them as fact.
+do not assert them as fact. Plain English only. `whatsNew`, cluster topics and notes
+go through the same checks as the lines and as card text (bait, outrage, blame aimed
+at groups, price calls, anything addressed to the reader or to software); a part that
+fails is dropped, not rewritten.
 
 Write `digest.json`:
 
@@ -88,21 +106,30 @@ Use `status: "partial"` when some accounts could not be read.
 ## Step 4: cards from the accounts (at most two)
 
 If something an account shared clears the bar in `agent/REFRESH.md` (read its Steps 4
-and 5; the same rules and fields apply), write it up as a card in `cards.json` with
+and 5; the same rules, fields, length limits and required `sure` note apply), write it up as a card in `cards.json` with
 `"account": "<handle>"`. Prefer linking the primary source the post points to, and put
 the post's own URL in `postUrl`; if the post itself is the source, `url` is the post
 and `sourceType` is `x` or `thread`. Open and read any linked page before writing a
-card about it. Most days this is zero or one card.
+card about it, and log it in `opened.json` exactly as `agent/REFRESH.md` Step 4
+describes. Posts in the scan, and linked pages the scanner itself fetched without a
+flag, need no log entry: the validator takes them from `--scan`. Most days this is
+zero or one card.
 
 ## Step 5: validate and store
 
     node pipeline/x/digest.mjs --digest digest.json --scan latest.json > digest-ops.json
-    node pipeline/validate.mjs --cards cards.json --brief brief.json --seen seen.json \
-        --meta meta.json --next-run-min <minutes until the next feed refresh> > ops.json
+    node pipeline/validate.mjs --cards cards.json --brief brief.json \
+        --candidates candidates.json --scan latest.json --opened opened.json \
+        --seen seen.json --meta meta.json \
+        --next-run-min <minutes until the next feed refresh> > ops.json
 
+`--scan` (first command) and `--candidates` (second) are mandatory. This job harvests
+nothing, so `candidates.json` is a file containing `[]`; a card's link must then be a
+post or a cleanly fetched link in the scan, or a page in your `opened.json`.
 (Build `brief.json` with `pipeline/brief.mjs` as in `agent/REFRESH.md` Step 1. Skip
 the second command when there are no cards.) Apply the printed ops to the feed
-database exactly. Lines the digest validator drops stay dropped.
+database exactly. Lines, accounts, clusters and notes the digest validator drops stay
+dropped; it lists each one and why on stderr, and the count goes in your report.
 
 Then make `accounts.json` in the private data repository equal to the unmuted handles
 in `state/profile`, as a JSON array, and commit that one file if it changed, with the

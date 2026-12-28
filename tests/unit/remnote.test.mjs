@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import {
-  parseRemNote, parsePlainText, readZipEntries, importFile, toSrsCards,
+  parseRemNote, parsePlainText, readZipEntries, importFile, toSrsCards, latexToText, renderMath,
 } from '../../app/js/core/remnote.js';
 import { newCard, replay } from '../../app/js/core/fsrs.js';
 
@@ -153,7 +153,8 @@ test('parseRemNote with cards.json: exact facts', () => {
     context: 'Biology', tags: [], history: [{ t: T, rating: 1 }],
   });
 
-  assert.equal(f['tex:f'].front, 'Euler $e^{i\\pi}$ and $a+b$');
+  // LaTeX is rendered as readable text, with no dollar signs.
+  assert.equal(f['tex:f'].front, 'Euler e^(iπ) and a+b');
   assert.equal(f['tex:f'].back, '[image] print(1) link odd');
   assert.deepEqual(f['tex:f'].history, []);
 
@@ -173,7 +174,7 @@ test('parseRemNote with cards.json: exact facts', () => {
   assert.equal(stats.facts, 11);
   assert.equal(stats.withHistory, 4);
   assert.equal(stats.warnings.length, 1);
-  assert.match(stats.warnings[0], /^1 card\(s\) point to a rem that is not in the export/);
+  assert.match(stats.warnings[0], /^1 card points to a rem that is not in the export \(for example rem id "missing"\)/);
 });
 
 test('parseRemNote without cards.json derives cards from the rem flags', () => {
@@ -302,7 +303,7 @@ test('parsePlainText: bullets, indentation, context, stats and stable ids', () =
     ['Kr', 'Krypton', 'Chemistry'],
     ['He', 'Helium', 'Chemistry'],
   ]);
-  assert.deepEqual(stats, { rems: 10, facts: 8, skipped: 3, withHistory: 0, warnings: [] });
+  assert.deepEqual(stats, { rems: 10, facts: 8, skipped: 3, withHistory: 0, imageOnly: 0, unparsed: 0, warnings: [] });
   assert.ok(facts.every((f) => Array.isArray(f.tags) && f.history.length === 0));
 
   // Ids are unique, and stable across runs; a repeated line gets a suffix.
@@ -495,4 +496,248 @@ test('toSrsCards replays history through FSRS', () => {
   assert.equal(toSrsCards(facts, T + 3.5 * DAY).find((x) => x.id === 'fwd:f').srs.reps, 2);
   assert.deepEqual(toSrsCards(facts, T - 1).find((x) => x.id === 'fwd:f').srs, newCard());
   assert.deepEqual(toSrsCards([], now), []);
+});
+
+// ---------------------------------------------------------------------------
+// LaTeX, image-only cards, card-row id forms, pasted-line splitting
+
+test('latexToText: common commands become readable plain text', () => {
+  const cases = [
+    ['f^* = \\frac{bp - q}{b}', 'f^* = (bp - q)/b'],
+    ['\\frac{a}{b}', 'a/b'],
+    ['\\frac{1}{2}', '1/2'],
+    ['\\frac{a+b}{c-d}', '(a+b)/(c-d)'],
+    ['\\frac{\\frac{a}{b}}{c}', '(a/b)/c'],
+    ['a \\cdot b', 'a · b'],
+    ['a\\cdot b', 'a · b'],
+    ['3 \\times 4', '3 × 4'],
+    ['x \\leq y', 'x ≤ y'],
+    ['x \\geq y \\neq z', 'x ≥ y ≠ z'],
+    ['x^{2}', 'x²'],
+    ['x^2 + y^2', 'x² + y²'],
+    ['x^{n+1}', 'x^(n+1)'],
+    ['e^{i\\pi}', 'e^(iπ)'],
+    ['a_{i}', 'a_i'],
+    ['a_{ij}', 'a_(ij)'],
+    ['x_1', 'x₁'],
+    ['H_{2}O', 'H₂O'],
+    ['10^{-3}', '10⁻³'],
+    ['\\alpha + \\beta = \\gamma', 'α + β = γ'],
+    ['\\Delta x', 'Δ x'],
+    ['2\\pi r', '2π r'],
+    ['\\sigma^2', 'σ²'],
+    ['\\sqrt{x}', '√x'],
+    ['\\sqrt{x+1}', '√(x+1)'],
+    ['\\sqrt[3]{x}', '³√x'],
+    ['\\text{speed} = \\frac{\\text{distance}}{\\text{time}}', 'speed = distance/time'],
+    ['\\mathrm{d}x', 'dx'],
+    ['\\left( x \\right)', '(x)'],
+    ['\\sin x', 'sin x'],
+    ['\\sin(x)', 'sin(x)'],
+    ['\\lim_{x \\to 0} f(x)', 'lim_(x → 0) f(x)'],
+    ['\\sum_{i=1}^{n} i', '∑_(i=1)ⁿ i'],
+    ['\\unknowncmd{y}', 'unknowncmd y'],
+    ['50\\%', '50%'],
+    ['a \\in A', 'a ∈ A'],
+    ['E = mc^2', 'E = mc²'],
+    ['', ''],
+  ];
+  for (const [tex, want] of cases) assert.equal(latexToText(tex), want, tex);
+  // Never leaves a backslash, a brace or a dollar sign behind.
+  for (const [tex] of cases) assert.ok(!/[\\{}$]/.test(latexToText(tex)), tex);
+  assert.equal(latexToText(null), '');
+  assert.equal(latexToText('\\frac{a}{'), 'a/'); // unbalanced input does not throw
+});
+
+test('renderMath: only dollar spans that look like maths are converted', () => {
+  assert.equal(renderMath('Kelly: $f^* = \\frac{bp - q}{b}$ of bankroll'), 'Kelly: f^* = (bp - q)/b of bankroll');
+  assert.equal(renderMath('$$\\alpha \\leq 1$$'), 'α ≤ 1');
+  assert.equal(renderMath('$x$ and $y^2$'), 'x and y²');
+  assert.equal(renderMath('costs $5 and saves $10 a month'), 'costs $5 and saves $10 a month');
+  assert.equal(renderMath('no maths here'), 'no maths here');
+  const { facts } = parsePlainText('Kelly fraction >> $\\frac{bp - q}{b}$');
+  assert.deepEqual([facts[0].front, facts[0].back], ['Kelly fraction', '(bp - q)/b']);
+});
+
+test('parseRemNote: LaTeX elements are rendered, in clozes too', () => {
+  const docs = [
+    doc({ _id: 'k', key: ['Kelly'], value: [{ i: 'm', x: true, text: 'f^* = \\frac{bp - q}{b}' }] }),
+    doc({ _id: 'c', key: ['Area is ', { i: 'x', text: '\\pi r^2', cId: 'c1' }, ' for a circle'] }),
+  ];
+  const { facts } = parseRemNote({ rem: { docs } });
+  const f = Object.fromEntries(facts.map((x) => [x.id, x]));
+  assert.equal(f['k:f'].back, 'f^* = (bp - q)/b');
+  assert.equal(f['c:c1'].back, 'π r²');
+  assert.equal(f['c:c1'].front, 'Area is […] for a circle');
+  for (const x of facts) assert.ok(!/[\\$]/.test(x.front + x.back));
+});
+
+test('parseRemNote: image-only cards are skipped and counted, mixed ones are kept', () => {
+  const img = { i: 'i', url: 'https://x/y.png' };
+  const docs = [
+    doc({ _id: 'a', key: ['Anatomy of the heart'], value: [img] }), // back is only an image
+    doc({ _id: 'b', key: [img], value: ['Left ventricle'] }), // front is only an image
+    doc({ _id: 'c', key: ['Two pictures'], value: [img, ' ', img] }),
+    doc({ _id: 'd', key: ['Labelled'], value: [img, ' the aorta'] }), // has text too: kept
+    doc({ _id: 'e', key: ['Plain'], value: ['text'] }),
+    doc({ _id: 'z', key: ['The ', { ...img, cId: 'c1' }, ' shows the valve'] }), // cloze hiding an image
+  ];
+  const cards = [
+    { rId: 'a', c: 'f', h: [{ date: T, score: 1 }] }, { rId: 'b', c: 'f', h: [] }, { rId: 'c', c: 'f', h: [] },
+    { rId: 'd', c: 'f', h: [] }, { rId: 'e', c: 'f', h: [] }, { rId: 'z', c: 'c1', h: [] },
+  ];
+  for (const input of [{ rem: { docs }, cards }, { rem: { docs } }]) {
+    const { facts, stats } = parseRemNote(input);
+    assert.deepEqual(facts.map((x) => x.id), ['d:f', 'e:f']);
+    assert.equal(facts[0].back, '[image] the aorta');
+    assert.equal(stats.imageOnly, 4);
+    assert.ok(stats.skipped >= 4);
+    assert.ok(stats.warnings.includes('4 cards were images only and were skipped.'), stats.warnings.join(' | '));
+    assert.ok(facts.every((x) => x.front !== '[image]' && x.back !== '[image]'));
+  }
+  const one = parseRemNote({ rem: { docs: docs.slice(0, 1) } });
+  assert.deepEqual(one.facts, []);
+  assert.ok(one.stats.warnings.includes('1 card was an image only and was skipped.'));
+  // No image, no warning.
+  assert.equal(parseRemNote({ rem: { docs: docs.slice(4, 5) } }).stats.imageOnly, 0);
+});
+
+test('parseRemNote: card rows are matched to rems by rId, remId, k and friends', () => {
+  const docs = [
+    doc({ _id: 'r1', key: ['Q1'], value: ['A1'], enableBackSR: true }),
+    doc({ _id: 'r.2', key: ['Q2'], value: ['A2'] }), // an id with a dot in it
+    doc({ _id: 'r3', key: ['The ', { i: 'm', text: 'sun', cId: 'c7' }, ' is hot'] }),
+  ];
+  const h = [{ date: T, score: 1 }];
+  const want = ['r1:f', 'r1:b', 'r.2:f', 'r3:c7'];
+  const forms = {
+    rId: [{ rId: 'r1', c: 'f', h }, { rId: 'r1', c: 'b', h }, { rId: 'r.2', c: 'f', h }, { rId: 'r3', c: 'c7', h }],
+    remId: [{ remId: 'r1', c: 'f', h }, { remId: 'r1', c: 'b', h }, { remId: 'r.2', c: 'f', h }, { remId: 'r3', c: 'c7', h }],
+    k: [{ k: 'r1.f', h }, { k: 'r1.b', h }, { k: 'r.2.f', h }, { k: 'r3.c7', h }],
+    'k with colon': [{ k: 'r1:f', h }, { k: 'r1:b', h }, { k: 'r.2:f', h }, { k: 'r3:c7', h }],
+    'rId + k': [{ rId: 'r1', k: 'r1.f', h }, { rId: 'r1', k: 'r1.b', h }, { rId: 'r.2', k: 'r.2.f', h }, { rId: 'r3', k: 'r3.c7', h }],
+    'named type': [{ remId: 'r1', type: 'forward', h }, { remId: 'r1', type: 'backward', h }, { rem_id: 'r.2', cardType: 'f', h }, { remId: 'r3', type: 'c7', h }],
+  };
+  for (const [name, cards] of Object.entries(forms)) {
+    const { facts, stats } = parseRemNote({ rem: { docs }, cards });
+    assert.deepEqual(facts.map((x) => x.id), want, name);
+    assert.ok(facts.every((x) => x.history.length === 1), `${name}: history kept`);
+    assert.equal(stats.withHistory, 4, name);
+    assert.deepEqual(stats.warnings, [], name);
+  }
+  // The same forms work when the card rows sit inside rem.json.
+  const mixed = parseRemNote({ rem: [...docs, ...forms.k] });
+  assert.deepEqual(mixed.facts.map((x) => x.id), want);
+  assert.equal(mixed.stats.withHistory, 4);
+});
+
+test('parseRemNote: warnings say what was actually wrong with cards.json', () => {
+  const docs = [doc({ _id: 'r1', key: ['Q1'], value: ['A1'] }), doc({ _id: 'r2', key: ['Q2'], value: ['A2'] })];
+  const h = [{ date: T, score: 1 }];
+
+  // A rem that really is missing: named as such, with an example id.
+  let r = parseRemNote({ rem: { docs }, cards: [{ rId: 'r1', c: 'f', h }, { rId: 'nope', c: 'f', h }] });
+  assert.deepEqual(r.facts.map((x) => x.id), ['r1:f']);
+  assert.equal(r.stats.warnings.length, 1);
+  assert.match(r.stats.warnings[0], /^1 card points to a rem that is not in the export \(for example rem id "nope"\)/);
+
+  // Rows with no rem id at all are not described as "pointing to a missing rem".
+  r = parseRemNote({ rem: { docs }, cards: [{ c: 'f', h }, { c: 'f', h }, { c: 'f', h }] });
+  assert.deepEqual(r.facts.map((x) => x.id), ['r1:f', 'r2:f']); // derived from the rems
+  assert.equal(r.stats.withHistory, 0);
+  assert.equal(r.stats.warnings.length, 1);
+  assert.match(r.stats.warnings[0], /3 card rows have no rem id \(looked for rId, remId and k\)/);
+  assert.match(r.stats.warnings[0], /start with no history/);
+  assert.doesNotMatch(r.stats.warnings[0], /not in the export/);
+
+  // Rem found but no card type.
+  r = parseRemNote({ rem: { docs }, cards: [{ rId: 'r1', h }, { rId: 'r2', c: 'f', h }] });
+  assert.deepEqual(r.facts.map((x) => x.id), ['r2:f']);
+  assert.match(r.stats.warnings[0], /1 card row does not say which card of the rem it is/);
+
+  // Every row retired.
+  r = parseRemNote({ rem: { docs }, cards: [{ rId: 'r1', c: 'f', b: true, h }] });
+  assert.match(r.stats.warnings[0], /all 1 card rows are marked as no longer generated/);
+
+  // No cards.json at all keeps its own message.
+  r = parseRemNote({ rem: { docs } });
+  assert.deepEqual(r.stats.warnings, ['No cards.json; cards were derived from the rems and start with no history.']);
+});
+
+test('parsePlainText: >>, :: and == need a space on both sides; documented precedence', () => {
+  const one = (line) => parsePlainText(line).facts.map((f) => [f.front, f.back, f.kind]);
+  // ">>" outranks "==", wherever each one is.
+  assert.deepEqual(one('E == mc^2 >> Einstein'), [['E == mc^2', 'Einstein', 'basic']]);
+  assert.deepEqual(one('Einstein >> E == mc^2'), [['Einstein', 'E == mc^2', 'basic']]);
+  // "::" outranks "==" too.
+  assert.deepEqual(one('a == b :: equality'), [['a == b', 'equality', 'basic'], ['equality', 'a == b', 'reverse']]);
+  // ">>" outranks "::"; the first ">>" is the split.
+  assert.deepEqual(one('ratio >> 3 :: 4'), [['ratio', '3 :: 4', 'basic']]);
+  assert.deepEqual(one('a >> b >> c'), [['a', 'b >> c', 'basic']]);
+  // URLs, C++ scopes, comparisons and shifts are text, not delimiters.
+  assert.deepEqual(one('https://example.com/a::b is a url'), []);
+  assert.deepEqual(one('Docs >> https://example.com/a::b?x==1'), [['Docs', 'https://example.com/a::b?x==1', 'basic']]);
+  assert.deepEqual(one('std::vector :: a growable array'), [['std::vector', 'a growable array', 'basic'], ['a growable array', 'std::vector', 'reverse']]);
+  assert.deepEqual(one('x==y'), []);
+  assert.deepEqual(one('a>>b'), []);
+  assert.deepEqual(one('1<<4 == 16'), [['1<<4', '16', 'basic']]);
+  assert.deepEqual(one('Time of flight 10:30 == half past ten'), [['Time of flight 10:30', 'half past ten', 'basic']]);
+  // A space on one side only is not enough.
+  assert.deepEqual(one('a >>b'), []);
+  assert.deepEqual(one('a:: b'), []);
+  // Tabs still separate, with the lowest precedence.
+  assert.deepEqual(one('Q\tA'), [['Q', 'A', 'basic']]);
+  assert.deepEqual(one('Q >> A\twith a tab'), [['Q', 'A\twith a tab', 'basic']]);
+});
+
+test('parsePlainText: lines that could not be read are returned, headings are not', () => {
+  const text = [
+    'capital of Mali >> Bamako',
+    'https://example.com/a::b is a url',
+    'just a sentence with no delimiter',
+    'x >> ',
+    ' >> y',
+    '# Chemistry',
+    'Gases',
+    '  - He >> Helium',
+    'Empty heading',
+    'Kr >> Krypton',
+    'The {{sun}} is a star',
+  ].join('\n');
+  const r = parsePlainText(text);
+  assert.equal(r.facts.length, 4);
+  assert.deepEqual(r.unparsed, [
+    'https://example.com/a::b is a url',
+    'just a sentence with no delimiter',
+    'x >>',
+    '>> y',
+    'Empty heading',
+  ]);
+  assert.equal(r.stats.unparsed, 5);
+  // Half a card does not become the heading of the next line.
+  assert.deepEqual(parsePlainText('x >>\n  a >> b').facts[0].context, '');
+  // Nothing unreadable: an empty list, never undefined.
+  assert.deepEqual(parsePlainText('a >> b').unparsed, []);
+  assert.deepEqual(parsePlainText('').unparsed, []);
+  assert.deepEqual(parseRemNote({ rem: { docs: [] } }).unparsed, []);
+  assert.deepEqual(parseRemNote({}).unparsed, []);
+});
+
+test('import results expose every parsed card, not a preview', async () => {
+  const lines = Array.from({ length: 250 }, (_, i) => `question ${i} >> answer ${i}`);
+  const pasted = parsePlainText(lines.join('\n'));
+  assert.equal(pasted.facts.length, 250);
+  assert.equal(pasted.stats.facts, 250);
+  assert.deepEqual(pasted.facts[249], { id: pasted.facts[249].id, front: 'question 249', back: 'answer 249', kind: 'basic', context: '', tags: [], history: [] });
+
+  const docs = Array.from({ length: 120 }, (_, i) => doc({ _id: `r${i}`, key: [`Q${i}`], value: [`A${i}`] }));
+  const cards = docs.map((d) => ({ k: `${d._id}.f`, h: [] }));
+  const viaJson = await importFile('rem.json', Buffer.from(JSON.stringify({ docs })));
+  assert.equal(viaJson.facts.length, 120);
+  assert.ok(Array.isArray(viaJson.unparsed));
+  const viaRows = parseRemNote({ rem: { docs }, cards });
+  assert.deepEqual(viaRows.facts.map((f) => f.id), docs.map((d) => `${d._id}:f`));
+  const viaText = await importFile('notes.txt', Buffer.from('a >> b\nnot a card\nc :: d'));
+  assert.equal(viaText.facts.length, 3);
+  assert.deepEqual(viaText.unparsed, ['not a card']);
 });

@@ -23,11 +23,15 @@ export function FeedCard({ card, onRate, onOpen }) {
   const dom = card.domain || domainOf(card.url);
   const now = Date.now();
   const lvl = card.sure?.level;
+  // Long cards get tighter type before they get a scroll.
+  const len = [card.title, card.point, card.why, card.sure?.note].reduce((n, t) => n + String(t || '').length, 0);
+  const dense = len > 620 ? 'dense2' : len > 430 ? 'dense' : '';
   return html`
     <div class="stamp alpha">Alpha</div>
     <div class="stamp slop">Slop</div>
     <div class="stamp skip">Skip</div>
-    <article class="feed">
+    <article class=${'feed ' + dense}>
+     <div class="feed-scroll" data-scroll>
       <div class="meta">
         <span class="chip" style=${{ '--tone': TONES[card.topic] }}>${topicLabel(card.topic)}</span>
         ${card.account && html`<span class="chip acct">@${String(card.account).replace(/^@/, '')}</span>`}
@@ -42,7 +46,7 @@ export function FeedCard({ card, onRate, onOpen }) {
           <span class="pips" aria-hidden="true">${[1, 2, 3, 4].map((n) => html`<i class=${n <= lvl ? 'on' : ''}></i>`)}</span>
           <span><b>${SURE[lvl]}.</b> ${card.sure.note}</span>
         </div>` : null}
-      <div class="grow"></div>
+     </div>
       ${url ? html`
         <a class="source" href=${url} target="_blank" rel="noopener noreferrer" onClick=${onOpen} data-nodrag>
           <span class="dom">${card.sourceName || dom}<small>${card.via || (card.sourceName ? dom : OPEN[card.sourceType] || 'Open the source')}</small></span>

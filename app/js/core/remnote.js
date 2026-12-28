@@ -6,6 +6,11 @@
 //
 //   {id, front, back, kind: 'basic'|'reverse'|'cloze'|'list', context, tags, history}
 //
+// Every parser returns {facts, stats, unparsed}: `facts` is ALL the cards that
+// were read (never a preview subset), `unparsed` the pasted lines that could
+// not be read. The app shows plain text, so LaTeX is rendered to readable
+// text and cards that are nothing but an image are skipped (and counted).
+//
 // Pure logic: no DOM. Works in browsers and Node 22.
 
 import { newCard, replay } from './fsrs.js';
@@ -13,8 +18,176 @@ import { newCard, replay } from './fsrs.js';
 const HIDDEN = '[…]';
 const SEP = ' › ';
 
+
+// ---------------------------------------------------------------------------
+// LaTeX → readable plain text
+
+const TEX_SYMBOLS = {
+  // Greek
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε', zeta: 'ζ', eta: 'η',
+  theta: 'θ', vartheta: 'θ', iota: 'ι', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π',
+  rho: 'ρ', sigma: 'σ', tau: 'τ', upsilon: 'υ', phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+  Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Phi: 'Φ', Psi: 'Ψ',
+  Omega: 'Ω',
+  // Other symbols that read as part of a term
+  infty: '∞', partial: '∂', nabla: '∇', sum: '∑', prod: '∏', int: '∫', forall: '∀', exists: '∃',
+  emptyset: '∅', ldots: '…', dots: '…', cdots: '…', degree: '°', circ: '°', prime: '′', hbar: 'ħ',
+  ell: 'ℓ', neg: '¬', angle: '∠', langle: '⟨', rangle: '⟩', lfloor: '⌊', rfloor: '⌋', lceil: '⌈',
+  rceil: '⌉', vert: '|', mid: '|', backslash: '\\',
+};
+// Operators and relations: always set off by spaces.
+const TEX_OPERATORS = {
+  cdot: '·', times: '×', div: '÷', pm: '±', mp: '∓', leq: '≤', le: '≤', geq: '≥', ge: '≥', neq: '≠',
+  ne: '≠', approx: '≈', sim: '~', simeq: '≃', equiv: '≡', propto: '∝', ll: '≪', gg: '≫', to: '→',
+  rightarrow: '→', leftarrow: '←', gets: '←', leftrightarrow: '↔', Rightarrow: '⇒', Leftarrow: '⇐',
+  Leftrightarrow: '⇔', implies: '⇒', iff: '⇔', mapsto: '↦', in: '∈', notin: '∉', ni: '∋',
+  subset: '⊂', subseteq: '⊆', supset: '⊃', supseteq: '⊇', cup: '∪', cap: '∩', setminus: '∖',
+  land: '∧', wedge: '∧', lor: '∨', vee: '∨', oplus: '⊕', otimes: '⊗', perp: '⊥', parallel: '∥',
+  cong: '≅',
+};
+// Commands that only style or size their argument: keep the argument.
+const TEX_TRANSPARENT = new Set([
+  'text', 'textrm', 'textbf', 'textit', 'texttt', 'textsf', 'mathrm', 'mathbf', 'mathit', 'mathsf',
+  'mathtt', 'mathbb', 'mathcal', 'mathfrak', 'boldsymbol', 'bm', 'operatorname', 'mbox', 'emph',
+  'displaystyle', 'textstyle', 'scriptstyle', 'left', 'right', 'big', 'Big', 'bigg', 'Bigg', 'bigl',
+  'bigr', 'Bigl', 'Bigr', 'limits', 'nolimits', 'tfrac', 'dfrac',
+]);
+const TEX_ACCENTS = { hat: '\u0302', bar: '\u0304', overline: '\u0304', vec: '\u20d7', tilde: '\u0303', dot: '\u0307', ddot: '\u0308' };
+const SUPERS = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '+': '⁺', '-': '⁻', n: 'ⁿ', i: 'ⁱ' };
+const SUBS = { 0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋' };
+
+const isAtom = (t) => /^[\p{L}\p{N}.]+$/u.test(t);
+const wrap = (t) => (!t || isAtom(t) ? t : `(${t})`);
+
+function scriptText(body, table, mark) {
+  const t = body.trim();
+  if (!t) return '';
+  // Digits and signs have real super/subscript characters; anything else is
+  // written out (x^(n+1), a_i) so nothing is lost.
+  if (/^[+-]?\d+$/.test(t) || (mark === '^' && (t === 'n' || t === 'i'))) {
+    return [...t].map((ch) => table[ch]).join('');
+  }
+  return mark + (t.length === 1 ? t : `(${t})`);
+}
+
+/**
+ * Render LaTeX math source as plain text a person can read:
+ *   \frac{a}{b} → a/b, with brackets round anything longer than one term
+ *                 (\frac{bp - q}{b} → (bp - q)/b)
+ *   \sqrt{x} → √x, \sqrt[3]{x} → ³√x     x^{2} → x², x^{n+1} → x^(n+1), a_{i} → a_i
+ *   \cdot \times \leq … and Greek letters → the symbol;  \text{…} → its content
+ *   an unknown command is left as its name (\sin x → sin x)
+ */
+export function latexToText(src) {
+  const s = String(src ?? '');
+  let i = 0;
+
+  // One argument: a {group}, a command, or a single character.
+  const arg = () => {
+    while (s[i] === ' ') i++;
+    if (s[i] === '{') {
+      i++;
+      const inner = seq('}');
+      if (s[i] === '}') i++;
+      return inner.trim();
+    }
+    if (s[i] === '\\') return command().trim();
+    return i < s.length ? s[i++] : '';
+  };
+
+  const command = () => {
+    i++; // the backslash
+    const m = /^[a-zA-Z]+/.exec(s.slice(i));
+    if (!m) {
+      const ch = s[i++] ?? '';
+      if (ch === '\\') return '\n'; // line break
+      if (',;:! '.includes(ch)) return ch === '!' ? '' : ' '; // spacing
+      return ch; // \% \$ \& \_ \{ \}
+    }
+    const name = m[0];
+    i += name.length;
+    const hadSpace = s[i] === ' ';
+    if (name === 'frac' || name === 'tfrac' || name === 'dfrac' || name === 'binom') {
+      const a = arg();
+      const b = arg();
+      return name === 'binom' ? `C(${a}, ${b})` : `${wrap(a)}/${wrap(b)}`;
+    }
+    if (name === 'sqrt') {
+      let root = '';
+      if (s[i] === '[') {
+        const end = s.indexOf(']', i);
+        if (end > 0) {
+          const n = s.slice(i + 1, end).trim();
+          root = /^\d+$/.test(n) ? [...n].map((ch) => SUPERS[ch]).join('') : `${n}`;
+          i = end + 1;
+        }
+      }
+      return `${root}√${wrap(arg())}`;
+    }
+    if (name in TEX_ACCENTS) {
+      const a = arg();
+      return a.length === 1 ? a + TEX_ACCENTS[name] : `${name}(${a})`;
+    }
+    if (name === 'quad' || name === 'qquad') return ' ';
+    if (name === 'begin' || name === 'end') {
+      arg(); // drop the environment name
+      return ' ';
+    }
+    if (TEX_TRANSPARENT.has(name)) return '';
+    if (name in TEX_OPERATORS) return ` ${TEX_OPERATORS[name]} `;
+    if (name in TEX_SYMBOLS) return TEX_SYMBOLS[name] + (hadSpace ? ' ' : '');
+    // Unknown: keep the name (sin, log, lim, …).
+    return name + (hadSpace || /[\p{L}\p{N}{\\]/u.test(s[i] ?? '') ? ' ' : '');
+  };
+
+  function seq(stop) {
+    let out = '';
+    while (i < s.length && s[i] !== stop) {
+      const ch = s[i];
+      if (ch === '\\') out += command();
+      else if (ch === '{') {
+        i++;
+        out += seq('}');
+        if (s[i] === '}') i++;
+      } else if (ch === '}') i++; // stray
+      else if (ch === '^' || ch === '_') {
+        i++;
+        out += scriptText(arg(), ch === '^' ? SUPERS : SUBS, ch);
+      } else if (ch === '~') { out += ' '; i++; }
+      else if (ch === '&') { out += ' '; i++; }
+      else if (ch === '$') i++;
+      else { out += ch; i++; }
+    }
+    return out;
+  }
+
+  return seq(undefined)
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ ?\n ?/g, '\n')
+    .replace(/\( /g, '(')
+    .replace(/ \)/g, ')')
+    .trim();
+}
+
+// `$…$` / `$$…$$` in ordinary text (pasted notes). Only spans that look like
+// maths are converted, so "$5 and $10" is left alone.
+const DOLLAR_RE = /\$\$([^$]+)\$\$|\$([^$\n]+)\$/g;
+const looksLikeMath = (t) => t === t.trim() && (/[\\^_{}=]/.test(t) || /^[\p{L}\p{N}+\-*/ ()]{1,12}$/u.test(t) && !/^\d/.test(t));
+
+/** Replace LaTeX spans delimited by dollar signs with readable text. */
+export function renderMath(text) {
+  return String(text ?? '').replace(DOLLAR_RE, (all, a, b) => {
+    const body = a ?? b;
+    return looksLikeMath(body) ? latexToText(body) : all;
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Rich text
+
+const IMAGE = '[image]';
+// True when the text has nothing to read once image placeholders are removed.
+const imageOnly = (text) => text.includes(IMAGE) && !text.split(IMAGE).join('').replace(/[\s,→]+/g, '');
 
 const clozeIdsOf = (el) =>
   el && typeof el === 'object' && el.cId != null
@@ -41,12 +214,12 @@ function elementText(el, ctx) {
       return '';
     }
     case 'm':
-      if (el.x) return `$${el.text ?? ''}$`;
+      if (el.x) return latexToText(el.text);
       return typeof el.text === 'string' ? el.text : '';
     case 'x':
-      return `$${el.text ?? ''}$`;
+      return latexToText(el.text);
     case 'i':
-      return '[image]';
+      return IMAGE;
     default:
       return typeof el.text === 'string' ? el.text : '';
   }
@@ -96,8 +269,46 @@ function listClozeIds(elements, into) {
 // ---------------------------------------------------------------------------
 // RemNote export
 
+// A card row names its rem and its card type in one of several ways,
+// depending on the RemNote version that wrote the export:
+//   {rId: 'rem', c: 'f'}   {remId: 'rem', c: 'f'}   {k: 'rem.f'}   {k: 'rem.c1'}
+// (also rem_id / r for the rem, and type / cardType for the card).
+const REM_ID_FIELDS = ['rId', 'remId', 'rem_id', 'remID', 'r'];
+const CARD_TYPE_FIELDS = ['c', 'type', 'cardType', 't'];
+const CARD_TYPE_NAMES = { forward: 'f', backward: 'b', front: 'f', back: 'b' };
+
+// → {remId, c}; either may be null. `known` tells whether a rem id exists.
+function cardRef(row, known) {
+  let remId = null;
+  for (const f of REM_ID_FIELDS) {
+    if (typeof row[f] === 'string' || typeof row[f] === 'number') { remId = row[f]; break; }
+  }
+  let c = null;
+  for (const f of CARD_TYPE_FIELDS) {
+    if (typeof row[f] === 'string' || typeof row[f] === 'number') { c = String(row[f]); break; }
+  }
+  if (typeof row.k === 'string' && (remId == null || c == null)) {
+    // "<remId>.<f|b|clozeId>": split at the last separator that leaves a known rem.
+    const k = row.k;
+    let cut = -1;
+    for (let i = k.length - 1; i > 0; i--) {
+      if ('.:/'.includes(k[i]) && (cut < 0 || known(k.slice(0, i)))) {
+        cut = i;
+        if (known(k.slice(0, i))) break;
+      }
+    }
+    if (cut > 0) {
+      if (remId == null) remId = k.slice(0, cut);
+      if (c == null) c = k.slice(cut + 1);
+    } else if (remId == null) remId = k;
+  }
+  if (c != null && c in CARD_TYPE_NAMES) c = CARD_TYPE_NAMES[c];
+  return { remId, c };
+}
+
 const isCardDoc = (d) =>
-  d != null && typeof d === 'object' && 'rId' in d && ('h' in d || 'c' in d) && !('key' in d);
+  d != null && typeof d === 'object' && !('key' in d) && ('h' in d || 'c' in d) &&
+  (REM_ID_FIELDS.slice(0, 4).some((f) => f in d) || typeof d.k === 'string');
 
 function isSkippedRem(d) {
   if ('rcrt' in d || 'rcre' in d || 'rcrp' in d) return true;
@@ -122,19 +333,23 @@ function historyOf(row) {
   return out;
 }
 
-const emptyStats = () => ({ rems: 0, facts: 0, skipped: 0, withHistory: 0, warnings: [] });
+const emptyStats = () => ({ rems: 0, facts: 0, skipped: 0, withHistory: 0, imageOnly: 0, unparsed: 0, warnings: [] });
+const plural = (n, one, many) => (n === 1 ? one : many);
 
 // stats.rems     rem documents seen
 // stats.skipped  cards that exist in the export but were not imported
 //                (disabled, no longer generated, or belonging to a rem that
-//                is missing, hidden or has nothing to ask)
+//                is missing, hidden or has nothing to ask); includes imageOnly
+// stats.imageOnly cards skipped because their front or back was only an image
+// → {facts, stats, unparsed: []}  (facts is every card, in document order)
 export function parseRemNote({ rem, cards } = {}) {
   const stats = emptyStats();
   const facts = [];
+  const unparsed = [];
   const rawDocs = Array.isArray(rem) ? rem : rem && Array.isArray(rem.docs) ? rem.docs : null;
   if (!rawDocs) {
     stats.warnings.push('No rems found: expected rem.json with a "docs" array.');
-    return { facts, stats };
+    return { facts, stats, unparsed };
   }
 
   const rems = [];
@@ -195,7 +410,7 @@ export function parseRemNote({ rem, cards } = {}) {
           const v = Array.isArray(c.value) ? textOf(c.value, c._id) : '';
           return v ? `${k} → ${v}` : k;
         })
-        .filter(Boolean);
+        .filter((line) => line && !imageOnly(line));
     }
     const clozeIds = listClozeIds(d.value, listClozeIds(d.key, []));
     return { front, back, lines, clozeIds };
@@ -236,34 +451,75 @@ export function parseRemNote({ rem, cards } = {}) {
   // Group card rows by rem. Rows flagged `b` are no longer generated.
   const rowsByRem = new Map();
   let liveRows = 0;
-  let orphans = 0;
+  let orphans = 0; // names a rem, but that rem is not in the export
+  let noRem = 0; // no recognisable rem id on the row at all
+  let noType = 0; // rem found, but the row does not say which card it is
+  let retired = 0;
+  let orphanExample = null;
+  const known = (id) => byId.has(id);
   for (const row of cardRows) {
     if (row.b === true) {
+      retired++;
       stats.skipped++;
       continue;
     }
-    if (!byId.has(row.rId)) {
+    const ref = cardRef(row, known);
+    if (ref.remId == null) {
+      noRem++;
+      stats.skipped++;
+      continue;
+    }
+    if (!byId.has(ref.remId)) {
       orphans++;
+      if (orphanExample === null) orphanExample = String(ref.remId);
+      stats.skipped++;
+      continue;
+    }
+    if (ref.c == null || ref.c === '') {
+      noType++;
       stats.skipped++;
       continue;
     }
     liveRows++;
-    if (!rowsByRem.has(row.rId)) rowsByRem.set(row.rId, new Map());
-    const c = String(row.c);
-    const forRem = rowsByRem.get(row.rId);
+    if (!rowsByRem.has(ref.remId)) rowsByRem.set(ref.remId, new Map());
+    const c = ref.c;
+    const forRem = rowsByRem.get(ref.remId);
     const prev = forRem.get(c);
     // Duplicate rows for one card: keep the one with more history.
     if (prev) stats.skipped++;
     if (!prev || (row.h || []).length > (prev.h || []).length) forRem.set(c, row);
   }
-  if (orphans) stats.warnings.push(`${orphans} card(s) point to a rem that is not in the export.`);
+  // Say what was actually wrong with the rows that could not be used.
+  const rowProblems = [];
+  if (orphans) {
+    rowProblems.push(
+      `${orphans} ${plural(orphans, 'card points', 'cards point')} to a rem that is not in the export (for example rem id "${orphanExample}")`,
+    );
+  }
+  if (noRem) {
+    rowProblems.push(
+      `${noRem} ${plural(noRem, 'card row has', 'card rows have')} no rem id (looked for rId, remId and k)`,
+    );
+  }
+  if (noType) {
+    rowProblems.push(
+      `${noType} ${plural(noType, 'card row does', 'card rows do')} not say which card of the rem it is (looked for c and k)`,
+    );
+  }
 
   const useRows = liveRows > 0;
-  if (!useRows) {
+  if (useRows) {
+    for (const p of rowProblems) stats.warnings.push(`${p}; skipped.`);
+  } else if (!cardRows.length) {
+    stats.warnings.push('No cards.json; cards were derived from the rems and start with no history.');
+  } else {
+    const why = rowProblems.length
+      ? rowProblems.join('; ')
+      : retired === cardRows.length
+        ? `all ${retired} card rows are marked as no longer generated`
+        : 'none of its rows could be used';
     stats.warnings.push(
-      cardRows.length
-        ? 'cards.json has no usable cards; cards were derived from the rems and start with no history.'
-        : 'No cards.json; cards were derived from the rems and start with no history.',
+      `cards.json could not be matched to the rems: ${why}. Cards were derived from the rems and start with no history.`,
     );
   }
 
@@ -297,24 +553,62 @@ export function parseRemNote({ rem, cards } = {}) {
         stats.skipped++;
         continue;
       }
+      // Plain text cannot show a picture: a card whose question or answer is
+      // nothing but an image would be unanswerable.
+      if (imageOnly(fact.front) || imageOnly(fact.back)) {
+        stats.imageOnly++;
+        stats.skipped++;
+        continue;
+      }
       if (useRows) fact.history = historyOf(rows.get(c));
       if (fact.history.length) stats.withHistory++;
       facts.push(fact);
     }
   }
 
+  if (stats.imageOnly) {
+    const n = stats.imageOnly;
+    stats.warnings.push(`${n} ${plural(n, 'card was an image only and was', 'cards were images only and were')} skipped.`);
+  }
   stats.facts = facts.length;
-  return { facts, stats };
+  return { facts, stats, unparsed };
 }
 
 // ---------------------------------------------------------------------------
 // Plain text
 
+// One card per line: "front DELIMITER back".
+//
+// - A delimiter only counts with white space on BOTH sides ("a >> b", never
+//   "a>>b"), so "https://example.com/a::b", "std::vector", "x==y" and "a<<2"
+//   are ordinary text. The exceptions are a tab (it is white space) and ";;".
+// - Precedence, highest first: >>  <<  <>  ::  ;;  →  ↔  ←  ==  tab.
+//   The line is split at the FIRST occurrence of the highest-ranking delimiter
+//   it contains; everything else stays in the text. So
+//   "E == mc^2 >> Einstein" is the card  E == mc^2 → Einstein  (">>" outranks
+//   "=="), and "ratio >> 3 :: 4" keeps "3 :: 4" as its answer. "==" ranks last
+//   because it is the one most likely to be part of a formula.
 // kind: 'f' forward, 'b' backward only, 'both'.
 const DELIMITERS = [
-  ['>>', 'f'], ['::', 'both'], ['<>', 'both'], ['<<', 'b'], [';;', 'f'], ['==', 'f'],
-  [' → ', 'f'], [' ↔ ', 'both'], [' ← ', 'b'], ['\t', 'f'],
+  ['>>', 'f', true], ['<<', 'b', true], ['<>', 'both', true], ['::', 'both', true], [';;', 'f', false],
+  ['→', 'f', true], ['↔', 'both', true], ['←', 'b', true], ['==', 'f', true], ['\t', 'f', false],
 ];
+const isSpace = (ch) => ch === ' ' || ch === '\t' || ch === '\u00a0';
+
+// First position of `token` (with white space on both sides when `spaced`).
+function findDelimiter(line, token, spaced) {
+  let at = line.indexOf(token);
+  while (at >= 0) {
+    if (!spaced) return at;
+    const before = line[at - 1];
+    const after = line[at + token.length];
+    // The line edge counts as a space, so "Q >>" is seen as a card with an
+    // empty side (and reported), not as a heading.
+    if ((before === undefined || isSpace(before)) && (after === undefined || isSpace(after))) return at;
+    at = line.indexOf(token, at + 1);
+  }
+  return -1;
+}
 
 function hash32(s) {
   let h = 2166136261;
@@ -325,20 +619,18 @@ function hash32(s) {
   return (h >>> 0).toString(36);
 }
 
+// → {left, right, dir}, {empty: true} for a delimiter with nothing on one
+// side, or null when the line has no delimiter.
 function splitLine(line) {
-  let best = null;
-  for (const [token, dir] of DELIMITERS) {
-    const at = line.indexOf(token);
+  for (const [token, dir, spaced] of DELIMITERS) {
+    const at = findDelimiter(line, token, spaced);
     if (at < 0) continue;
-    if (!best || at < best.at || (at === best.at && token.length > best.token.length)) {
-      best = { at, token, dir };
-    }
+    const left = line.slice(0, at).trim();
+    const right = line.slice(at + token.length).trim();
+    if (!left || !right) return { empty: true };
+    return { left, right, dir };
   }
-  if (!best) return null;
-  const left = line.slice(0, best.at).trim();
-  const right = line.slice(best.at + best.token.length).trim();
-  if (!left || !right) return null;
-  return { left, right, dir: best.dir };
+  return null;
 }
 
 const CLOZE_RE = /\{\{(?:c(\d+)::)?(.+?)\}\}/g;
@@ -364,18 +656,24 @@ function clozeFacts(line) {
   }));
 }
 
+// → {facts, stats, unparsed}. `unparsed` lists, in order, the lines that
+// produced no card and were not used as a heading either (a "# heading", or a
+// line with cards indented under it, is a heading and is not reported).
+// stats.skipped counts every non-card line (headings included);
+// stats.unparsed === unparsed.length.
 export function parsePlainText(text) {
   const stats = emptyStats();
   const facts = [];
   const used = new Map();
   const headers = []; // [{indent, text}] non-card lines, outermost first
+  const loose = []; // candidates for `unparsed`: {text, used}
 
   const add = (line, suffix, front, back, kind, context) => {
     let id = `t${hash32(line)}:${suffix}`;
     const n = (used.get(id) || 0) + 1;
     used.set(id, n);
     if (n > 1) id += `#${n}`;
-    facts.push({ id, front, back, kind, context, tags: [], history: [] });
+    facts.push({ id, front: renderMath(front), back: renderMath(back), kind, context, tags: [], history: [] });
   };
 
   for (const raw of String(text ?? '').replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)) {
@@ -399,25 +697,37 @@ export function parsePlainText(text) {
     }
 
     while (headers.length && headers[headers.length - 1].indent >= indent) headers.pop();
-    const context = headers.length ? headers[headers.length - 1].text : '';
+    const top = headers.length ? headers[headers.length - 1] : null;
+    const context = top ? top.text : '';
 
     const clozes = heading ? [] : clozeFacts(line);
     if (clozes.length) {
+      if (top) top.used = true;
       for (const c of clozes) add(line, c.suffix, c.front, c.back, 'cloze', context);
       continue;
     }
     const split = heading ? null : splitLine(line);
-    if (split) {
+    if (split && !split.empty) {
+      if (top) top.used = true;
       if (split.dir !== 'b') add(line, 'f', split.left, split.right, 'basic', context);
       if (split.dir !== 'f') add(line, 'b', split.right, split.left, 'reverse', context);
       continue;
     }
     stats.skipped++;
-    headers.push({ indent, text: line.trim() });
+    if (split && split.empty) {
+      // Half a card: report it, and do not let it title the lines below.
+      loose.push({ text: line.trim(), used: false });
+      continue;
+    }
+    const header = { indent, text: line.trim(), used: !!heading };
+    headers.push(header);
+    loose.push(header);
   }
 
+  const unparsed = loose.filter((h) => !h.used).map((h) => h.text);
+  stats.unparsed = unparsed.length;
   stats.facts = facts.length;
-  return { facts, stats };
+  return { facts, stats, unparsed };
 }
 
 // ---------------------------------------------------------------------------

@@ -20,7 +20,7 @@ const TABS = [
   { id: 'score', label: 'Score', icon: I.score },
   { id: 'settings', label: 'Settings', icon: I.gear },
 ];
-const INTERCEPTS = { 'from-x': 'x', 'from-x-home': 'x-home', 'from-x-explore': 'x-explore', 'from-x-notifications': 'x-notifications', 'from-ios': 'ios' };
+const INTERCEPTS = { 'from-x': 'x', 'from-x-home': 'x-home', 'from-x-explore': 'x-explore', 'from-x-notifications': 'x-notifications', 'from-x-other': 'x-other', 'from-ios': 'ios' };
 
 export function App() {
   useStore();
@@ -39,16 +39,22 @@ export function App() {
   const locked = !!lock?.locked;
 
   // An interception lands here with a marker in the hash; count it once.
+  // (The artifact viewer passes a plain #name through to the page, sometimes
+  // a moment after load, so listen for changes as well.)
   useEffect(() => {
-    if (!booted) return;
-    const h = location.hash.replace('#', '');
-    if (INTERCEPTS[h]) {
+    if (!booted) return undefined;
+    const read = () => {
+      const h = location.hash.replace('#', '');
+      if (!INTERCEPTS[h]) return;
       try { history.replaceState(null, '', location.pathname + location.search); } catch { location.hash = ''; }
-      if (onboarded) {
+      if (model.isOnboarded()) {
         model.logIntercept(INTERCEPTS[h]);
         setToast({ text: 'Intercepted. You opened X and landed here.', gold: true, ms: 3800 });
-      } else { sessionStorage.setItem('pendingIntercept', INTERCEPTS[h]); }
-    }
+      } else { try { sessionStorage.setItem('pendingIntercept', INTERCEPTS[h]); } catch { /* fine */ } }
+    };
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
   }, [booted]);
 
   // Active time: counts while visible and recently touched, never while locked.
@@ -63,7 +69,7 @@ export function App() {
       lastTick.current = now; lastInput.current = now;
       const d = model.arrive(now);
       const deck = model.currentDeck(now);
-      if (deck.slots.length === 0) model.bumpDay({ checks: 1 });
+      if (deck.feedCount === 0) model.bumpDay({ checks: 1 });
       if (d.newVisit) setDeckKey((k) => k + 1);
     };
     arrive();
@@ -91,7 +97,12 @@ export function App() {
   useEffect(() => { const t = setInterval(() => force((n) => n + 1), 1000); return () => clearInterval(t); }, []);
 
   useEffect(() => {
-    if (locked && !wasLocked.current) { model.bumpDay({ locks: 1 }); sfx.lock(); }
+    if (locked && !wasLocked.current) {
+      // One lock per episode, not one per reload of a locked page.
+      const dd = model.today(); const key = `${lock.reason}:${dd.visits}:${dd.ignores}`;
+      if (dd.lockKey !== key) { dd.lockKey = key; dd.locks = (dd.locks || 0) + 1; model.saveDay(dd, { urgent: true }); }
+      sfx.lock();
+    }
     wasLocked.current = locked;
   }, [locked]);
 
@@ -108,7 +119,7 @@ export function App() {
         : event === 'frozen' ? `Streak freeze used. ${n} days and counting.`
           : event === 'restarted' ? 'New streak started. Day 1.'
             : `Day ${n}. Streak started.`;
-      setToast({ text, gold: true, ms: 3200 });
+      setToast({ text, gold: true, ms: 3600, undo: t.undo });
     } else setToast(t);
   };
 
@@ -127,6 +138,7 @@ export function App() {
 
   return html`
     <div class="frame">
+     <div class="behind" inert=${locked} aria-hidden=${locked ? 'true' : null}>
       <header class="topbar">
         <div class="brand"><${I.logo} />Defence</div>
         <span class="spacer"></span>
@@ -143,7 +155,6 @@ export function App() {
         </div>
       </nav>
       <main class="main">
-        ${store.status.mode === 'claude-offline' && tab === 'deck' ? null : null}
         ${tab === 'deck' && html`<${Deck} key=${deckKey} onToast=${showToast} paused=${locked} />`}
         ${tab === 'train' && html`<${TrainView} paused=${locked} />`}
         ${tab === 'accounts' && html`<${AccountsView} />`}
@@ -152,6 +163,7 @@ export function App() {
       </main>
       <aside class="aside"><${Aside} lock=${lock} day=${d} st=${st} due=${due} goto=${setTab} /></aside>
       <nav class="tabs" aria-label="Sections">${nav()}</nav>
+     </div>
       ${toast && html`
         <div class=${cx('toast', toast.gold && 'gold')} role="status">
           ${toast.text}

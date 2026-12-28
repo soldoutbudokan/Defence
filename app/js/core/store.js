@@ -139,6 +139,14 @@ function mergeDay(a, b) {
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
     if (typeof a[k] === 'number' && typeof b[k] === 'number' && k !== 'visitMs' && k !== 'graceUntil') out[k] = Math.max(a[k], b[k]);
   }
+  // Time is kept per device and added up, so a phone and a laptop used on
+  // the same day both spend the one budget.
+  if (a.byDev || b.byDev) {
+    const A = a.byDev || { earlier: a.activeMs || 0 }, B = b.byDev || { earlier: b.activeMs || 0 };
+    out.byDev = {};
+    for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) out.byDev[k] = Math.max(A[k] || 0, B[k] || 0);
+    out.activeMs = Object.values(out.byDev).reduce((x, y) => x + y, 0);
+  }
   const newer = (a.lastSeen || 0) >= (b.lastSeen || 0) ? a : b;
   out.visitMs = newer.visitMs; out.graceUntil = newer.graceUntil; out.visitIgnores = newer.visitIgnores;
   out.drillSlots = { ...(b.drillSlots || {}), ...(a.drillSlots || {}) };
@@ -223,10 +231,40 @@ export async function start() {
   if (db) { backend = claudeBackend(db); status.mode = 'claude'; }
   else { backend = localBackend(); status.mode = window.claude?.use ? 'claude-offline' : 'local'; }
   await backend.start();
+  try { window.addEventListener('storage', onStorage); } catch { /* no window */ }
   status.ready = true;
   if (status.sync === 'starting') status.sync = 'ok';
   emit();
   flush();
+}
+
+// One id per browser profile; tabs of the same browser share it (and share
+// their records through storage events, below).
+let devId = '';
+export function deviceId() {
+  if (devId) return devId;
+  try {
+    devId = ls()?.getItem('defence:device') || '';
+    if (!devId) { devId = 'd' + Math.random().toString(36).slice(2, 10); ls()?.setItem('defence:device', devId); }
+  } catch { /* fall through */ }
+  return devId || (devId = 'd' + Math.random().toString(36).slice(2, 10));
+}
+
+// Another tab of this browser changed something: take it in, so every tab
+// draws from, and adds to, the same day record and ratings.
+function onStorage(e) {
+  if (!e.key || !e.key.startsWith(LS)) return;
+  const path = e.key.slice(LS.length);
+  let data = null;
+  try { data = e.newValue ? JSON.parse(e.newValue) : null; } catch { return; }
+  const col = path.split('/')[0];
+  if (data == null) { if (docs.delete(path)) emit(); return; }
+  const mine = docs.get(path);
+  if (mine && col === 'days') data = mergeDay(mine, data);
+  else if (mine && !AGENT_OWNED.has(col) && (mine._u || 0) > (data._u || 0)) return;
+  if (mine && same(mine, data)) return;
+  docs.set(path, data);
+  emit();
 }
 
 export function flushSoon() { scheduleFlush(0); }

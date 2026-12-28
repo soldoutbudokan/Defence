@@ -1,0 +1,29 @@
+/* Applied only while content.js keeps the class on <html> (option on, not paused).
+   Selectors are written from memory of X's markup and are NOT verified against the
+   live site; each one simply matches nothing if X has changed. */
+
+/* Home / Explore / Notifications links in the side rail, the mobile bottom bar and the logo. */
+html.defence-clean a[data-testid="AppTabBar_Home_Link"],
+html.defence-clean a[data-testid="AppTabBar_Explore_Link"],
+html.defence-clean a[data-testid="AppTabBar_Notifications_Link"],
+html.defence-clean header a[href="/home"],
+html.defence-clean header a[href="/explore"],
+html.defence-clean header a[href="/notifications"],
+html.defence-clean nav a[href="/home"],
+html.defence-clean nav a[href="/explore"],
+html.defence-clean nav a[href="/notifications"],
+html.defence-clean nav a[aria-label="Home"],
+html.defence-clean nav a[aria-label="Search and explore"],
+html.defence-clean nav a[aria-label^="Notifications"] { display: none !important; }
+
+/* Right sidebar: trends ("What's happening") and who-to-follow. */
+html.defence-clean [data-testid="sidebarColumn"] section,
+html.defence-clean [data-testid="sidebarColumn"] [data-testid="trend"],
+html.defence-clean [aria-label="Timeline: Trending now"],
+html.defence-clean aside[aria-label="Who to follow"],
+html.defence-clean [data-testid="sidebarColumn"] aside[aria-label="Subscribe to Premium"] { display: none !important; }
+
+/* Under a single post: content.js marks the "Discover more" heading cell and what
+   follows it, and caps the height of the conversation so the page ends there. */
+html.defence-clean [data-defence-hidden] { display: none !important; }
+html.defence-clean [data-defence-cut] { height: var(--defence-cut) !important; max-height: var(--defence-cut) !important; min-height: 0 !important; overflow: hidden !important; }

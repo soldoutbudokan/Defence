@@ -15,7 +15,8 @@ const ROUNDS = { running: 1, true: 3, speed: 1, strategy: 4, deviations: 3 };
 const SUIT = { S: '♠', H: '♥', D: '♦', C: '♣' };
 const ACTION = { H: 'Hit', S: 'Stand', D: 'Double', P: 'Split', R: 'Surrender', I: 'Take insurance', N: 'No insurance' };
 const rank = (r) => (r === 'T' ? '10' : r);
-const frac = (n) => (n % 1 ? `${Math.floor(n) || ''}½` : String(n));
+const FRAC = { 0.25: '¼', 0.5: '½', 0.75: '¾' };
+const frac = (n) => (n % 1 ? `${Math.floor(n) || ''}${FRAC[Math.round((n % 1) * 100) / 100] || (n % 1).toFixed(2).slice(1)}` : String(n));
 const signed = (n) => (n > 0 ? '+' + n : String(n));
 
 export function PlayingCard({ card, size = '', deal }) {
@@ -141,7 +142,7 @@ function Running({ level, rng, active, onResult, advance }) {
     <${NumPad} value=${val} onChange=${setVal} onSubmit=${submit} allowNeg active=${active && !result} state=${result ? (result.ok ? 'right' : 'wrong') : ''} />
     ${result ? html`
       <${Verdict} ok=${result.ok} title=${result.ok ? `Yes, ${signed(d.answer)}.` : `It was ${signed(d.answer)}.`} xp=${result.gained}>
-        ${!result.ok ? html`<span class="hand" style="margin-top:6px;flex-wrap:wrap;gap:3px">${d.cards.map((c) => html`<span title=${signed(B.hiLo(c))}>${rank(c.r)}${SUIT[c.s]}</span>`)}</span>` : null}
+        ${!result.ok ? html`<span class="hand" style="margin-top:6px;flex-wrap:wrap;gap:3px">${d.cards.map((c) => { const v = B.hiLo(c); return html`<span class=${'tally ' + (v > 0 ? 'up' : v < 0 ? 'down' : '')}>${rank(c.r)}${SUIT[c.s]}<small>${v === 0 ? '0' : signed(v)}</small></span>`; })}</span>` : null}
       <//>
       ${!result.ok ? html`<div class="drill-foot" style="padding:0 0 16px"><${Continue} onClick=${advance} /></div>` : null}` : html`<div style="height:6px"></div>`}`;
 }
@@ -182,8 +183,16 @@ function TrueCount({ level, rng, active, onResult, advance }) {
 }
 
 // ----------------------------------------------------------- deck countdown
-function Speed({ rng, active, onResult, advance }) {
-  const d = useMemo(() => B.drillDeck(rng, 1), []);
+// The level sets two things: how many cards are missing (so the answer cannot
+// be guessed from three options) and the time allowed. A round only counts
+// as right when the count is right AND the deck was finished inside the time.
+const speedTarget = (level) => Math.round(62 - 4.2 * Math.min(10, Math.max(1, level)));   // 58 s at level 1, 20 s at 10
+const MIN_HONEST_S = 9;     // nobody reads 50 cards faster; quicker is tapping through
+
+function Speed({ level, rng, active, onResult, advance }) {
+  const gone = level >= 7 ? 3 : level >= 4 ? 2 : 1;
+  const target = speedTarget(level);
+  const d = useMemo(() => B.drillDeck(rng, gone), []);
   const [n, setN] = useState(-1);                 // index of the card showing
   const [secs, setSecs] = useState(0);
   const [val, setVal] = useState('');
@@ -204,18 +213,19 @@ function Speed({ rng, active, onResult, advance }) {
   });
   const asking = n >= d.cards.length;
   const submit = () => {
-    const ok = Number(val) === d.answer;
+    const right = Number(val) === d.answer;
+    const ok = right && secs <= target && secs >= MIN_HONEST_S;
     let best = '';
-    if (ok) {
+    if (right && secs >= MIN_HONEST_S) {
       const r = model.best('count:speed', 'deckSeconds', Math.round(secs * 10) / 10, true);
       if (r === 'beat') best = `New best: ${secs.toFixed(1)} s`;
       else if (r === 'first') best = `First clean deck: ${secs.toFixed(1)} s`;
     }
-    setResult({ ok, ...onResult(ok, { best }) });
+    setResult({ ok, right, ...onResult(ok, { best }) });
   };
   const bm = B.BENCHMARKS.deckSeconds;
   const grade = secs <= bm.expert ? 'Expert pace.' : secs <= bm.good ? 'Good pace.' : secs <= bm.pass ? 'Under 30 s: casino-ready.' : `Target is under ${bm.pass} s.`;
-  const miss = d.removed[0];
+  const missing = d.removed.map((c) => `${rank(c.r)}${SUIT[c.s]} (${signed(B.hiLo(c))})`).join(', ');
   const pb = model.skill('count:speed').best?.deckSeconds;
 
   if (!asking) return html`
@@ -224,14 +234,18 @@ function Speed({ rng, active, onResult, advance }) {
       ${pb ? html`<span class="tag r">best ${pb.toFixed(1)} s</span>` : null}
       ${n < 0 ? html`<${PlayingCard} size="lg" />` : html`<${PlayingCard} key=${n} card=${d.cards[n]} size="lg" deal />`}
     </button>
-    <div class="prompt" style="text-align:center;padding-bottom:16px">${n < 0 ? 'One card is missing from this deck. Tap to flip; the clock starts on the first card.' : 'Tap or press space for the next card.'}</div>`;
+    <div class="prompt" style="text-align:center;padding-bottom:16px">${n < 0 ? `${gone === 1 ? 'One card is' : gone + ' cards are'} missing from this deck. Count it down in under ${target} s. Tap to flip; the clock starts on the first card.` : 'Tap or press space for the next card.'}</div>`;
 
   return html`
     <div class="prompt">${secs.toFixed(1)} s. What’s the count?</div>
     <${NumPad} value=${val} onChange=${setVal} onSubmit=${submit} allowNeg active=${active && !result} state=${result ? (result.ok ? 'right' : 'wrong') : ''} />
     ${result ? html`
-      <${Verdict} ok=${result.ok} title=${result.ok ? `${signed(d.answer)} in ${secs.toFixed(1)} s. ${grade}` : `It was ${signed(d.answer)}.`} xp=${result.gained}>
-        The missing card was the ${rank(miss.r)}${SUIT[miss.s]} (${signed(B.hiLo(miss))}), so a full deck ends at 0.
+      <${Verdict} ok=${result.ok} xp=${result.gained}
+        title=${result.ok ? `${signed(d.answer)} in ${secs.toFixed(1)} s. ${grade}`
+          : !result.right ? `It was ${signed(d.answer)}.`
+            : secs < MIN_HONEST_S ? `Right count, but ${secs.toFixed(1)} s is tapping, not counting.`
+              : `Right count, but ${secs.toFixed(1)} s is over the ${target} s for this level.`}>
+        Missing: ${missing}. A full deck ends at 0, so the rest sum to ${signed(d.answer)}.
       <//>
       <div class="drill-foot" style="padding:0 0 16px"><${Continue} onClick=${advance} /></div>` : html`<div style="height:6px"></div>`}`;
 }

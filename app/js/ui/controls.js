@@ -96,12 +96,13 @@ export function ImportFacts() {
   const [text, setText] = useState('');
   const file = useRef(null);
   const [found, setFound] = useState(null);       // a parsed file waiting for a yes
+  const [showAll, setShowAll] = useState(false);
   const n = model.factCount();
   const finish = (res) => {
     setFound(null);
     const cards = toSrsCards(res.facts, Date.now());
     const r = model.importFacts(cards);
-    setMsg({ ok: true, text: `${r.added} facts added${r.skipped ? `, ${r.skipped} already here` : ''}${res.stats.withHistory ? `. ${res.stats.withHistory} kept their review history` : ''}${res.stats.warnings?.length ? `. Note: ${res.stats.warnings[0]}` : ''}.` });
+    setMsg({ ok: true, text: `${r.added} facts added${r.skipped ? `, ${r.skipped} already here` : ''}${res.stats.withHistory ? `. ${res.stats.withHistory} kept their review history` : ''}${res.stats.imageOnly ? `. ${res.stats.imageOnly} image-only ${res.stats.imageOnly === 1 ? 'card was' : 'cards were'} skipped` : ''}${res.unparsed?.length ? `. ${res.unparsed.length} ${res.unparsed.length === 1 ? 'line' : 'lines'} could not be read: “${clip(res.unparsed[0])}”` : ''}${res.stats.warnings?.length ? `. Note: ${res.stats.warnings[0]}` : ''}.` });
   };
   const onFile = async (e) => {
     const f = e.target.files?.[0]; if (!f) return;
@@ -130,7 +131,9 @@ export function ImportFacts() {
     ${found ? html`
       <div class="preview" role="status">
         <b>Found ${found.facts.length} ${found.facts.length === 1 ? 'card' : 'cards'}${found.stats.withHistory ? `, ${found.stats.withHistory} with review history` : ''}.</b>
-        ${found.facts.slice(0, 3).map((f) => html`<p><span>${clip(f.front)}</span><i>→</i><span>${clip(f.back)}</span></p>`)}
+        <div class="preview-list" data-scroll>${found.facts.slice(0, showAll ? 500 : 3).map((f) => html`<p><span>${clip(f.front)}</span><i>→</i><span>${clip(f.back)}</span></p>`)}</div>
+        ${found.facts.length > 3 && !showAll ? html`<button class="linkish" style="align-self:flex-start" onClick=${() => setShowAll(true)}>Show all ${found.facts.length}</button>` : null}
+        ${found.stats.imageOnly ? html`<small>${found.stats.imageOnly} image-only ${found.stats.imageOnly === 1 ? 'card' : 'cards'} will be skipped.</small>` : null}
         ${found.stats.warnings?.length ? html`<small>${found.stats.warnings[0]}</small>` : null}
         <div class="row" style="border:0;padding:0;min-height:0"><button class="btn small" onClick=${() => finish(found)}>Add ${found.facts.length}</button><button class="btn small quiet" onClick=${() => setFound(null)}>Cancel</button></div>
       </div>` : null}

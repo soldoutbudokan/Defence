@@ -3,6 +3,7 @@ import * as model from '../core/model.js';
 import { clockTime, ago } from '../core/dates.js';
 import { labelFeature } from '../core/prefs.js';
 import { I } from './icons.js';
+import { safeUrl } from './feedcard.js';
 
 // The end of the deck. It says so plainly, says when the next refresh is, and
 // offers nothing else to scroll.
@@ -14,8 +15,9 @@ export function EndCard({ fresh, onReload, played, held }) {
   const next = model.nextRefreshAt(now);
   const left = Math.max(0, next - now);
   const mm = Math.floor(left / 60000), ss = Math.floor((left % 60000) / 1000);
-  const hasNew = fresh && fresh.slots.length > 0;
   const newFeed = fresh ? fresh.feedCount : 0;
+  const hasNew = newFeed > 0;
+  const over = model.heldOver(now);
   const st = model.streakStatus();
   const drillN = d.srs + d.french + d.count + d.games;
   const drillRight = d.srsRight + d.frenchRight + d.countRight + d.gamesRight;
@@ -23,17 +25,25 @@ export function EndCard({ fresh, onReload, played, held }) {
   const stale = meta?.nextRunAt ? now - meta.nextRunAt > 45 * 60000 : meta?.lastRunAt && now - meta.lastRunAt > 6 * 3600 * 1000;
   const q = model.queued(now);
   const soon = q.filter((t) => t === q[0]).length;
-  const nextLabel = q.length
+  const nextLabel = over
+    ? `until the next round at ${clockTime(next)}. ${over} more ${over === 1 ? 'card is' : 'cards are'} held for later rounds, ten at most each time.`
+    : q.length
     ? `until ${soon} more ${soon === 1 ? 'card' : 'cards'}, at ${clockTime(next)}`
     : meta?.nextRunAt > now
       ? `until the feed is next checked, about ${clockTime(next)}. Nothing is waiting, so there may be nothing then either.`
       : `until the next 20-minute mark, ${clockTime(next)}. Nothing is waiting right now.`;
 
+  // What was worth keeping today: the alpha, as a short list to come back to.
+  const day0 = new Date(now).setHours(0, 0, 0, 0);
+  const kept = model.ratings().filter((r) => r.r === 'alpha' && r.at >= day0 && r.title).sort((a, b) => b.at - a.at).slice(0, 6);
+
   return html`
-    <div class="end">
+    <div class="end" data-scroll>
       <h2>${played ? 'You’re caught up.' : 'Nothing new.'}</h2>
       <p class="lede">${hasNew
-        ? (newFeed ? `${newFeed} new ${newFeed === 1 ? 'card' : 'cards'} came in while you were here.` : 'A new round of drills is ready.')
+        ? `${newFeed} new ${newFeed === 1 ? 'card is' : 'cards are'} in.`
+        : over && played
+          ? 'That’s this round. Close it; the rest will keep.'
         : played
           ? 'That was everything worth showing. Close this and go do the thing.'
           : emptyRun
@@ -41,7 +51,7 @@ export function EndCard({ fresh, onReload, played, held }) {
             : 'You’ve seen everything from the last refresh.'}</p>
 
       ${hasNew
-        ? html`<button class="btn" onClick=${onReload}>${newFeed ? `Show ${newFeed} new` : 'Start drills'}</button>`
+        ? html`<button class="btn" onClick=${onReload}>Show ${newFeed} new</button>`
         : html`<div class="next"><span class="t">${mm}:${String(ss).padStart(2, '0')}</span><span class="l">${nextLabel}</span></div>`}
 
       <div class="stats">
@@ -50,6 +60,14 @@ export function EndCard({ fresh, onReload, played, held }) {
         <div class="stat"><div class="v">${drillN ? Math.round((100 * drillRight) / drillN) + '%' : '–'}</div><div class="k">${drillN} drill answers</div></div>
         <div class="stat"><div class="v">${Math.round(d.activeMs / 60000)}<small style="font-size:14px"> / ${model.profile().limits.dayMin} min</small></div><div class="k">used today</div></div>
       </div>
+
+      ${kept.length ? html`
+        <div class="kept">
+          <span class="label">Today’s alpha</span>
+          ${kept.map((r) => { const u = safeUrl(r.url); return u
+            ? html`<a href=${u} target="_blank" rel="noopener noreferrer" data-nodrag>${r.title}<${I.ext} /></a>`
+            : html`<span>${r.title}</span>`; })}
+        </div>` : null}
 
       ${held?.length ? html`<p class="note">${held.length} ${held.length === 1 ? 'card was' : 'cards were'} held back for matching what you mark as slop (${[...new Set(held.map((h) => labelFeature(h.because)))].slice(0, 3).join(', ')}).</p>` : null}
       ${!played && d.checks > 1 ? html`<p class="note">You’ve opened this ${d.checks} times today with nothing new waiting. It won’t change before ${clockTime(next)}.</p>` : null}

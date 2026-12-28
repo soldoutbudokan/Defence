@@ -6,7 +6,7 @@ import {
   hiLo, runningCount, makeShoe, cardValue, trueCount, decksRemainingFromDiscards,
   handInfo, basicStrategy, chart, CHART, UPS, DEVIATIONS, deviationPlay, deviationIndex,
   dealerBustPct, strategyKey, strategyCells, deviationPool,
-  drillRunning, drillTrue, drillDeck, drillStrategy, drillDeviation, BENCHMARKS,
+  maxRunningCount, drillRunning, drillTrue, drillDeck, drillStrategy, drillDeviation, BENCHMARKS,
 } from '../../app/js/core/blackjack.js';
 import { makeCalc, hardCompositions, bestAction } from './bj-ev.mjs';
 
@@ -696,24 +696,31 @@ test('drillRunning: levels, pacing, grouping, answer', () => {
 });
 
 test('drillTrue: level structure and independently recomputed answers', () => {
-  const seen = { negLow: false, negHigh: false, half: false, inexact: false, eight: false };
+  const seen = { negLow: false, negHigh: false, half: false, quarter: false, earlyHalf: false, inexact: false, eight: false };
   for (let level = 1; level <= 10; level++) {
     for (let seed = 1; seed <= 300; seed++) {
       const d = drillTrue(level, mulberry32(seed * 31 + level));
       assert.deepEqual(drillTrue(level, mulberry32(seed * 31 + level)), d);
       assert.ok(Number.isInteger(d.running));
       assert.ok(Number.isInteger(d.cardsSeen) && d.cardsSeen >= 0 && d.cardsSeen < d.totalDecks * 52);
-      // decksRemaining recomputed from the discard count, to the nearest half deck.
+      // decksRemaining recomputed from the discard count: to the nearest half
+      // deck up to level 8, to the nearest quarter deck at levels 9-10.
+      const steps = level >= 9 ? 4 : 2;
+      assert.equal(d.precision, 1 / steps);
       const exact = (d.totalDecks * 52 - d.cardsSeen) / 52;
-      const est = Math.max(0.5, Math.round(exact * 2) / 2);
+      const est = Math.max(0.5, Math.round(exact * steps) / steps);
       assert.equal(d.decksRemaining, est);
-      assert.ok(d.decksRemaining >= 0.5 && d.decksRemaining <= d.totalDecks);
+      assert.equal(d.decksDealt, d.totalDecks - d.decksRemaining);
+      assert.ok(d.decksRemaining >= 0.5 && d.decksRemaining < d.totalDecks, 'some cards have been dealt');
       assert.equal(d.answer, Math.floor(d.running / d.decksRemaining));
       assert.ok(Math.abs(d.answer) <= 12, `absurd true count ${d.answer}`);
       if (level <= 2) assert.equal(d.totalDecks, 2);
       else if (level <= 4) assert.equal(d.totalDecks, 6);
       else assert.ok(d.totalDecks === 6 || d.totalDecks === 8);
-      if (level <= 6) assert.ok(Number.isInteger(d.decksRemaining), `whole decks at level ${level}`);
+      if (level <= 2) assert.ok([0.5, 1, 1.5].includes(d.decksRemaining), 'whole or half decks at levels 1-2');
+      else if (level <= 6) assert.ok(Number.isInteger(d.decksRemaining), `whole decks at level ${level}`);
+      else if (level <= 8) assert.ok(Number.isInteger(d.decksRemaining * 2), `half decks at level ${level}`);
+      else assert.ok(Number.isInteger(d.decksRemaining * 4), `quarter decks at level ${level}`);
       if (level <= 4) {
         assert.ok(Number.isInteger(d.running / d.decksRemaining), 'exact division at low levels');
         assert.ok(Array.isArray(d.options));
@@ -727,21 +734,100 @@ test('drillTrue: level structure and independently recomputed answers', () => {
       if (level === 1 || level === 3 || level === 5) assert.ok(d.running >= 0, `no negatives at level ${level}`);
       if (d.running < 0 && level <= 4) seen.negLow = true;
       if (d.running < 0 && level >= 7) seen.negHigh = true;
-      if (!Number.isInteger(d.decksRemaining)) seen.half = true;
+      if (level >= 7 && !Number.isInteger(d.decksRemaining)) seen.half = true;
+      if (!Number.isInteger(d.decksRemaining * 2)) seen.quarter = true;
+      if (level <= 2 && d.decksRemaining === 0.5) seen.earlyHalf = true;
       if (level >= 5 && !Number.isInteger(d.running / d.decksRemaining)) seen.inexact = true;
       if (d.totalDecks === 8) seen.eight = true;
     }
   }
-  assert.deepEqual(seen, { negLow: true, negHigh: true, half: true, inexact: true, eight: true });
-  // At the top levels most questions use a half deck and do not divide evenly.
+  assert.deepEqual(seen, { negLow: true, negHigh: true, half: true, quarter: true, earlyHalf: true, inexact: true, eight: true });
+  // At the top levels most questions use a part deck and do not divide evenly;
+  // most of the part decks at level 10 are quarters.
   let half = 0;
+  let quarter = 0;
   let inexact = 0;
   for (let seed = 1; seed <= 400; seed++) {
     const d = drillTrue(10, mulberry32(seed));
     if (!Number.isInteger(d.decksRemaining)) half++;
+    if (!Number.isInteger(d.decksRemaining * 2)) quarter++;
     if (!Number.isInteger(d.running / d.decksRemaining)) inexact++;
   }
-  assert.ok(half > 200 && inexact > 300, `${half} ${inexact}`);
+  assert.ok(half > 200 && quarter > 200 && inexact > 300, `${half} ${quarter} ${inexact}`);
+});
+
+// Can `seen` cards dealt from `decks` decks show running count `rc`? Brute
+// force over how many low (+1), high (-1) and neutral cards were dealt; this
+// shares nothing with maxRunningCount.
+function reachable(decks, seen, rc) {
+  for (let low = 0; low <= 20 * decks; low++) {
+    const high = low - rc;
+    const neutral = seen - low - high;
+    if (high >= 0 && high <= 20 * decks && neutral >= 0 && neutral <= 12 * decks) return true;
+  }
+  return false;
+}
+
+test('maxRunningCount agrees with brute force', () => {
+  for (const decks of [1, 2, 6, 8]) {
+    for (let seen = 0; seen <= decks * 52; seen++) {
+      const max = maxRunningCount(decks, seen);
+      assert.ok(reachable(decks, seen, max) && reachable(decks, seen, -max), `${decks} ${seen}`);
+      assert.ok(!reachable(decks, seen, max + 1) && !reachable(decks, seen, -max - 1), `${decks} ${seen}`);
+    }
+  }
+  assert.equal(maxRunningCount(2, 0), 0); // a full shoe can only be at zero
+  assert.equal(maxRunningCount(2, 104), 0); // so can an empty one
+  assert.equal(maxRunningCount(6, 10), 10);
+  assert.equal(maxRunningCount(6, 200), 112);
+  assert.equal(maxRunningCount(6, 150), 120);
+});
+
+test('drillTrue: 20,000 drills at every level are physically possible, key recomputed', () => {
+  for (let level = 1; level <= 10; level++) {
+    const rng = mulberry32(9000 + level);
+    let nonZero = 0;
+    for (let k = 0; k < 20000; k++) {
+      const d = drillTrue(level, rng);
+      const where = `level ${level} #${k} ${JSON.stringify(d)}`;
+      const shoe = d.totalDecks * 52;
+      // Cards have been dealt, and some are left.
+      assert.ok(Number.isInteger(d.cardsSeen) && d.cardsSeen >= 1 && d.cardsSeen < shoe, where);
+      assert.ok(d.decksRemaining < d.totalDecks, `decks left must be less than the shoe: ${where}`);
+      assert.ok(d.decksRemaining >= 0.5, where);
+      // The discard tray shown matches the decks left: within half an
+      // estimation step of each other (13 cards for halves, 6.5 for quarters).
+      const step = level >= 9 ? 0.25 : 0.5;
+      assert.equal(d.precision, step, where);
+      assert.ok(Number.isInteger(d.decksRemaining / step), where);
+      const trayDecks = d.cardsSeen / 52;
+      assert.ok(Math.abs(trayDecks - (d.totalDecks - d.decksRemaining)) <= step / 2, `tray does not match: ${where}`);
+      assert.equal(d.decksDealt + d.decksRemaining, d.totalDecks, where);
+      // The discard implied by the running count fits in the tray: |RC| needs
+      // at least |RC| cards dealt, and they must exist in the shoe.
+      assert.ok(Number.isInteger(d.running), where);
+      assert.ok(Math.abs(d.running) <= d.cardsSeen, `more count than cards dealt: ${where}`);
+      assert.ok(Math.abs(d.running) <= 20 * d.totalDecks, where);
+      assert.ok(Math.abs(d.running) <= shoe - d.cardsSeen, `rest of the shoe cannot balance it: ${where}`);
+      assert.ok(reachable(d.totalDecks, d.cardsSeen, d.running), `unreachable: ${where}`);
+      // And it is a count a player would meet, not a one-in-a-million shoe.
+      const sd = Math.sqrt((d.cardsSeen * (40 / 52) * (shoe - d.cardsSeen)) / (shoe - 1));
+      assert.ok(Math.abs(d.running) <= 2.5 * sd + 1, `implausible: ${where}`);
+      // Key: running / decks left, floored toward minus infinity, never -0.
+      let key = Math.floor(d.running / d.decksRemaining);
+      if (key === 0) key = 0;
+      assert.ok(Object.is(d.answer, key), where);
+      assert.ok(Math.abs(d.answer) <= 12, where);
+      // Level shape.
+      if (level <= 4) {
+        assert.ok(Number.isInteger(d.running / d.decksRemaining), `easy division: ${where}`);
+        assert.ok(d.options.includes(d.answer) && new Set(d.options).size === 4, where);
+      }
+      if (level === 1 || level === 3 || level === 5) assert.ok(d.running >= 0, where);
+      if (d.running !== 0) nonZero++;
+    }
+    assert.ok(nonZero > 15000, `level ${level}: mostly non-zero counts (${nonZero})`);
+  }
 });
 
 // Independent answer for a strategy drill: look the hand up in chart(rules).

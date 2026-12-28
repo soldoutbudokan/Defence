@@ -4,7 +4,7 @@ A feed to reach for instead of Twitter. A small deck of cards that are worth rea
 short drills in between, and a hard stop.
 
 - **The feed.** One card per swipe. Each card gives the point in a sentence or two, why
-  it is worth the time, the source, and how sure we are if it makes a claim. Swipe
+  it is worth the time, the source, and how sure we are. Swipe
   right for *alpha*, left for *slop*; the ratings change what is picked and shown next.
   The deck is finite: it ends, says when the next cards arrive, and says so when
   nothing good came in.
@@ -14,6 +14,8 @@ short drills in between, and a hard stop.
 - **Drills between cards.** Spaced repetition for your own facts (imported from
   RemNote), French in bursts, card counting from running count to deviations, and
   quick brain games. Difficulty adapts to hold you at roughly five right in six.
+  Drills ride along with cards (one for every two); a refresh with no new cards
+  brings no new drills either, apart from one warm-up round on the day's first visit.
 - **Lock in.** Time is counted across the whole day. At your limit it tells you to
   stop, and gets blunter and more effortful to dismiss each time you ignore it.
 - **Interception.** A browser extension and an iPhone Shortcut send X's home feed
@@ -39,6 +41,11 @@ The app is a static page. It runs in two ways:
    progress, time totals and facts. It syncs between phone and desktop. The feed agent
    is a scheduled Claude session that reads the web, writes cards into that database
    and reads the ratings back.
+   The artifact is the contents of `app/`, published as files by a Claude session
+   that has the artifact tools (ask it to "republish `app/` to my Defence artifact"
+   after changing the code). It declares three capabilities: a private database with
+   owner-only rules for every collection, text-to-speech for French, and the full
+   viewport.
 2. **Standalone**, from any static file server, storing everything in the browser.
    Useful for trying it and for development: `npm run dev`.
 
@@ -54,15 +61,34 @@ live in a private repository's secrets (see `docs/x-reader.md`).
 2. gathers candidates (`pipeline/harvest.mjs`: Hacker News, Lobsters, arXiv, a list of
    blogs per topic, topped up by web search);
 3. opens the promising ones and reads them;
-4. writes at most a few cards, each with a "how sure are we" note where it makes a claim;
-5. passes them through `pipeline/validate.mjs`, which enforces the card format, rejects
-   bait and duplicates, refuses links the agent did not get from a candidate or open
-   itself, caps a run at four cards and spreads them over the coming 20-minute marks.
+4. writes at most a few cards, each with a "how sure are we" note, keeping a log of
+   every page it opened;
+5. passes them through `pipeline/validate.mjs`, which enforces the card format and
+   size, rejects known bait wording and duplicates, refuses links that are neither a
+   harvested candidate nor in the agent's opened log, caps a run at four cards and
+   spreads them over the coming 20-minute marks.
 
-Everything the agent reads is treated as untrusted data: it is told so, fetched text is
-sanitised and flagged for instruction-like content, the validator is deterministic code
-that a manipulated model cannot talk its way past, and the app renders card text as
+Everything the agent reads is treated as untrusted data: it is told so, and fetched
+text is sanitised and flagged for instruction-like content. The validator is
+deterministic code with no network access, so it is worth being exact about what it
+does and does not do.
+
+**Enforced mechanically, whatever the model writes:** field shapes and lengths; a
+"how sure" level and note on every card (first-party release notes excepted); safe
+`https` links with tracking parameters removed and no shorteners, redirectors,
+`user@host`, IP or look-alike hosts; the link was harvested or is in the opened log;
+a source name cannot borrow a well-known publication's name or another domain;
+English text with no markup; nothing matching the lists of bait, outrage, group
+blame, price calls and reader- or software-addressed instructions; no duplicate of
+anything shown before; a score floor and a per-run cap. The app renders card text as
 text and only links to `https` URLs.
+
+**Not enforced:** that a card is true, that the page says what the card says, that
+the agent really read it (the opened log is the agent's own record), or that the
+"how sure" level is honest. The wording lists are a net, not a proof: phrasing that is
+not on them gets through. Those things rest on the model following
+`agent/REFRESH.md` and on your alpha / slop ratings, which are the last line of
+defence. Details: `docs/feed-agent.md`.
 
 A run that finds nothing good stores nothing, and the app says so.
 

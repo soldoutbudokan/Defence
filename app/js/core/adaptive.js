@@ -15,7 +15,7 @@ export function newSkill(start = 3) {
 // Step size shrinks as evidence accumulates, so early answers place the
 // player quickly and later ones only nudge.
 export function stepSize(n) {
-  return Math.max(0.07, 0.42 / Math.sqrt(n / 2 + 1));
+  return Math.max(0.07, 0.22 / Math.sqrt(n / 4 + 1));
 }
 
 export function update(state, correct, target = TARGET) {

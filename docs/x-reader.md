@@ -11,9 +11,10 @@ repositories (2,000 minutes a month) covers it several times over: a run takes a
 four to six minutes, twice a day.
 
 > This has not been run against X from the build environment, which cannot reach
-> x.com. The parser is tested against hand-built copies of X's response format. Expect
-> to fix a selector or two on the first real run; the job reports what it could not
-> read rather than failing silently.
+> x.com. The parser is tested against hand-built copies of X's response format, and
+> the logged-out and rate-limit detection against a fake browser. Expect to fix a
+> selector or two on the first real run; the job reports what it could not read
+> rather than failing silently.
 
 ## What you need
 
@@ -31,7 +32,23 @@ Create a new repository, **Private**, named for example `defence-data`. Add two 
 ```
 
 `.github/workflows/scan.yml`: copy it from `pipeline/x/data-repo/scan.yml` in this
-repository.
+repository, then set the two values at the top of the copy, under `env:`:
+
+- `CODE_REPO`: where the code lives, as `owner/name`. The file ships with the
+  placeholder `OWNER/REPO` on purpose, so that no account name is published in this
+  repository and so that the workflow cannot silently run someone else's copy.
+  Replace it with the repository you are reading this in (or your fork).
+- `CODE_SHA`: the full 40-character commit SHA of the code to run. Open the
+  repository's commit list, pick the commit you have looked at, and copy its SHA.
+
+The workflow refuses to start until both are set, and it accepts only a full SHA,
+never a branch or tag. The reason: the scan runs with your cookies in its
+environment, so it should run exactly the code you chose, not whatever was pushed
+last. **To update later**, read what changed in `pipeline/` since your pinned commit,
+then replace `CODE_SHA` with the new SHA and commit. The file's header repeats these
+steps. The browser automation library is pinned the same way (`PLAYWRIGHT_VERSION`,
+an exact version that matches the one named in `pipeline/x/scan.mjs`); change it only
+together with `CODE_SHA`.
 
 ## 2. Add the two cookies as secrets
 
@@ -45,9 +62,17 @@ Treat these like a password: anyone holding them is logged in as the burner. The
 only ever read from the environment by `pipeline/x/scan.mjs`, never printed, and the
 job's log contains counts and status words only, no handles or post text.
 
-The cookies last months but not forever. When they expire the scan stops with status
-`auth` and the digest says the reader needs new cookies. It never tries to log in with
-a password, and it never retries in a loop.
+The cookies last months but not forever. The scan tells three situations apart, and
+the digest reports each in words:
+
+| scan result | what happened | what you see in the app | what to do |
+| --- | --- | --- | --- |
+| `status: auth` | A login wall, a refused request, or X served the page as if nobody were logged in (guest requests, a login prompt in the page, or the login cookie gone) | "The X reader needs new cookies." | Repeat step 2 with fresh cookie values |
+| `status: rate-limited` | X answered "too many requests". The scan waited once (30 seconds to 5 minutes), tried that account once more, then stopped | "X rate-limited the reader…" with whatever was read | Nothing; it tries again at the next scan. If it happens every time, scan fewer accounts |
+| `auth: unknown` and no posts at all | The pages loaded but nothing showed the reader was logged in | "…could not confirm it was logged in; it may need new cookies." | Check the burner account in a browser; replace the cookies if it is logged out |
+
+A logged-out reader is never reported as "nothing today". The scan never tries to log
+in with a password, and it never retries in a loop.
 
 ## 3. Run it once by hand
 
@@ -67,7 +92,10 @@ accounts overlap, and writes the digest to the app's private store.
 - one logged-in browser session, one account page at a time, 15 to 40 seconds apart
 - reads what the web app itself loads; no API keys, no scraping service
 - at most 12 accounts, two page loads each, up to three threads opened per account
-- stops at the first sign of a login wall, a challenge page or a rate limit
+- stops at the first sign of a login wall, a challenge page or a logged-out page
+- on a rate limit: one wait, one retry of that account, then stops for this run
+- linked pages are fetched without cookies, only from public addresses, and the
+  address is checked again at the moment of connecting
 - twice a day, well below what a person scrolling does
 
 X's terms do not allow automated access, and accounts used this way can be limited or

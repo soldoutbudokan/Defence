@@ -209,9 +209,16 @@ test('lock in: time is counted across visits and the day limit survives reloads'
 test('lock in: idle time is not counted, and the next day starts fresh', async (b) => {
   const { page } = await H.open(b, { seed: feedOnly(3), clock: T0 });
   await use(page, 2);
-  await page.clock.fastForward(30 * MIN); await page.clock.runFor(1100);                          // tab open, nobody touching it
+  // Tab open, nobody touching it: every one-second tick runs, none may count
+  // past the one-minute idle allowance.
+  await page.clock.runFor(5 * MIN);
   const d = await day(page);
-  assert.ok(d.activeMs < 3.2 * MIN, 'idle minutes leaked in: ' + d.activeMs);
+  assert.ok(d.activeMs >= 2 * MIN && d.activeMs < 3.2 * MIN, 'idle minutes leaked in: ' + d.activeMs);
+  // Hidden tab: even with input events arriving, nothing counts.
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+  for (let i = 0; i < 6; i++) { await page.evaluate(() => window.dispatchEvent(new Event('keydown'))); await page.clock.runFor(20000); }
+  assert.ok((await day(page)).activeMs - d.activeMs < 2000, 'a hidden tab counted time');
+  await page.evaluate(() => { delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); });
   await page.clock.fastForward(24 * 60 * MIN); await page.clock.runFor(1100);
   await page.mouse.move(50, 50); await page.clock.runFor(3000);
   const d2 = await day(page);
@@ -253,7 +260,7 @@ test('muting an account removes its cards; unmuting brings them back', async (b)
   assert.ok(!titles.some((t) => /calibration/.test(t)));
 });
 
-test('drills: wrong and right answers are scored, levels move, the drill is used up for this window', async (b) => {
+test('drills: wrong and right answers are scored, levels move, and no drill round comes back on a timer', async (b) => {
   const seed = { 'state/profile': { ...plain, games: { on: true } }, 'state/progress': { xp: 0, lastGame: 'strategy', skills: {}, _u: 1 }, ...H.fixtureCards(2, T0) };
   const { page, errors } = await H.open(b, { seed, clock: T0 });
   await H.swipe(page, 'up', { ms: 0 }); await settle(page); await H.swipe(page, 'up', { ms: 0 }); await settle(page);
@@ -287,10 +294,14 @@ test('drills: wrong and right answers are scored, levels move, the drill is used
   await page.locator('.slot.top .end').waitFor();
   await page.reload(); await page.waitForSelector('.frame');
   await page.locator('.slot.top .end').waitFor();
-  // ...but the next window brings one back.
+  // The next 20-minute mark with nothing new brings NO new drill round: an
+  // empty refresh is never a reason to stay.
   await page.clock.fastForward(21 * MIN); await page.clock.runFor(1100);
-  await page.getByRole('button', { name: /Start drills/ }).click(); await settle(page);
-  await page.locator('.slot.top .drill').waitFor();
+  assert.equal(await page.getByRole('button', { name: /Start drills|Show/ }).count(), 0);
+  await page.reload(); await page.waitForSelector('.frame');
+  await page.locator('.slot.top .end').waitFor();
+  assert.equal(await page.locator('.slot.top .drill').count(), 0);
+  assert.match(await page.locator('.slot.top .end').textContent(), /Nothing new/);
   assert.deepEqual(errors, []);
 });
 
@@ -373,6 +384,94 @@ test('layout: nothing overflows sideways at 320, 390 and 1280 wide, in any tab',
     assert.ok(btn && btn.y + btn.height <= h && btn.height >= 40, `${w}px: alpha button ${JSON.stringify(btn)}`);
     await ctx.close();
   }
+});
+
+test('lock in: the keyboard cannot reach anything behind the lock', async (b) => {
+  const seed = feedOnly(3);
+  seed['state/profile'] = { ...plain, limits: { visitMin: 1, dayMin: 40, harshness: 'brutal' } };
+  const { page } = await H.open(b, { device: H.DESKTOP, seed, clock: T0 });
+  await use(page, 1.2);
+  await page.locator('.lock').waitFor();
+  const before = await H.state(page, 'state/profile');
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press('Tab');
+    const where = await page.evaluate(() => { const a = document.activeElement; return a === document.body || !a ? 'body' : a.closest('.lock') ? 'lock' : 'behind:' + (a.className || a.tagName); });
+    assert.ok(where === 'lock' || where === 'body', 'focus escaped the lock to ' + where);
+    await page.keyboard.press('Enter');
+  }
+  for (const k of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'z', '1']) await page.keyboard.press(k);
+  await page.clock.runFor(600);
+  assert.deepEqual(await ratings(page), {}, 'nothing behind the lock was rated');
+  assert.deepEqual((await H.state(page, 'state/profile')).limits, before.limits, 'limits unchanged');
+  assert.equal(await page.locator('.lock').count(), 1);
+  assert.equal(await page.locator('.behind').evaluate((el) => el.inert), true);
+});
+
+test('layout: cards at the length limit keep the source link and buttons clear, on short phones too', async (b) => {
+  const long = { title: 'A title that runs right up to the ninety character limit the validator allows, like this one', point: 'Point text that is long. '.repeat(11).trim(), why: 'A reason with detail. '.repeat(8).trim(), sure: { level: 3, note: 'A note on how sure. '.repeat(8).trim() }, url: 'https://example.com/long', domain: 'example.com', sourceType: 'paper', topic: 'ai', score: 0.9, addedAt: T0 - 1000, foundAt: T0, _u: 1 };
+  for (const [w, h] of [[390, 844], [390, 664], [375, 667], [320, 568], [1280, 800]]) {
+    const { page } = await H.open(b, { device: { ...(w > 900 ? H.DESKTOP : H.IPHONE), viewport: { width: w, height: h } }, seed: { 'state/profile': plain, 'cards/long': long }, clock: T0 });
+    const r = await page.evaluate(() => {
+      const top = document.querySelector('.slot.top'); const box = (s) => top.querySelector(s).getBoundingClientRect();
+      const card = top.getBoundingClientRect(), src = box('.source'), act = box('.actions'), sc = top.querySelector('.feed-scroll'), scb = sc.getBoundingClientRect();
+      const hit = (r0) => document.elementFromPoint(r0.left + r0.width / 2, r0.top + r0.height / 2);
+      return {
+        srcClear: src.bottom <= act.top + 1 && src.top >= scb.bottom - 1 && src.height > 30,
+        srcOnTop: !!hit(src)?.closest('.source'),
+        actInside: act.bottom <= card.bottom + 1,
+        textInside: scb.top >= card.top && scb.height > 120,
+        canReachEnd: sc.scrollHeight <= sc.clientHeight + 2 || getComputedStyle(sc).overflowY === 'auto',
+        wide: document.documentElement.scrollWidth > innerWidth,
+      };
+    });
+    assert.deepEqual(r, { srcClear: true, srcOnTop: true, actInside: true, textInside: true, canReachEnd: true, wide: false }, `${w}x${h}`);
+    await page.context().close();
+  }
+});
+
+test('layout: after a wrong answer the feedback and Continue are on screen on a small phone', async (b) => {
+  for (const [w, h] of [[375, 667], [320, 568]]) {
+    const { page } = await H.open(b, { device: { ...H.IPHONE, viewport: { width: w, height: h } }, seed: { 'state/profile': { ...plain, count: { on: true, unlocked: 5, level: 4 } } }, clock: T0 });
+    await page.getByRole('button', { name: 'Train' }).first().click();
+    await page.locator('.train-tile', { hasText: 'Basic strategy' }).click(); await page.clock.runFor(400);
+    let wrong = false;
+    for (let k = 0; k < 12 && !wrong; k++) {
+      const opts = page.locator('.opt:not([disabled])');
+      await opts.nth(k % (await opts.count())).click(); await page.clock.runFor(700);
+      wrong = (await page.locator('.verdict.no').count()) > 0;
+      if (!wrong) await page.clock.runFor(2500);
+    }
+    assert.ok(wrong, 'could not produce a wrong answer');
+    await page.clock.runFor(800);
+    const r = await page.evaluate(() => {
+      const paper = document.querySelector('.paper').getBoundingClientRect();
+      const inside = (el) => { const q = el.getBoundingClientRect(); return q.top >= paper.top - 1 && q.bottom <= paper.bottom + 1; };
+      const c = [...document.querySelectorAll('.paper .btn')].find((x) => /Continue/.test(x.textContent));
+      return { cont: !!c && inside(c), verdict: inside(document.querySelector('.verdict')) || document.querySelector('.drill-body').scrollHeight > document.querySelector('.drill-body').clientHeight };
+    });
+    assert.deepEqual(r, { cont: true, verdict: true }, `${w}x${h}`);
+    await page.context().close();
+  }
+});
+
+test('two tabs share one day: time and ratings do not fork', async (b) => {
+  const ctx = await b.newContext(H.IPHONE);
+  const mkPage = async () => { const p = await ctx.newPage(); await p.clock.install({ time: T0 }); return p; };
+  const p1 = await mkPage();
+  await p1.addInitScript((seed) => { if (!localStorage.getItem('defence:v1:state/profile')) for (const [k, v] of Object.entries(seed)) localStorage.setItem('defence:v1:' + k, JSON.stringify(v)); }, feedOnly(3));
+  await p1.goto(H.URL); await p1.waitForSelector('.frame');
+  await use(p1, 2);
+  const p2 = await mkPage();
+  await p2.goto(H.URL); await p2.waitForSelector('.frame');
+  await p2.bringToFront();
+  await use(p2, 2);
+  const d2 = await day(p2);
+  assert.ok(d2.activeMs >= 3.8 * MIN, 'second tab started from the first tab\'s minutes: ' + d2.activeMs);
+  await p2.keyboard.press('ArrowRight'); await p2.clock.runFor(600);
+  await p1.bringToFront(); await p1.clock.runFor(1200);
+  assert.deepEqual(Object.keys(await ratings(p1)), Object.keys(await ratings(p2)), 'the first tab sees the second tab\'s rating');
+  assert.ok((await day(p1)).activeMs >= 3.8 * MIN);
+  await ctx.close();
 });
 
 test('hostile card text is shown as text and bad links are not links', async (b) => {

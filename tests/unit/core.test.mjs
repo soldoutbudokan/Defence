@@ -174,10 +174,21 @@ test('deck is finite, interleaves drills, never repeats a drill in a window', ()
   assert.equal(d.overflow, 4);
   assert.deepEqual(d.slots.map((s) => s.type), ['feed', 'feed', 'srs', 'feed', 'feed', 'french', 'feed', 'feed', 'count', 'feed', 'feed', 'game', 'feed', 'feed']);
   assert.equal(new Set(d.slots.map((s) => s.key)).size, d.slots.length);
-  const again = D.buildDeck({ feed: [], now, drills: {}, done: { srs: 1, french: 1, count: 1, game: 1 }, srsDue: 5 });
-  assert.equal(again.slots.length, 0, 'nothing new and drills done = caught up');
-  const noFacts = D.buildDeck({ feed: [], now, drills: { french: false }, done: {}, srsDue: 0, gameId: 'odds' });
-  assert.deepEqual(noFacts.slots.map((s) => s.type), ['count', 'game']);
+  // Ten cards a window, however large the backlog: the rest wait.
+  const later = D.buildDeck({ feed, now, drills: {}, done: {}, srsDue: 5, shownThisWindow: 7 });
+  assert.equal(later.feedCount, 3);
+  assert.equal(later.overflow, 11);
+  assert.deepEqual(later.slots.map((s) => s.type), ['feed', 'feed', 'srs', 'feed', 'french'], 'one drill per two cards, rounded up');
+  assert.equal(D.buildDeck({ feed, now, shownThisWindow: 10 }).slots.length, 0);
+  // Nothing new means nothing to do: no drill round on a timer...
+  const empty = D.buildDeck({ feed: [], now, drills: {}, done: {}, srsDue: 5 });
+  assert.equal(empty.slots.length, 0, 'an empty refresh offers no drills');
+  // ...except the day's first warm-up.
+  const warm = D.buildDeck({ feed: [], now, drills: { french: false }, done: {}, srsDue: 0, gameId: 'odds', warmup: true });
+  assert.deepEqual(warm.slots.map((s) => s.type), ['count', 'game']);
+  // A single card still brings one drill, and the starting drill rotates.
+  assert.deepEqual(D.buildDeck({ feed: feed.slice(0, 1), now, srsDue: 5 }).slots.map((s) => s.type), ['feed', 'srs']);
+  assert.deepEqual(D.buildDeck({ feed: feed.slice(0, 1), now, srsDue: 5, rotate: 2 }).slots.map((s) => s.type), ['feed', 'count']);
   assert.equal(D.nextWindowAt(now) - now <= D.WINDOW_MS, true);
   assert.equal(D.windowId(D.nextWindowAt(now)), D.windowId(now) + 1);
 });

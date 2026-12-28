@@ -1,20 +1,44 @@
-# Copy this file to .github/workflows/scan.yml in your PRIVATE data repository.
+# Copy this file to .github/workflows/scan.yml in your PRIVATE data repository, then edit the two
+# values under `env:` below. The workflow refuses to run until both are set.
 #
 # The data repository needs:
 #   accounts.json            a JSON array of X handles, e.g. ["example_one", "example_two"]
 #   secrets X_AUTH_TOKEN     the burner account's `auth_token` cookie
 #           X_CT0            the burner account's `ct0` cookie
-#   variable DEFENCE_REF     (optional) branch, tag or commit of the public code repo to run.
-#                            The code runs with your cookies: pinning this to a commit SHA you have
-#                            read is the safe choice. Defaults to `main`.
 #
-# The log of this workflow contains only counts and status words, never handles or post text.
+# Why the code is pinned: the scan runs with your cookies in its environment. A branch name such as
+# `main` would run whatever was pushed last; a full commit SHA runs exactly the code you read.
+#
+# To update to newer code:
+#   1. read the changes to pipeline/ between the old and the new commit;
+#   2. copy the new commit's full 40-character SHA (git rev-parse HEAD, or the commit page);
+#   3. replace CODE_SHA below and commit. To try a SHA once without committing, use
+#      Actions -> scan -> Run workflow and fill in "code_sha".
+#   If pipeline/x/scan.mjs at that commit names a different PLAYWRIGHT_VERSION, change it here too.
+#
+# The actions themselves (actions/checkout, actions/setup-node) are referenced by major version tag.
+# For the strictest setup replace each `@v4` with that release's commit SHA from its releases page.
+#
+# The log of this workflow contains only counts and status words, never handles, post text or cookies.
 name: scan
 
 on:
   schedule:
     - cron: '23 11,23 * * *'
   workflow_dispatch:
+    inputs:
+      code_sha:
+        description: 'Run this commit of the code repository instead of CODE_SHA (full 40-character SHA)'
+        required: false
+        default: ''
+
+env:
+  # The public code repository, as owner/name. Replace the placeholder.
+  CODE_REPO: OWNER/REPO
+  # The commit of that repository to run. Replace with a full 40-character SHA you have read.
+  CODE_SHA: '0000000000000000000000000000000000000000'
+  # Exact Playwright release; keep equal to PLAYWRIGHT_VERSION in pipeline/x/scan.mjs at CODE_SHA.
+  PLAYWRIGHT_VERSION: '1.49.1'
 
 permissions:
   contents: write
@@ -26,16 +50,28 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
+      - name: Check the pins
+        id: pin
+        env:
+          INPUT_SHA: ${{ inputs.code_sha }}
+        run: |
+          sha="${INPUT_SHA:-$CODE_SHA}"
+          if [ "$CODE_REPO" = "OWNER/REPO" ]; then echo "Set CODE_REPO in this workflow file."; exit 1; fi
+          if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then echo "The code commit must be a full 40-character SHA, not a branch or tag."; exit 1; fi
+          if [ "$sha" = "0000000000000000000000000000000000000000" ]; then echo "Set CODE_SHA in this workflow file."; exit 1; fi
+          if ! printf '%s' "$PLAYWRIGHT_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then echo "PLAYWRIGHT_VERSION must be an exact version."; exit 1; fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Check out the data repository
         uses: actions/checkout@v4
 
-      - name: Check out the code
+      - name: Check out the code at the pinned commit
         uses: actions/checkout@v4
         with:
-          repository: soldoutbudokan/Defence
-          ref: ${{ vars.DEFENCE_REF || 'main' }}
+          repository: ${{ env.CODE_REPO }}
+          ref: ${{ steps.pin.outputs.sha }}
           path: code
           persist-credentials: false
 
@@ -47,19 +83,20 @@ jobs:
       - name: Install the browser
         working-directory: code
         run: |
-          npm i playwright@1 --no-save --no-audit --no-fund
-          npx playwright@1 install --with-deps chromium
+          npm i "playwright@${PLAYWRIGHT_VERSION}" --no-save --no-audit --no-fund --ignore-scripts
+          npx --no-install playwright install --with-deps chromium
 
       - name: Keep the previous scan
         run: |
           mkdir -p scans
           if [ -f scans/latest.json ]; then mv scans/latest.json scans/previous.json; fi
 
+      # The cookies are given to this one step only.
       - name: Scan
         env:
           X_AUTH_TOKEN: ${{ secrets.X_AUTH_TOKEN }}
           X_CT0: ${{ secrets.X_CT0 }}
-        run: node code/pipeline/x/scan.mjs --accounts accounts.json --out scans/latest.json --budget-min 9
+        run: node code/pipeline/x/scan.mjs --accounts accounts.json --out scans/latest.json --budget-min 12
 
       - name: Dated copy, drop copies older than 7 days
         run: |

@@ -5,12 +5,22 @@
 // Reads a handful of X accounts the way a logged-in person would: one browser, the burner
 // account's two cookies, profile page → replies page → up to three status pages, long pauses.
 // It only listens to the GraphQL responses the web app makes anyway. It never logs in with a
-// password, never retries in a loop, and stops the whole run at the first sign of an auth wall.
+// password and never retries in a loop.
+//
+// Output `status`: ok | partial | auth | rate-limited | error, and `auth`: ok | logged-out | unknown.
+//   auth          login wall, 401/403, or a logged-out shell (guest-token timeline requests, a login
+//                 prompt in the page, or the auth cookie gone). The run stops; the cookies need replacing.
+//   rate-limited  X answered 429. The run waits once (Retry-After, 30 s to 5 min), retries that one
+//                 account, and stops if it is still limited. The cookies are probably fine.
+// `auth: unknown` means no timeline response could be tied to a logged-in session; together with
+// zero posts the digest must say so rather than "nothing today".
 //
 // Cookies come from the environment only. stderr carries counts and status words only: no handles,
 // no post text, no cookies (the workflow log may be visible to others).
 import { createRequire } from 'node:module';
 import { lookup as dnsLookup } from 'node:dns/promises';
+import dns from 'node:dns';
+import https from 'node:https';
 import net from 'node:net';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -24,6 +34,8 @@ export const GRAPHQL_RE = /\/i\/api\/graphql\/[^/]+\/(UserTweets|UserTweetsAndRe
 export const LINK_UA = 'defence-feed/1.0';
 const LINKS_PER_ACCOUNT = 3;
 const LINKS_PER_RUN = 20;
+/** The Playwright release the scan is written against. Keep in step with PLAYWRIGHT_VERSION in data-repo/scan.yml. */
+export const PLAYWRIGHT_VERSION = '1.49.1';
 
 // ───────────────────────── pure helpers (unit-tested without a browser) ─────────────────────────
 
@@ -141,6 +153,52 @@ export function extractPage(html) {
   return out;
 }
 
+/**
+ * A dns.lookup replacement for the socket itself: the connection is refused unless every address
+ * the name resolves to at connect time is public. This closes the gap between checking a name and
+ * connecting to it (DNS rebinding), because the check and the connection use the same answer.
+ */
+export function guardedLookup(lookupImpl = dns.lookup) {
+  return (hostname, options, callback) => {
+    const cb = typeof options === 'function' ? options : callback;
+    const opts = typeof options === 'object' && options ? options : {};
+    lookupImpl(hostname, { ...opts, all: true }, (err, addrs) => {
+      if (err) { cb(err); return; }
+      const list = (Array.isArray(addrs) ? addrs : [addrs]).filter((a) => a && typeof a.address === 'string');
+      if (!list.length || list.some((a) => isPrivateAddress(a.address))) { cb(Object.assign(new Error('blocked: private address'), { code: 'EPRIVATE' })); return; }
+      if (opts.all) cb(null, list); else cb(null, list[0].address, list[0].family);
+    });
+  };
+}
+
+/**
+ * Minimal fetch over node:https whose socket resolves through `guardedLookup`. No cookies, no
+ * redirects followed (expandLink re-checks each hop itself), body capped at `maxBytes`.
+ */
+export function pinnedFetch(url, { signal, headers = {}, maxBytes = 400000, lookup = guardedLookup(), rejectUnauthorized = true } = {}) {
+  return new Promise((resolve, reject) => {
+    let u;
+    try { u = new URL(url); } catch (e) { reject(e); return; }
+    if (u.protocol !== 'https:') { reject(new Error('not-https')); return; }
+    const req = https.request({ host: u.hostname, servername: u.hostname, port: u.port || 443, path: u.pathname + u.search, method: 'GET', headers, lookup, agent: false, signal, rejectUnauthorized }, (res) => {
+      const chunks = []; let size = 0; let done = false;
+      const finish = () => {
+        if (done) return; done = true;
+        const body = Buffer.concat(chunks).subarray(0, maxBytes);
+        const status = res.statusCode || 0;
+        resolve({ status, ok: status >= 200 && status < 300, headers: { get: (k) => { const v = res.headers[String(k).toLowerCase()]; return Array.isArray(v) ? v[0] : v ?? null; } },
+          text: async () => new TextDecoder('utf-8', { fatal: false }).decode(body) });
+      };
+      if ((res.statusCode || 0) >= 300 && (res.statusCode || 0) < 400) { res.resume(); finish(); return; }
+      res.on('data', (c) => { chunks.push(c); size += c.length; if (size >= maxBytes) { finish(); req.destroy(); } });
+      res.on('end', finish);
+      res.on('error', () => finish());
+    });
+    req.on('error', (e) => reject(e));
+    req.end();
+  });
+}
+
 async function readCapped(res, maxBytes) {
   if (res.body && typeof res.body.getReader === 'function') {
     const reader = res.body.getReader();
@@ -160,10 +218,11 @@ async function readCapped(res, maxBytes) {
 }
 
 /**
- * Fetches one external link safely (no cookies, no credentials, host re-checked on every redirect)
+ * Fetches one external link safely (no cookies, no credentials, host re-checked on every redirect,
+ * and by default through `pinnedFetch`, which re-checks the resolved address at connect time)
  * and summarises it. Never throws.
  */
-export async function expandLink(url, { fetchImpl = globalThis.fetch, lookup = dnsLookup, timeoutMs = 8000, maxBytes = 300000 } = {}) {
+export async function expandLink(url, { fetchImpl = pinnedFetch, lookup = dnsLookup, timeoutMs = 8000, maxBytes = 300000 } = {}) {
   const result = { url, canon: canonicalUrl(url), title: '', description: '', text: '', flags: [] };
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -283,41 +342,98 @@ async function waitFor(pred, totalMs, sleep, stepMs = 250) {
   return pred();
 }
 
-function attachCapture(page, state) {
+function headerOf(obj, name) {
+  try {
+    const h = obj && typeof obj.headers === 'function' ? obj.headers() : null;
+    return h && typeof h === 'object' ? h[name] ?? null : null;
+  } catch { return null; }
+}
+
+/** Milliseconds to wait after a 429, from Retry-After or x-rate-limit-reset; null when neither is usable. */
+export function retryAfterMs(headers, nowMs) {
+  const ra = Number(headers && headers['retry-after']);
+  if (Number.isFinite(ra) && ra > 0) return ra * 1000;
+  const reset = Number(headers && headers['x-rate-limit-reset']);
+  if (Number.isFinite(reset) && reset > 0 && Number.isFinite(nowMs)) return Math.max(0, reset * 1000 - nowMs);
+  return null;
+}
+
+function attachCapture(page, state, now = Date.now) {
   page.on('response', (res) => {
     let url; let status;
     try { url = res.url(); status = res.status(); } catch { return; }
     const m = GRAPHQL_RE.exec(url);
     if (!m) return;
-    if (status === 401 || status === 403 || status === 429) { state.auth = true; return; }
+    if (status === 429) {
+      state.rateLimited = true;
+      let h = null;
+      try { h = typeof res.headers === 'function' ? res.headers() : null; } catch { /* no headers */ }
+      state.retryAfterMs = retryAfterMs(h, now());
+      return;
+    }
+    if (status === 401 || status === 403) { state.auth = true; return; }
     if (status !== 200) return;
+    // The web app marks its own timeline requests: a session sends x-twitter-auth-type, a guest sends x-guest-token.
+    let req = null;
+    try { req = typeof res.request === 'function' ? res.request() : null; } catch { /* no request */ }
+    if (headerOf(req, 'x-twitter-auth-type')) state.authed = true;
+    else if (headerOf(req, 'x-guest-token')) state.guest = true;
     const p = Promise.resolve().then(() => res.json()).then((json) => { state.bodies.push({ op: m[1], json }); }).catch(() => {});
     state.pending.push(p);
   });
 }
 
+// Evaluated in the page. True when the page offers to log in and shows none of the logged-in chrome.
+const LOGIN_PROMPT = `(() => {
+  const q = (s) => document.querySelector(s);
+  const prompt = q('a[href="/login"], a[href^="/i/flow/login"], a[href^="/i/flow/signup"], [data-testid="loginButton"], [data-testid="login"], [data-testid="signupButton"], [data-testid="BottomBar"]');
+  const session = q('[data-testid="SideNav_AccountSwitcher_Button"], [data-testid="AppTabBar_Profile_Link"], [data-testid="SideNav_NewTweet_Button"], a[href="/compose/post"]');
+  return !!prompt && !session;
+})()`;
+
+/**
+ * True when the page is a logged-out shell even though the URL is not a login wall: the timeline
+ * came with a guest token and no session request, the page shows a login prompt, or the browser
+ * no longer holds the auth cookie. Each probe is skipped when the browser object cannot answer it.
+ */
+export async function loggedOutShell(page, state) {
+  if (state.guest && !state.authed) return true;
+  try { if (typeof page.evaluate === 'function' && (await page.evaluate(LOGIN_PROMPT)) === true) return true; } catch { /* page gone or navigating */ }
+  try {
+    const ctx = typeof page.context === 'function' ? page.context() : null;
+    if (ctx && typeof ctx.cookies === 'function') {
+      const jar = await ctx.cookies('https://x.com');
+      if (Array.isArray(jar) && !jar.some((c) => c && c.name === 'auth_token' && c.value)) return true;
+    }
+  } catch { /* no cookie access */ }
+  return false;
+}
+
 async function visit(page, state, url, { sleep, random, scrolls }) {
   const n0 = state.bodies.length + state.pending.length;
-  try { await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }); } catch { return state.auth ? 'auth' : 'nav-error'; }
+  const stop = () => (state.rateLimited ? 'rate-limited' : state.auth ? 'auth' : null);
+  try { await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }); } catch { return stop() || 'nav-error'; }
   const walled = () => { try { return isAuthWall(page.url()); } catch { return false; } };
-  const got = await waitFor(() => state.auth || walled() || state.pending.length + state.bodies.length > n0, 20000, sleep);
-  if (state.auth || walled()) { state.auth = true; return 'auth'; }
+  const got = await waitFor(() => state.rateLimited || state.auth || walled() || state.pending.length + state.bodies.length > n0, 20000, sleep);
+  if (state.rateLimited) return 'rate-limited';
+  if (state.auth || walled() || await loggedOutShell(page, state)) { state.auth = true; return 'auth'; }
   if (!got) return 'no-timeline';
   for (let k = 0; k < scrolls; k++) {
     await sleep(1200 + random() * 1800);
     try { await page.mouse.wheel(0, 1600 + Math.floor(random() * 1400)); } catch { break; }
+    if (state.rateLimited) return 'rate-limited';
     if (state.auth || walled()) { state.auth = true; return 'auth'; }
   }
   await sleep(1200 + random() * 1300);
   await Promise.allSettled(state.pending.splice(0));
-  return state.auth ? 'auth' : 'ok';
+  return stop() || 'ok';
 }
 
-/** Scans one account with an already-authenticated page. Returns the account record (+ `auth` when walled). */
+/** Scans one account with an already-authenticated page. Returns the account record (+ `auth` / `rateLimited` when stopped). */
 export async function scanAccount(page, state, handle, { now, sinceHours, sleep, random, maxDetail = 3 }) {
   if (!HANDLE_RE.test(handle)) return { handle, ok: false, error: 'invalid-handle', posts: [], threads: [], links: [] };
   state.bodies = []; state.pending = [];
-  const fail = (error) => ({ handle, ok: false, error, posts: [], threads: [], links: [], auth: error === 'auth' });
+  const fail = (error) => ({ handle, ok: false, error, posts: [], threads: [], links: [], auth: error === 'auth', rateLimited: error === 'rate-limited' });
   const parseAll = () => {
     const byId = new Map();
     for (const b of state.bodies) for (const p of parseTimeline(b.json)) if (!byId.has(p.id)) byId.set(p.id, p);
@@ -328,16 +444,18 @@ export async function scanAccount(page, state, handle, { now, sinceHours, sleep,
   if (first !== 'ok') return fail(first);
   await sleep(2000 + random() * 3000);
   const second = await visit(page, state, `https://x.com/${handle}/with_replies`, { sleep, random, scrolls: 1 + Math.floor(random() * 2) });
-  if (second === 'auth') return fail('auth');
+  if (second === 'auth' || second === 'rate-limited') return fail(second);
 
   const since = now() - sinceHours * 3600000;
   const targets = selectDetailTargets(recentPosts(ownPosts(parseAll(), handle), since), handle, { max: maxDetail });
   for (const t of targets) {
     await sleep(2500 + random() * 3500);
     const r = await visit(page, state, `https://x.com/${handle}/status/${t.id}`, { sleep, random, scrolls: 1 });
-    if (r === 'auth') return fail('auth');
+    if (r === 'auth' || r === 'rate-limited') return fail(r);
   }
-  const acc = assembleAccount(handle, parseAll(), { now: now(), sinceHours });
+  const all = parseAll();
+  const acc = assembleAccount(handle, all, { now: now(), sinceHours });
+  acc.timeline = all.length; // posts seen at any age: zero everywhere is a sign of a logged-out shell, not of a quiet day
   if (second !== 'ok') acc.note = 'replies-page-missing';
   return acc;
 }
@@ -351,7 +469,7 @@ export async function runScan({
   log = () => {}, budgetMs = 10 * 60000, expand = expandLink,
 }) {
   const started = now();
-  const out = { scannedAt: started, status: 'ok', accounts: [] };
+  const out = { scannedAt: started, status: 'ok', auth: 'unknown', accounts: [] };
   const blank = (handle, error) => ({ handle, ok: false, error, posts: [], threads: [], links: [] });
   let browser;
   try {
@@ -366,23 +484,39 @@ export async function runScan({
       { name: 'ct0', value: cookies.ct0, domain: '.x.com', path: '/', httpOnly: false, secure: true, sameSite: 'Lax' },
     ]);
     const page = await context.newPage();
-    const state = { bodies: [], pending: [], auth: false };
-    attachCapture(page, state);
+    const state = { bodies: [], pending: [], auth: false, rateLimited: false, retryAfterMs: null, authed: false, guest: false };
+    attachCapture(page, state, now);
 
+    let backedOff = false;
     for (let i = 0; i < handles.length; i++) {
-      if (out.status === 'auth' || now() - started > budgetMs) {
+      if (out.status === 'auth' || out.status === 'rate-limited' || now() - started > budgetMs) {
         if (out.status === 'ok') out.status = 'partial';
         out.accounts.push(blank(handles[i], 'not-reached'));
         continue;
       }
       if (i > 0) await sleep(15000 + random() * 25000);
-      let acc;
-      try { acc = await scanAccount(page, state, handles[i], { now, sinceHours, sleep, random }); } catch { acc = blank(handles[i], 'error'); }
+      const once = async () => {
+        try { return await scanAccount(page, state, handles[i], { now, sinceHours, sleep, random }); } catch { return blank(handles[i], 'error'); }
+      };
+      let acc = await once();
+      if (acc.rateLimited) {
+        // One patient wait per run, then one more try. Never a loop.
+        const wait = Math.min(Math.max(state.retryAfterMs ?? 90000, 30000), 300000);
+        if (!backedOff && now() - started + wait <= budgetMs) {
+          backedOff = true;
+          log(`rate-limited: waiting ${Math.round(wait / 1000)}s, then one retry`);
+          await sleep(wait);
+          state.rateLimited = false; state.retryAfterMs = null;
+          acc = await once();
+        }
+        if (acc.rateLimited) out.status = 'rate-limited';
+      }
       if (acc.auth) out.status = 'auth';
-      delete acc.auth;
+      delete acc.auth; delete acc.rateLimited;
       out.accounts.push(acc);
       log(`account ${i + 1}/${handles.length}: ${acc.ok ? 'ok' : acc.error} posts=${acc.posts.length} threads=${acc.threads.length}`);
     }
+    out.auth = out.status === 'auth' ? 'logged-out' : state.authed ? 'ok' : 'unknown';
   } catch {
     out.status = out.status === 'auth' ? 'auth' : 'error';
     for (const h of handles) if (!out.accounts.some((a) => a.handle === h)) out.accounts.push(blank(h, 'not-reached'));
@@ -402,10 +536,11 @@ export async function runScan({
       acc.links.push(link);
     }
   }
+  if (out.status === 'auth') out.auth = 'logged-out';
   if ((out.status === 'ok' || out.status === 'partial') && out.accounts.length && !out.accounts.some((a) => a.ok)) out.status = 'error';
   else if (out.status === 'ok' && out.accounts.some((a) => !a.ok)) out.status = 'partial';
   log(`links: fetched=${fetched} flagged=${flagged}`);
-  log(`status: ${out.status}`);
+  log(`status: ${out.status} auth: ${out.auth}`);
   return out;
 }
 
@@ -451,10 +586,14 @@ async function main() {
 
   let chromium;
   try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch {
-    process.stderr.write('scan: playwright is not installed (npm i playwright@1 --no-save && npx playwright@1 install chromium)\n');
+    process.stderr.write(`scan: playwright is not installed (npm i playwright@${PLAYWRIGHT_VERSION} --no-save && npx playwright@${PLAYWRIGHT_VERSION} install chromium)\n`);
     process.exitCode = 2;
     return;
   }
+  try {
+    const have = createRequire(import.meta.url)('playwright/package.json').version;
+    if (have !== PLAYWRIGHT_VERSION) log(`playwright ${have} is installed; this scan is pinned to ${PLAYWRIGHT_VERSION}`);
+  } catch { /* version not readable: carry on */ }
   const result = await runScan({ handles, cookies, launch: () => chromium.launch({ headless: true }), sinceHours, budgetMs, log });
   mkdirSync(dirname(args.out), { recursive: true });
   const tmp = `${args.out}.tmp`;

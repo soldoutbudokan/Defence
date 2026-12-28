@@ -31,9 +31,12 @@ export function Lock() {
     raf.current = requestAnimationFrame(step);
   };
   useEffect(() => stop, []);
+  // Keyboard focus lives inside the lock while it is up.
+  const box = useRef(null);
+  useEffect(() => { box.current?.querySelector('input, button:not([disabled])')?.focus({ preventScroll: true }); if (!box.current?.contains(document.activeElement)) box.current?.focus(); }, [st.canIgnore, st.mustType, d.ignores]);
 
   return html`
-    <div class="overlay lock" role="alertdialog" aria-labelledby="lock-title">
+    <div class="overlay lock" role="alertdialog" aria-modal="true" aria-labelledby="lock-title" tabindex="-1" ref=${box}>
       <h1 id="lock-title" key=${d.ignores}>${copy.title}</h1>
       <p>${copy.body}</p>
       ${p.instead ? html`<p class="instead">You said you’d rather be: ${p.instead}</p>` : null}

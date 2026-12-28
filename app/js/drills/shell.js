@@ -28,7 +28,7 @@ export function Shell({ kind, icon, name, sub, skillId, steps, children, foot })
           ${s ? html`<span class="lv" title=${`${Math.round(levelProgress(s) * 100)}% to next level`}>Lv ${levelOf(s)}</span>` : null}
         </div>
       </header>
-      <div class="drill-body">${children}</div>
+      <div class="drill-body" data-scroll>${children}</div>
       ${foot ? html`<footer class="drill-foot">${foot}</footer>` : null}
     </section>`;
 }
@@ -53,6 +53,17 @@ export function Verdict({ ok, title, children, xp }) {
 export function Continue({ onClick, label = 'Continue', auto }) {
   const ref = useRef(null);
   useEffect(() => { const t = setTimeout(() => ref.current?.focus({ preventScroll: true }), 30); return () => clearTimeout(t); }, []);
+  // On a short screen the feedback can push this button below the fold of the
+  // card: bring it (and the verdict above it) into view.
+  useEffect(() => {
+    const show = () => {
+      const body = ref.current?.closest('.drill-body');
+      if (body && body.scrollHeight > body.clientHeight + 1) body.scrollTop = body.scrollHeight;
+    };
+    show();
+    const t = setTimeout(show, 260);   // again once the verdict has finished growing in
+    return () => clearTimeout(t);
+  }, []);
   return html`<button ref=${ref} class="btn" onClick=${onClick}>${label}<span class="kbd">↵</span></button>`;
 }
 

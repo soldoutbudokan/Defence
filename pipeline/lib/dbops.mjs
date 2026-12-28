@@ -68,6 +68,9 @@ const STATUSES = ['ok', 'partial', 'no-reader', 'error'];
 /**
  * Validates an X digest written by the agent and returns the op that stores it.
  * Invalid lines / clusters / notes are dropped (not the whole digest) and listed in `dropped`.
+ * Every line needs the URL of the account's own post; `isNew` defaults to false. All text (lines,
+ * whatsNew, statusNote, cluster topics and notes) goes through the same markup, injection, language
+ * and bait checks as card text.
  * A digest whose envelope is wrong (date, status, shape) yields no ops.
  * @returns {{ ops: object[], dropped: {where:string, reasons:string[]}[], digest: object|null }}
  */
@@ -120,14 +123,15 @@ export function digestOps(digest, now) {
       if (rec.lines.length >= 2) { dropped.push({ where: lw, reasons: ['more than two lines for one account'] }); return; }
       const text = checkText(line.text, 'text', 20, 260, reasons, { bait: true });
       let url;
-      if (line.url != null) {
+      if (line.url == null) reasons.push('url: required, every line links to the post it is about');
+      else {
         const st = xStatus(line.url);
         if (!st || st.user.toLowerCase() !== handle.toLowerCase()) reasons.push('url: not an https x.com status URL of that account');
         else url = canonicalUrl(line.url);
       }
-      if (typeof line.isNew !== 'boolean') reasons.push('isNew: must be true or false');
+      if (line.isNew != null && typeof line.isNew !== 'boolean') reasons.push('isNew: must be true or false when given');
       if (reasons.length) { dropped.push({ where: lw, reasons }); return; }
-      rec.lines.push(url ? { text, url, isNew: line.isNew } : { text, isNew: line.isNew });
+      rec.lines.push({ text, url, isNew: line.isNew === true });
     });
     out.accounts.push(rec);
   });

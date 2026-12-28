@@ -6,7 +6,7 @@ import * as adaptive from './adaptive.js';
 import * as prefs from './prefs.js';
 import * as fsrs from './fsrs.js';
 import { dayKey, addDays, weekOf } from './dates.js';
-import { buildDeck, windowId, nextWindowAt, nextGame, WINDOW_MS } from './deck.js';
+import { buildDeck, windowId, nextWindowAt, nextGame, WINDOW_MS, MAX_FEED } from './deck.js';
 import { GAME_ORDER } from './games.js';
 import { TOPICS, DEFAULT_TOPICS, SUGGESTED_ACCOUNTS } from '../data/topics.js';
 
@@ -90,7 +90,22 @@ export function answer(skillId, correct, extra = {}) {
   const kind = skillId.split(':')[0];
   const dayField = { french: 'french', count: 'count', game: 'games', srs: 'srs' }[kind];
   if (dayField) bumpDay({ [dayField]: 1, [dayField + 'Right']: correct ? 1 : 0, xp: res.gained });
-  return { ...res, streakEvent, extra };
+  return { ...res, streakEvent, extra, before };
+}
+
+// The player says a typed answer marked wrong was in fact right (a valid
+// phrasing the checker does not know). Re-scores that one answer.
+export function overrule(skillId, before) {
+  const p = progress();
+  const wrong = adaptive.update(before, false);
+  const right = adaptive.update(before, true);
+  p.skills = { ...p.skills, [skillId]: right.state };
+  p.xp += right.gained - wrong.gained;
+  saveProgress(p);
+  const kind = skillId.split(':')[0];
+  const dayField = { french: 'french', count: 'count', game: 'games', srs: 'srs' }[kind];
+  if (dayField) bumpDay({ [dayField + 'Right']: 1, xp: right.gained - wrong.gained, overruled: 1 });
+  return right;
 }
 
 export function best(skillId, key, value, lowerIsBetter = false) {
@@ -130,7 +145,7 @@ function touchStreak(p) {
     const missed = gap - 1;
     if (missed <= 0) s.n += 1;
     else if (missed <= s.freezes) { s.freezes -= missed; s.n += 1; event = 'frozen'; }
-    else { s.n = 1; event = s.n ? 'restarted' : 'started'; }
+    else { const had = s.n; s.n = 1; event = had ? 'restarted' : 'started'; }
   }
   if (s.n > 0 && s.n % 7 === 0 && s.freezes < 2) { s.freezes += 1; event = 'freeze-earned'; }
   s.last = today;
@@ -171,7 +186,7 @@ export const lockStatus = () => lockin.status(today(), profile().limits);
 export const lockCopy = () => lockin.lockCopy(today(), profile().limits);
 export function ignoreLock() { const d = lockin.ignore(today(), profile().limits); saveDay(d, { urgent: true }); return d; }
 export function arrive(now = Date.now()) { const d = lockin.arrive(today(now), now); saveDay(d, { urgent: true }); return d; }
-export function tick(now, dt) { const d = lockin.tick(today(now), now, dt); saveDay(d, { silent: true }); return d; }
+export function tick(now, dt) { const d = lockin.tick(today(now), now, dt, store.deviceId()); saveDay(d, { silent: true }); return d; }
 
 export function logIntercept(from) {
   const d = today();
@@ -188,13 +203,40 @@ export function prefModel() { return prefs.buildModel(ratings()); }
 
 export const MAX_AGE_MS = 4 * 24 * 3600 * 1000;   // stale news is not shown late
 
+// One key per story, however its link is spelled: host without www/m, path
+// without index.html or a trailing slash, no query or fragment, lower case;
+// papers by their arXiv id whichever site serves them.
+export function storyKey(card) {
+  const u = String(card?.url || '');
+  const ax = u.match(/(?:arxiv\.org|alphaxiv\.org|ar5iv\.(?:org|labs\.arxiv\.org)|huggingface\.co\/papers)\/(?:abs\/|pdf\/|html\/)?(\d{4}\.\d{4,5})/i);
+  if (ax) return 'arxiv:' + ax[1];
+  try {
+    const x = new URL(u);
+    const host = x.hostname.toLowerCase().replace(/^(www|m|mobile|old|amp)\./, '');
+    const keep = ['id', 'v', 'p'].map((k) => (x.searchParams.has(k) ? k + '=' + x.searchParams.get(k) : '')).filter(Boolean).join('&');
+    const path = x.pathname.toLowerCase().replace(/\/(index\.(html?|php))?$/, '').replace(/\.html?$/, '');
+    return host + path + (keep ? '?' + keep : '');
+  } catch { return 'id:' + card?.id; }
+}
+
 export function unseenFeed(now = Date.now()) {
   const rated = new Set(store.list('ratings').map(([id]) => id));
+  // Stories already rated under another id or link are not shown again.
+  const seenStories = new Set(store.list('ratings').map(([, r]) => (r.url ? storyKey(r) : null)).filter(Boolean));
   const muted = new Set(profile().accounts.filter((a) => a.muted).map((a) => a.handle.toLowerCase()));
-  const fresh = allCards().filter((c) => !rated.has(c.id)
-    && (c.addedAt || 0) <= now
-    && (now - (c.addedAt || 0)) < MAX_AGE_MS
-    && !(c.account && muted.has(String(c.account).toLowerCase().replace(/^@/, ''))));
+  const taken = new Set();
+  const fresh = allCards()
+    .filter((c) => !rated.has(c.id)
+      && (c.addedAt || 0) <= now
+      && (now - (c.addedAt || 0)) < MAX_AGE_MS
+      && !(c.account && muted.has(String(c.account).toLowerCase().replace(/^@/, ''))))
+    .sort((a, b) => (b.score || 0) - (a.score || 0) || (a.addedAt || 0) - (b.addedAt || 0) || String(a.id).localeCompare(String(b.id)))
+    .filter((c) => {
+      const k = storyKey(c);
+      if (seenStories.has(k) || taken.has(k)) return false;
+      taken.add(k);
+      return true;
+    });
   return prefs.rank(prefModel(), fresh);
 }
 
@@ -202,6 +244,9 @@ export function rateCard(card, r, opened = false) {
   if (store.get('ratings/' + card.id)) return;
   store.set('ratings/' + card.id, { r, at: Date.now(), f: prefs.featuresOf(card), opened, title: card.title, url: card.url });
   const p = progress(); const ev = touchStreak(p); if (ev) saveProgress(p);
+  const d = today(); const w = String(windowId(Date.now()));
+  d.feedWin = { w, n: (d.feedWin?.w === w ? d.feedWin.n : 0) + 1 };
+  saveDay(d, { silent: true });
   bumpDay({ feedSeen: 1, [r === 'skip' ? 'skipped' : r]: 1 });
   return ev;
 }
@@ -209,6 +254,8 @@ export function unrate(cardId) {
   const r = store.get('ratings/' + cardId);
   if (!r) return;
   store.remove('ratings/' + cardId);
+  const d = today();
+  if (d.feedWin?.n > 0) { d.feedWin = { ...d.feedWin, n: d.feedWin.n - 1 }; saveDay(d, { silent: true }); }
   bumpDay({ feedSeen: -1, [r.r === 'skip' ? 'skipped' : r.r]: -1 });
 }
 export function noteOpened() { bumpDay({ opened: 1 }); }
@@ -219,7 +266,8 @@ export function feedMeta() { return store.get('meta/feed') || null; }
 // is still in the future, otherwise the next 20-minute mark.
 export function nextRefreshAt(now = Date.now()) {
   const q = queued(now);
-  if (q.length) return q[0];
+  const over = heldOver(now) ? nextWindowAt(now) : Infinity;
+  if (q.length || over < Infinity) return Math.min(q[0] ?? Infinity, over);
   const m = feedMeta();
   if (m?.nextRunAt && m.nextRunAt > now) return m.nextRunAt;
   return nextWindowAt(now);
@@ -232,6 +280,13 @@ export function queued(now = Date.now()) {
   return allCards().filter((c) => (c.addedAt || 0) > now && !rated.has(c.id)).map((c) => c.addedAt).sort((a, b) => a - b);
 }
 
+// Cards that are ready but over this window's cap: they come next window.
+export function heldOver(now = Date.now()) {
+  const d = today(now); const w = String(windowId(now));
+  const n = d.feedWin?.w === w ? d.feedWin.n : 0;
+  return Math.max(0, unseenFeed(now).shown.length - Math.max(0, MAX_FEED - n));
+}
+
 export function currentDeck(now = Date.now()) {
   const p = profile();
   const { shown, held } = unseenFeed(now);
@@ -241,6 +296,9 @@ export function currentDeck(now = Date.now()) {
   const pr = progress();
   const deck = buildDeck({
     feed: shown, now, done,
+    shownThisWindow: d.feedWin?.w === w ? d.feedWin.n : 0,
+    warmup: !(d.drillsDone || 0) && !(d.feedSeen || 0),
+    rotate: d.drillsDone || 0,
     drills: { srs: p.srs.on, french: p.french.on, count: p.count.on, game: p.games.on },
     srsDue: dueFacts(now).length,
     gameId: nextGame(GAME_ORDER, pr.lastGame),
@@ -256,6 +314,7 @@ export function markDrillDone(kind, gameId) {
   for (const k of Object.keys(d.drillSlots || {})) if (Number(k) >= Number(w) - 1) keep[k] = d.drillSlots[k];
   keep[w] = { ...(keep[w] || {}), [kind]: 1 };
   d.drillSlots = keep;
+  d.drillsDone = (d.drillsDone || 0) + 1;
   saveDay(d, { urgent: true });
   if (kind === 'game' && gameId) { const p = progress(); p.lastGame = gameId; saveProgress(p); }
 }
@@ -340,8 +399,11 @@ export function accountRows() {
   const stats = prefs.accountStats(ratings());
   return profile().accounts.map((a) => ({ ...a, stats: stats[a.handle.toLowerCase()] || { shown: 0, alpha: 0, slop: 0, rate: null } }));
 }
-export const cleanHandle = (h) => String(h).trim().replace(/^https?:\/\/(www\.)?(x|twitter)\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '');
-export const validHandle = (h) => /^[A-Za-z0-9_]{1,15}$/.test(h);
+// Accepts "@name", "name", or a profile or post link on x.com / twitter.com
+// (with or without https, www, mobile or m).
+export const cleanHandle = (h) => String(h).trim().replace(/^(https?:\/\/)?((www|mobile|m)\.)?(x|twitter)\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '');
+const NOT_HANDLES = new Set(['i', 'home', 'explore', 'search', 'notifications', 'messages', 'settings', 'hashtag', 'intent', 'share', 'compose', 'login', 'logout', 'signup', 'tos', 'privacy', 'jobs', 'about', 'download']);
+export const validHandle = (h) => /^[A-Za-z0-9_]{1,15}$/.test(h) && !NOT_HANDLES.has(h.toLowerCase());
 export function addAccount(raw) {
   const handle = cleanHandle(raw);
   if (!validHandle(handle)) return { error: 'That doesn\u2019t look like an X handle.' };

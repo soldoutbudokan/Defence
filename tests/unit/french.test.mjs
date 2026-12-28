@@ -5,6 +5,7 @@ import { SENTENCES, VOCAB } from '../../app/js/data/french.js';
 import {
   LEVELS, levelFromSkill, normalize, stripAccents, checkTyped, tokenize,
   checkBuilt, makeExercise, pickBurst, checkExercise, editDistance,
+  nearMiss, numberToFrench, vocabOptions, vocabConflict, glossWords,
 } from '../../app/js/core/french.js';
 import { mulberry32 } from '../../app/js/core/rng.js';
 
@@ -62,10 +63,23 @@ test('alts differ from fr and from each other', () => {
   }
 });
 
-test('no distract tile equals a token of the sentence or its alts', () => {
+test('no distract tile equals a token of the sentence, and none can help build another accepted answer', () => {
   for (const it of SENTENCES) {
-    const toks = new Set(allFrench(it).flatMap((f) => tokenize(f)).map(normalize));
-    for (const d of it.distract) assert.ok(!toks.has(normalize(d)), `${it.id}: distract "${d}" is a real token`);
+    const own = tokenize(it.fr).map(normalize);
+    for (const d of it.distract) assert.ok(!own.includes(normalize(d)), `${it.id}: distract "${d}" is a real token`);
+    // The tiles on offer are the sentence's own tokens plus the distractors.
+    // No accepted rendering may be buildable from them with a distractor in
+    // it, or the "wrong" tile would not be wrong. (An alt may contain a word
+    // that is also a distractor, as long as the rest of it is not on offer.)
+    const offered = new Map();
+    for (const t of [...own, ...it.distract.map(normalize)]) offered.set(t, (offered.get(t) || 0) + 1);
+    const count = (list, t) => list.filter((x) => x === t).length;
+    for (const a of it.alt) {
+      const need = tokenize(a).map(normalize);
+      const buildable = need.every((t) => count(need, t) <= (offered.get(t) || 0));
+      const usesDistractor = need.some((t) => count(need, t) > count(own, t));
+      assert.ok(!(buildable && usesDistractor), `${it.id}: tiles can build the accepted "${a}" using a distractor`);
+    }
   }
 });
 
@@ -212,7 +226,7 @@ test('tokenizer round-trip: every sentence and alt rebuilds', () => {
 test('checkTyped accepts fr, alts and accent-stripped forms', () => {
   for (const it of SENTENCES) {
     const r = checkTyped(it.fr, it);
-    assert.deepEqual(r, { ok: true, exact: true, accentOnly: false, typo: false, best: it.fr }, it.id);
+    assert.deepEqual(r, { ok: true, exact: true, accentOnly: false, typo: false, hyphen: false, best: it.fr }, it.id);
     for (const a of it.alt) {
       const ra = checkTyped(a, it);
       assert.ok(ra.ok && ra.exact && ra.best === a, `${it.id} alt: ${a}`);
@@ -420,4 +434,328 @@ test('pickBurst shape', () => {
   const r2 = mulberry32(3);
   for (let i = 0; i < 50; i++) kinds.add(pickBurst(5, r2)[1].kind);
   assert.deepEqual([...kinds].sort(), ['recall', 'vocab']);
+});
+
+// ───────────────── typed answers: correct French is accepted ─────────────────
+
+const byId = Object.fromEntries(SENTENCES.map((x) => [x.id, x]));
+const typed = (id, answer) => checkTyped(answer, byId[id]);
+
+// [id, answer]: every one is correct French for that sentence's English prompt.
+const ACCEPT = [
+  // digits for spelled numbers, both ways
+  ['a1-031', "J'ai 2 enfants."], ['a1-033', "J'ai 30 ans."], ['a1-054', 'On est 3.'],
+  ['a2-034', "Ça fait 2 ans que j'habite ici."], ['a2-060', 'Il est parti il y a 10 minutes.'],
+  ['b1-050', "J'ai juste 10 minutes."], ['b1-056', 'Dans 10 ans, tout le monde aura oublié cette histoire.'],
+  ['b2-006', "Il n'a pas répondu, pourtant je lui ai écrit 3 fois."],
+  ['b2-064', "Avec le trafic qu'il y avait, ça m'a pris 1 heure pour me rendre au bureau."],
+  // clock times: "h" notation, 12- and 24-hour
+  ['a1-061', 'Le magasin ferme à 6 heures.'], ['a1-061', 'Le magasin ferme à 18 h.'], ['a1-061', 'Le magasin ferme à 18h'],
+  ['a1-061', 'Le magasin ferme à 18 heures.'], ['a1-061', 'Le magasin ferme à dix-huit heures.'], ['a1-061', 'Le magasin ferme à 18h00.'],
+  ['a1-064', 'Je me lève à 7 heures.'], ['a1-064', 'Je me lève à 7 h.'], ['a1-030', 'Le train part à 8h'],
+  ['a1-030', 'Le train part à 20 heures.'], ['a1-066', 'On soupe à 18 h.'], ['a2-032', 'Je finis de travailler à 17 h.'],
+  ['a2-058', 'Je passe te chercher vers 20 h.'], ['b1-001', 'Je dois partir avant 18 h.'],
+  ['b2-043', "Ça m'arrange que tu viennes plus tôt, j'ai une réunion à 15 h."], ['a1-046', "J'arrive dans 5 minutes."],
+  ['a1-046', "J'arrive dans 5 min."],
+  // informal contractions
+  ['a1-032', "T'as quel âge ?"], ['a1-041', "T'as un stylo ?"], ['a2-066', "T'as raison, c'est une bonne idée."],
+  ['a2-001', "Qu'est-ce que t'as fait hier soir ?"], ['b1-043', "T'aurais dû me le dire plus tôt."],
+  ['a1-042', 'Y a un problème.'], ['a1-043', 'Y a plus de lait.'], ['a1-043', 'Il y a plus de lait.'],
+  ['a2-054', 'Y avait beaucoup de monde au marché.'], ['a2-060', 'Il est parti y a dix minutes.'],
+  ['a1-037', "J'sais pas."], ['b1-033', "J'sais pas ce qui s'est passé."], ['a1-004', "J'comprends pas."],
+  // "ne" dropped where the sentence already has a rendering without it
+  ['a1-026', "J'aime pas le poisson."], ['a1-050', "C'est pas grave."], ['a2-047', 'Je trouve plus mon téléphone.'],
+  ['b1-003', 'Je crois pas que ce soit une bonne idée.'], ['b1-064', 'Ça me gêne pas du tout.'],
+  ['b2-029', 'En revanche, je suis pas sûre que ce soit moins cher.'],
+  ['b2-031', "Ça sert à rien de s'énerver, ça ne changera rien."], ['a2-074', "T'inquiète pas, je m'en occupe."],
+  // punctuation, spacing, apostrophes, dashes, ligatures
+  ['a1-050', 'Ce n’est pas grave.'], ['a1-012', "J' habite à Montréal."], ['a1-016', 'À demain bonne soirée'],
+  ['a1-044', "Aujourd'hui c'est lundi !"], ['a2-053', 'On prend le petit–déjeuner vers sept heures le matin.'],
+  ['a1-059', 'Ma soeur vit à Toronto.'], ['a1-049', 'Je cherche mes clefs.'], ['a2-021', 'Je lui ai envoyé un email ce matin.'],
+  // futur proche or futur simple where the English leaves it open
+  ['a1-052', 'Je vais travailler.'], ['a2-005', "J'appellerai le médecin demain matin."],
+  ['a2-005', 'Je vais appeler le docteur demain matin.'], ['a2-025', "J'y penserai ce soir."], ['a2-042', 'Il fera beau demain.'],
+  ['a2-057', "Je t'appellerai dès que j'arriverai."], ['a2-061', 'Elle rentrera de vacances la semaine prochaine.'],
+  ['b1-015', 'Je lui en parlerai demain matin au bureau.'], ['b1-054', "On va aller à la plage s'il fait beau demain."],
+  ['b1-058', "Je me demande s'il acceptera l'offre."], ['b1-060', "Il m'a dit qu'il allait être en retard."],
+  // synonyms that do not change the meaning
+  ['a1-034', 'Voici mon frère.'], ['a1-052', 'Je vais au boulot.'], ['a1-052', "Je m'en vais au travail."],
+  ['a1-020', 'Tournez à gauche à la lumière.'], ['a1-035', 'Je parle un peu de français.'],
+  ['a1-016', 'À demain, passe une bonne soirée !'], ['a1-046', 'Je suis là dans cinq minutes.'],
+  ['a2-002', 'Je suis allé au ciné avec des amis.'], ['a2-038', 'On peut payer avec une carte ?'],
+  ['a2-041', 'Il a plu durant toute la journée.'], ['a2-047', 'Je ne trouve plus mon cellulaire.'],
+  ['a2-049', "C'est le parc le plus beau de la ville."], ['a2-064', "J'aime mieux le thé que le café."],
+  ['b1-011', 'La femme qui vit en face vient de Calgary.'], ['b1-014', 'Je lui ai déjà dit ça deux fois.'],
+  ['b1-032', "Je voudrais bien savoir ce qu'il en pense."], ['b1-044', "J'aurais voulu rester un peu plus longtemps."],
+  ['b1-026', 'Tandis que je faisais la vaisselle, il a rangé le salon.'], ['b1-033', "Je ne sais pas ce qu'il s'est passé."],
+  ['b2-012', "Si j'avais su que tu venais, j'aurais préparé à manger."],
+  ['b2-015', "Même s'il est très occupé, il prend toujours le temps de nous répondre."],
+  ['b2-020', "Ce qui m'étonne, c'est qu'il n'ait rien dit durant la réunion."],
+  ['b2-019', 'Il est parti avant la fin sans que personne ne le remarque.'],
+  ['b2-060', "J'ai failli louper mon vol parce que mon réveil n'a pas sonné."],
+  // tu or vous, on or nous, the speaker's gender, the question form
+  ['a1-003', 'Venez-vous ce soir ?'], ['a1-036', 'Est-ce que tu parles anglais ?'], ['a1-055', 'Auriez-vous une table pour deux ?'],
+  ['a2-020', 'Est-ce que vous voulez que je vous aide ?'], ['a2-069', "Pouvez-vous parler moins vite, s'il vous plaît ?"],
+  ['b1-039', 'Je suis heureuse que vous ayez pu venir.'], ['b1-024', "Je cuisinais quand vous m'avez appelée."],
+  ['b1-046', 'Est-ce que vous pourriez me prêter votre chargeur une minute ?'],
+  ['b2-038', 'Plutôt que de vous plaindre, vous feriez mieux de chercher une solution.'],
+  ['a2-003', 'Nous avons mangé au resto samedi soir.'], ['a2-038', 'Pouvons-nous payer par carte ?'],
+  ['b1-054', "Nous irons à la plage s'il fait beau demain."], ['b1-068', 'À mon avis, nous devrions attendre encore un peu.'],
+  ['b2-026', "Plus j'y pense, plus je me dis que nous avons pris la bonne décision."],
+  ['b2-051', "Nous en parlons depuis des mois, il est temps d'agir."],
+];
+
+// [id, answer, what is wrong]: none of these may be accepted.
+const REJECT = [
+  // wrong number or time
+  ['a1-031', "J'ai 3 enfants.", 'wrong number'], ['a1-031', "J'ai trois enfants.", 'wrong number'],
+  ['a1-033', "J'ai 13 ans.", 'wrong number'], ['a1-061', 'Le magasin ferme à 17 h.', 'wrong hour'],
+  ['a1-061', 'Le magasin ferme à sept heures.', 'wrong hour'], ['a1-064', 'Je me lève à 19 h.', 'seven in the evening is not when one gets up'],
+  ['a1-061', 'Le magasin ferme à six heure.', 'plural'], ['a1-031', "J'ai deux enfant.", 'plural'],
+  ['b1-030', 'Je travaille pour cette entreprise depuis presque trois an.', 'plural'],
+  // gender and agreement
+  ['a1-053', 'Elle a une chat noir.', 'gender'], ['a1-053', 'Elle a un chat noire.', 'agreement'],
+  ['a1-022', "Je suis fatigués aujourd'hui.", 'agreement'], ['a2-041', 'Il a plu tout la journée.', 'gender'],
+  ['b1-008', "Je me suis rendue compte que j'avais oublié mes clés.", 'rendu is invariable here'],
+  ['b1-075', "Elle s'est cassée la jambe en faisant du ski.", 'no agreement with a following object'],
+  ['b2-011', "Elle tient beaucoup à cette vieille montre que son grand-père lui a donné.", 'agreement with que'],
+  ['b2-045', "Je me suis permise de modifier légèrement ton texte, j'espère que ça ne te dérange pas.", 'permis is invariable here'],
+  ['b2-053', 'Je me suis faite avoir : le billet coûtait deux fois moins cher ailleurs.', 'fait + infinitive is invariable'],
+  // conjugation, auxiliary, infinitive for participle
+  ['a1-007', 'Je suis très faim.', 'avoir faim'], ['a1-033', 'Je suis trente ans.', 'avoir + age'],
+  ['a2-043', "J'ai né à Vancouver.", 'auxiliary'], ['a2-002', 'Je suis aller au cinéma avec des amis.', 'participle'],
+  ['a2-014', 'Je me suis réveiller trop tard ce matin.', 'participle'], ['a1-059', 'Ma sœur habites à Toronto.', 'conjugation'],
+  ['a2-056', 'Avant, je prenait le train tous les jours.', 'conjugation'], ['a1-029', 'Je prend le bus.', 'conjugation'],
+  ['a1-006', 'Où est les toilettes ?', 'plural verb'], ['a2-020', "Tu veux que je t'aides ?", 'conjugation'],
+  ['b2-060', "J'ai failli rater mon avion parce que le réveil n'a pas sonner.", 'participle'],
+  // wrong tense or mood where the prompt fixes it
+  ['a2-005', "J'ai appelé le médecin demain matin.", 'past for future'],
+  ['a2-055', "Quand j'étais petit, j'ai adoré la neige.", 'passé composé for a past habit'],
+  ['a2-056', "Avant, j'ai pris le train tous les jours.", 'passé composé for used to'],
+  ['a2-034', "J'ai habité ici depuis deux ans.", 'depuis takes the present'],
+  ['b1-002', 'Je voudrais que tu viens avec nous.', 'subjunctive'],
+  ['b1-003', "Je ne pense pas que c'est une bonne idée.", 'subjunctive'],
+  ['b1-039', 'Je suis content que tu as pu venir.', 'subjunctive'], ['b1-041', 'Appelle-moi avant que je pars au travail.', 'subjunctive'],
+  ['b2-015', "Bien qu'il est très occupé, il prend toujours le temps de nous répondre.", 'subjunctive'],
+  ['b2-020', "Ce qui m'étonne, c'est qu'il n'a rien dit pendant la réunion.", 'subjunctive'],
+  ['b1-005', "Si j'aurais plus de temps, j'apprendrais l'espagnol.", 'no conditional after si'],
+  ['b1-060', "Il m'a dit qu'il sera en retard.", 'sequence of tenses'],
+  // wrong word, preposition or construction
+  ['a1-053', 'Elle a un chien noir.', 'wrong noun'], ['a2-014', 'Je me suis réveillé trop tôt ce matin.', 'opposite'],
+  ['a2-015', "Il fait plus froid qu'hier.", 'opposite'], ['a1-044', 'On est lundi demain.', 'wrong day word'],
+  ['a1-012', "J'habite en Montréal.", 'preposition'], ['a2-043', 'Je suis né en Vancouver.', 'preposition'],
+  ['a2-068', 'Je me suis trompé du numéro.', 'preposition'], ['a2-009', 'Elle ne mange jamais la viande.', 'de after a negation'],
+  ['a2-035', 'Je vais faire les course après le travail.', 'plural'], ['a2-026', 'Il a commencé à neiger vers midis.', 'spelling'],
+  ['a2-016', 'Ce film est mieux que le premier.', 'the adverb for the adjective, which is the point of the item'],
+  ['a2-064', 'Je préfère le thé que le café.', 'préférer A à B'],
+  ['b1-010', "C'est le livre que je t'ai parlé hier.", 'dont'], ['b2-021', "Ce que j'ai le plus besoin en ce moment, c'est de repos.", 'dont'],
+  ['b1-051', "Personne ne m'a pas prévenu du changement d'horaire.", 'double negative'],
+  ['b1-027', "Je venais de sortir lorsque il s'est mis à pleuvoir.", 'elision'],
+  ['b2-041', "Quoiqu'il arrive demain, tu sais que tu peux compter sur moi.", 'quoique for quoi que'],
+  // mixing tu and vous
+  ['a1-057', "Je suis d'accord avec tu.", 'pronoun'], ['b1-021', 'Je tiens à te remercier pour votre aide.', 'tu and vous mixed'],
+  ['a2-020', 'Tu veux que je vous aide ?', 'tu and vous mixed'],
+  // informal spellings where nothing in the sentence is informal
+  ['a1-004', "J'comprends.", 'not the sentence'], ['a1-052', "J'vais au travail.", 'target is not informal'],
+  ['a2-009', 'Elle mange jamais la viande.', 'still the wrong article'], ['a1-042', 'Il y a problème.', 'missing article'],
+];
+
+test('checkTyped accepts correct French that differs from the model answer', () => {
+  assert.ok(ACCEPT.length >= 40, `only ${ACCEPT.length} accept cases`);
+  for (const [id, answer] of ACCEPT) {
+    assert.ok(byId[id], id);
+    const r = typed(id, answer);
+    assert.ok(r.ok, `${id} "${byId[id].en}": rejected "${answer}" (wanted "${r.best}")`);
+    assert.ok(!r.typo, `${id}: "${answer}" should not need typo tolerance`);
+    assert.ok(allFrench(byId[id]).includes(r.best), `${id}: best is an accepted rendering`);
+  }
+});
+
+test('checkTyped still rejects French that is wrong', () => {
+  assert.ok(REJECT.length >= 25, `only ${REJECT.length} reject cases`);
+  for (const [id, answer, why] of REJECT) {
+    assert.ok(byId[id], id);
+    const r = typed(id, answer);
+    assert.ok(!r.ok, `${id}: accepted "${answer}" (${why}) as "${r.best}" ${JSON.stringify(r)}`);
+    assert.deepEqual([r.exact, r.accentOnly, r.typo, r.hyphen], [false, false, false, false], id);
+    assert.ok(allFrench(byId[id]).includes(r.best), `${id}: best is an accepted rendering`);
+  }
+});
+
+test('checkTyped: what is exact, and what is accepted with a flag', () => {
+  // Digits, clock notation, contractions and typography are simply right.
+  for (const [id, a] of [['a1-031', "J'ai 2 enfants."], ['a1-061', 'le magasin ferme à 6h'], ['a1-041', "T'as un stylo ?"],
+    ['a1-042', 'y a un problème'], ['a1-059', 'Ma soeur habite à Toronto.'], ['a1-050', 'Ce n’est pas grave'],
+    ['a1-049', 'Je cherche mes clefs.']]) {
+    assert.deepEqual(typed(id, a), { ...typed(id, a), ok: true, exact: true, accentOnly: false, typo: false, hyphen: false }, `${id} ${a}`);
+  }
+  // Missing accents: accepted, flagged so the UI can say "watch the accents".
+  for (const [id, a] of [['a1-059', 'Ma soeur habite a Toronto'], ['a2-017', 'Je cherche un appartement prés du métro.'],
+    ['a1-016', 'A demain, bonne soiree'], ['a2-043', 'Je suis ne a Vancouver'], ['a1-061', 'Le magasin ferme a 18 h']]) {
+    const r = typed(id, a);
+    assert.ok(r.ok && r.accentOnly && !r.exact && !r.typo && !r.hyphen, `${id} ${a}: ${JSON.stringify(r)}`);
+  }
+  // A missing or extra hyphen: accepted, flagged as `hyphen`, not as an accent slip.
+  for (const [id, a] of [['a1-018', 'Excusez moi, je cherche la gare.'], ['a1-065', 'Bon week end !'],
+    ['a1-061', 'Le magasin ferme à dix huit heures.'], ['a1-047', "Attends moi, s'il te plaît."]]) {
+    const r = typed(id, a);
+    assert.ok(r.ok && r.hyphen && !r.exact && !r.accentOnly && !r.typo, `${id} ${a}: ${JSON.stringify(r)}`);
+  }
+  // Of renderings that compare equal, `best` is the one spelled as typed.
+  assert.equal(typed('a1-049', 'Je cherche mes clefs.').best, 'Je cherche mes clefs.');
+  assert.equal(typed('a1-049', 'Je cherche mes clés.').best, 'Je cherche mes clés.');
+  // Every result has the same keys.
+  for (const r of [typed('a1-031', ''), typed('a1-031', 'nope'), typed('a1-031', "J'ai 2 enfants")]) {
+    assert.deepEqual(Object.keys(r).sort(), ['accentOnly', 'best', 'exact', 'hyphen', 'ok', 'typo']);
+  }
+});
+
+test('checkTyped: a dropped "ne" and "j\'" + consonant only where the sentence is informal', () => {
+  // b1-052 lists "Rien a changé …", so "ne" is optional in its other rendering too.
+  assert.ok(typed('b1-052', 'Ici, rien a changé depuis la dernière fois.').ok);
+  // b2-029 lists ne-less forms only with "Par contre": the rule carries them to "D'un autre côté".
+  assert.ok(typed('b2-029', "D'un autre côté, je suis pas certain que ce soit moins cher.").ok);
+  // One "ne" of two may be dropped.
+  assert.ok(typed('b2-031', "Ça ne sert à rien de s'énerver, ça changera rien.").ok);
+  // A sentence with no ne-less rendering keeps its "ne".
+  const strict = SENTENCES.find((it) => /\b(ne|n')/.test(it.fr) && /\bpas\b/.test(it.fr) &&
+    !allFrench(it).some((t) => !/(^|[ '])(ne |n')/i.test(t) && / pas\b/.test(t)));
+  if (strict) assert.ok(!checkTyped(strict.fr.replace(/\bne /i, '').replace(/\bn'/i, ''), strict).ok, strict.id);
+  // An added "ne" is never invented.
+  assert.ok(!typed('a1-042', "Il n'y a un problème.").ok);
+  // j' + consonant.
+  assert.ok(typed('a1-037', "J'sais pas").ok);
+  assert.ok(!typed('a1-029', "J'prends le bus.").ok);
+});
+
+test('numberToFrench', () => {
+  const want = { 0: 'zéro', 1: 'un', 6: 'six', 16: 'seize', 17: 'dix-sept', 18: 'dix-huit', 20: 'vingt', 21: 'vingt et un', 22: 'vingt-deux',
+    30: 'trente', 31: 'trente et un', 45: 'quarante-cinq', 60: 'soixante', 70: 'soixante-dix', 71: 'soixante et onze', 77: 'soixante-dix-sept',
+    80: 'quatre-vingts', 81: 'quatre-vingt-un', 90: 'quatre-vingt-dix', 91: 'quatre-vingt-onze', 99: 'quatre-vingt-dix-neuf',
+    100: 'cent', 101: 'cent un', 200: 'deux cents', 250: 'deux cent cinquante', 1000: 'mille', 2024: 'deux mille vingt-quatre',
+    80000: 'quatre-vingt mille', 200000: 'deux cent mille' };
+  for (const [n, fr] of Object.entries(want)) assert.equal(numberToFrench(Number(n)), fr, n);
+});
+
+test('nearMiss: only plausible wrong answers', () => {
+  const near = (id, a) => nearMiss(a, byId[id]);
+  // One word off, missing or extra.
+  assert.ok(near('a2-016', 'Ce film est mieux que le premier.'));
+  assert.ok(near('a2-064', 'Je préfère le thé que le café.'));
+  assert.ok(near('a1-064', 'Je me lève à sept heure'));
+  assert.ok(near('a1-053', 'Elle a une chat noir.'));
+  assert.ok(near('a1-042', 'Il y a problème.'));
+  assert.ok(near('a1-053', 'Elle a un petit chat noir.'));
+  // A small slip inside a word, against any accepted rendering.
+  assert.ok(near('b1-075', "Elle s'est cassée la jambe en skiant."));
+  assert.ok(near('b2-041', "Quoiqu'il arrive demain, tu sais que tu peux compter sur moi."));
+  assert.ok(near('a1-061', 'Le magasin ferme à 17 h.')); // one word (dix-sept for dix-huit)
+  // Nowhere near: no override.
+  assert.ok(!near('a1-053', 'Je ne sais pas.'));
+  assert.ok(!near('a1-053', 'Il fait froid ce matin.'));
+  assert.ok(!near('a2-016', 'Le film est bon.'));
+  assert.ok(!near('b2-041', 'tu peux compter sur moi'));
+  assert.ok(!near('a1-031', ''));
+  assert.ok(!near('a1-031', '   '));
+  assert.equal(nearMiss('x', null), false);
+  assert.equal(typeof near('a1-031', "J'ai deux enfants."), 'boolean');
+  // Anything accepted is trivially near; most of the reject list is near, a different sentence never is.
+  for (const [id, a] of ACCEPT) assert.ok(near(id, a), `${id} ${a}`);
+  let nearCount = 0;
+  for (const [id, a] of REJECT) if (near(id, a)) nearCount++;
+  assert.ok(nearCount >= REJECT.length * 0.8, `${nearCount}/${REJECT.length}`);
+  for (const it of SENTENCES.slice(0, 60)) {
+    const other = SENTENCES.find((o) => o.level === it.level && o.id !== it.id && Math.abs(o.fr.length - it.fr.length) > 6);
+    assert.ok(!nearMiss(other.fr, it) || checkTyped(other.fr, it).ok, `${it.id} vs ${other.id}`);
+  }
+});
+
+// ───────────────── vocabulary: one acceptable option only ─────────────────
+
+// Written here independently of the module: the words of a gloss.
+const STOP = new Set(['the', 'to', 'of', 'and', 'for', 'one', 'not']);
+const wordsIn = (en) => new Set(en.toLowerCase().split(/[^a-zé']+/).filter((w) => w.length > 2 && !STOP.has(w)));
+const wordsNoBrackets = (en) => wordsIn(en.replace(/\(.*?\)/g, ''));
+const overlap = (A, B) => [...A].filter((w) => B.has(w));
+
+test('glossWords and vocabConflict', () => {
+  assert.deepEqual([...glossWords('to leave (a place or person)')].sort(), ['leave', 'person', 'place']);
+  assert.deepEqual([...glossWords('always; still')].sort(), ['always', 'still']);
+  const fr = (x) => VOCAB.find((v) => v.fr === x);
+  const pairs = [['toujours', 'encore'], ['rater', 'manquer'], ['arriver à', 'se débrouiller'], ['rentrer', 'retourner'],
+    ['rentrer', 'revenir'], ['retourner', 'revenir'], ['content', 'heureux'], ['finalement', 'enfin'], ['libre', 'disponible'],
+    ['le trajet', 'le voyage'], ['les vacances', 'le congé'], ['pourtant', 'cependant'], ['le dîner', 'le souper'],
+    ['la facture', "l'addition"], ['la chose', 'le truc'], ['les gens', 'le monde'], ['drôle', 'bizarre'], ['depuis', 'pendant']];
+  for (const [a, b] of pairs) {
+    assert.ok(fr(a) && fr(b), `${a} / ${b} exist`);
+    assert.ok(vocabConflict(fr(a), fr(b)) && vocabConflict(fr(b), fr(a)), `${a} / ${b} must conflict`);
+  }
+  for (const [a, b] of [['le pain', 'la gare'], ['demain', 'hier'], ['chercher', 'trouver'], ['la pluie', 'la neige']]) {
+    assert.ok(!vocabConflict(fr(a), fr(b)), `${a} / ${b} are fine together`);
+  }
+  assert.ok(!vocabConflict(fr('le pain'), fr('le pain')));
+  // syn groups are well-formed and symmetric by construction.
+  for (const it of VOCAB) {
+    if (!it.syn) continue;
+    assert.ok(Array.isArray(it.syn) && it.syn.length && it.syn.every((g) => typeof g === 'string'), it.id);
+    for (const g of it.syn) assert.ok(VOCAB.filter((o) => (o.syn || []).includes(g)).length >= 2, `${it.fr}: group ${g} has one member`);
+  }
+});
+
+test('vocabOptions: every item, both directions, many seeds: no two options are both acceptable', () => {
+  const byEn = new Map();
+  for (const v of VOCAB) byEn.set(v.en, [...(byEn.get(v.en) || []), v]);
+  const byFr = new Map(VOCAB.map((v) => [v.fr, v]));
+  let checked = 0;
+  for (const item of VOCAB) {
+    for (const frToEn of [true, false]) {
+      for (let seed = 1; seed <= 40; seed++) {
+        const options = vocabOptions(item, frToEn, mulberry32(seed * 7919 + (frToEn ? 1 : 2)));
+        const where = `${item.id} ${item.fr} (${frToEn ? 'fr-en' : 'en-fr'}, seed ${seed}): ${options.join(' | ')}`;
+        const answer = frToEn ? item.en : item.fr;
+        assert.equal(options.length, 4, where);
+        assert.equal(new Set(options.map(normalize)).size, 4, where);
+        assert.equal(options.filter((o) => o === answer).length, 1, where);
+        // Each option as {en, syn}: the entry it shows, or the faux-ami trap.
+        const entries = options.map((o) => {
+          if (o === answer) return { en: item.en, syn: item.syn || [], isAnswer: true };
+          if (frToEn && o === item.trap) return { en: o, syn: [], isTrap: true };
+          const found = frToEn ? byEn.get(o) : [byFr.get(o)];
+          assert.ok(found && found[0], `unknown option "${o}" in ${where}`);
+          assert.equal(found.length, 1, `ambiguous gloss "${o}"`);
+          return { en: found[0].en, syn: found[0].syn || [], fr: found[0].fr };
+        });
+        for (let i = 0; i < 4; i++) {
+          for (let j = i + 1; j < 4; j++) {
+            const a = entries[i];
+            const b = entries[j];
+            // The one deliberate near-miss: the answer and its own trap.
+            if ((a.isAnswer && b.isTrap) || (a.isTrap && b.isAnswer)) continue;
+            assert.deepEqual(overlap(wordsIn(a.en), wordsIn(b.en)), [], `shared gloss word: "${a.en}" / "${b.en}" in ${where}`);
+            assert.deepEqual(overlap(wordsNoBrackets(a.en), wordsNoBrackets(b.en)), [], where);
+            assert.deepEqual(a.syn.filter((g) => b.syn.includes(g)), [], `shared syn group: "${a.en}" / "${b.en}" in ${where}`);
+          }
+        }
+        checked++;
+      }
+    }
+  }
+  assert.equal(checked, VOCAB.length * 2 * 40);
+});
+
+test('vocabOptions through makeExercise: the reviewer\'s 40,000-exercise simulation finds no double answers', () => {
+  const rng = mulberry32(7);
+  const byFr = new Map(VOCAB.map((v) => [v.fr, v]));
+  const byEn = new Map(VOCAB.map((v) => [v.en, v]));
+  let hits = 0;
+  for (let i = 0; i < 40000; i++) {
+    const ex = makeExercise('vocab', 1 + Math.floor(rng() * 10), rng);
+    const a = wordsNoBrackets(ex.item.en);
+    for (const o of ex.options) {
+      if (o === ex.answer) continue;
+      const other = ex.direction === 'fr-en' ? byEn.get(o) : byFr.get(o);
+      if (other && overlap(a, wordsNoBrackets(other.en)).length) hits++;
+    }
+  }
+  assert.equal(hits, 0);
 });

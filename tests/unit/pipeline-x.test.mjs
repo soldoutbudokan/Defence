@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { parseFeed } from '../../pipeline/lib/feed.mjs';
 import { harvest, guessTopic, guessSourceType, buildSources } from '../../pipeline/harvest.mjs';
@@ -6,7 +7,7 @@ import { titleKey } from '../../pipeline/lib/canon.mjs';
 import { parseTimeline, parseTweet, parseCreatedAt, threadsOf, bottomCursor } from '../../pipeline/x/parse.mjs';
 import {
   validHandles, isAuthWall, isPrivateAddress, checkLinkUrl, extractPage, expandLink, selectDetailTargets, pickLinks,
-  assembleAccount, runScan, readCookies, GRAPHQL_RE,
+  assembleAccount, runScan, readCookies, GRAPHQL_RE, retryAfterMs, guardedLookup, loggedOutShell, PLAYWRIGHT_VERSION,
 } from '../../pipeline/x/scan.mjs';
 import { buildDigestInput, distinctiveWords } from '../../pipeline/x/brief.mjs';
 
@@ -587,16 +588,22 @@ function fakeBrowser(routes, record) {
       return {
         async addCookies(c) { record.cookies = c; },
         async newPage() {
-          let handler = () => {}; let current = 'about:blank';
+          let handler = () => {}; let current = 'about:blank'; let last = {};
           return {
+            async evaluate() { record.evaluated = (record.evaluated || 0) + 1; return last.loginPrompt === true; },
+            context: () => (record.jar === undefined ? null : { cookies: async () => record.jar }),
             on(ev, fn) { if (ev === 'response') handler = fn; },
             url: () => current,
             mouse: { async wheel() { record.scrolls = (record.scrolls || 0) + 1; } },
             async goto(url) {
               record.gotos.push(url);
-              const r = routes(url) || {};
+              const r = routes(url, record.gotos.filter((u) => u === url).length) || {};
+              last = r;
               current = r.redirect || url;
-              for (const resp of r.responses || []) handler({ url: () => resp.url, status: () => resp.status ?? 200, json: async () => resp.json });
+              for (const resp of r.responses || []) {
+                handler({ url: () => resp.url, status: () => resp.status ?? 200, json: async () => resp.json, headers: () => resp.headers || {},
+                  request: () => ({ headers: () => resp.reqHeaders || {} }) });
+              }
             },
           };
         },
@@ -669,8 +676,8 @@ test('runScan with a fake browser: happy path, cookies, pauses, quiet log', asyn
   assert.ok(!JSON.stringify(out).includes('SECRET'));
 });
 
-test('runScan aborts cleanly on an auth wall or a 401/403/429', async () => {
-  for (const scenario of ['redirect', 401, 403, 429]) {
+test('runScan aborts cleanly on an auth wall or a 401/403', async () => {
+  for (const scenario of ['redirect', 401, 403]) {
     const record = { gotos: [] };
     const routes = (url) => {
       if (url === 'https://x.com/alice_a') return { responses: [gq('UserTweets', TIMELINE)] };
@@ -683,12 +690,13 @@ test('runScan aborts cleanly on an auth wall or a 401/403/429', async () => {
     const out = await runScan({ handles: ['alice_a', 'bob_b', 'carol_c', 'dave_d'], cookies: { authToken: 'a'.repeat(40), ct0: 'b'.repeat(40) },
       launch: async () => fakeBrowser(routes, record), now: () => NOW, sleep: async () => {}, random: () => 0, log: (m) => logs.push(m), expand: async (url) => ({ url, canon: url, title: '', description: '', text: '', flags: [] }) });
     assert.equal(out.status, 'auth', String(scenario));
+    assert.equal(out.auth, 'logged-out', String(scenario));
     assert.deepEqual(out.accounts.map((a) => a.error), [undefined, 'auth', 'not-reached', 'not-reached']);
     assert.equal(out.accounts[0].ok, true, 'what was read before the wall is kept');
     assert.ok(!record.gotos.some((u) => /carol_c|dave_d|login/.test(u)), 'nothing is visited after the wall and no login is attempted');
     assert.equal(record.gotos.filter((u) => u.includes('bob_b')).length, 1, 'no retry');
     assert.equal(record.closed, true);
-    assert.match(logs.join('\n'), /status: auth/);
+    assert.match(logs.join('\n'), /status: auth auth: logged-out/);
   }
 });
 
@@ -707,6 +715,119 @@ test('runScan: launch failure and time budget', async () => {
   assert.equal(out.accounts[0].ok, true);
   assert.equal(out.accounts.at(-1).error, 'not-reached');
   assert.ok(!record.gotos.some((u) => u.includes('/c3')));
+});
+
+// ───────────────────────── logged-out shell, rate limits, pins ─────────────────────────
+
+const SCAN_OPTS = (routes, record, extra = {}) => ({
+  handles: ['alice_a', 'bob_b', 'carol_c'], cookies: { authToken: 'AUTHSECRET'.repeat(4), ct0: 'CSRFSECRET'.repeat(4) },
+  launch: async () => fakeBrowser(routes, record), now: () => NOW, sleep: async () => {}, random: () => 0,
+  expand: async (url) => ({ url, canon: url, title: '', description: '', text: '', flags: [] }), ...extra,
+});
+const guestish = (h, extra = {}) => ({ responses: [{ ...gq(/with_replies/.test(h) ? 'UserTweetsAndReplies' : 'UserTweets', userTweets([])), ...extra.resp }], ...extra.route });
+
+test('runScan: a logged-out shell is reported as auth, not as a quiet day', async (t) => {
+  // X can serve a profile to a logged-out browser without redirecting: the timeline requests succeed
+  // (as a guest) and carry little or nothing. Each sign on its own must stop the run with status auth.
+  const signs = {
+    'login prompt in the page': { route: { loginPrompt: true } },
+    'timeline fetched with a guest token': { resp: { reqHeaders: { 'x-guest-token': '1234567890' } } },
+    'auth cookie gone from the browser': { jar: [{ name: 'ct0', value: 'x' }] },
+  };
+  for (const [name, sign] of Object.entries(signs)) {
+    await t.test(name, async () => {
+      const record = { gotos: [], jar: sign.jar };
+      const logs = [];
+      const out = await runScan(SCAN_OPTS((url) => guestish(url, sign), record, { log: (m) => logs.push(m) }));
+      assert.equal(out.status, 'auth');
+      assert.equal(out.auth, 'logged-out');
+      assert.deepEqual(out.accounts.map((a) => a.error), ['auth', 'not-reached', 'not-reached']);
+      assert.deepEqual(record.gotos, ['https://x.com/alice_a'], 'stops at the first page');
+      const log = logs.join('\n');
+      assert.match(log, /status: auth auth: logged-out/);
+      for (const secret of ['alice', 'bob', 'carol', 'AUTHSECRET', 'CSRFSECRET']) assert.ok(!log.includes(secret), secret);
+    });
+  }
+  await t.test('the same pages with a session are a normal empty read', async () => {
+    const record = { gotos: [], jar: [{ name: 'auth_token', value: 'x' }] };
+    const out = await runScan(SCAN_OPTS((url) => guestish(url, { resp: { reqHeaders: { 'x-twitter-auth-type': 'OAuth2Session' } } }), record));
+    assert.equal(out.status, 'ok');
+    assert.equal(out.auth, 'ok', 'confirmed by the session header on a timeline request');
+    assert.ok(record.evaluated > 0, 'the login-prompt probe ran');
+    assert.deepEqual(out.accounts.map((a) => [a.ok, a.timeline]), [[true, 0], [true, 0], [true, 0]]);
+  });
+  await t.test('without any sign either way, auth is unknown rather than ok', async () => {
+    const out = await runScan(SCAN_OPTS((url) => guestish(url), { gotos: [] }));
+    assert.equal(out.status, 'ok');
+    assert.equal(out.auth, 'unknown');
+  });
+  assert.equal(await loggedOutShell({}, { guest: false, authed: false }), false, 'a page object that can answer nothing is not called logged out');
+  assert.equal(await loggedOutShell({ evaluate: async () => { throw new Error('gone'); } }, { guest: true, authed: true }), false);
+});
+
+test('runScan: a 429 is a rate limit, not an auth failure: one wait, one retry', async (t) => {
+  const page = (url) => guestish(url, { resp: { reqHeaders: { 'x-twitter-auth-type': 'OAuth2Session' } } });
+  const limited = (headers) => ({ responses: [{ ...gq('UserTweets', { errors: [] }, 429), headers }] });
+  await t.test('recovers after the wait', async () => {
+    const record = { gotos: [] }; const sleeps = []; const logs = [];
+    const routes = (url, nth) => (url === 'https://x.com/bob_b' && nth === 1 ? limited({ 'retry-after': '45' }) : page(url));
+    const out = await runScan(SCAN_OPTS(routes, record, { sleep: async (ms) => { sleeps.push(ms); }, log: (m) => logs.push(m) }));
+    assert.equal(out.status, 'ok');
+    assert.equal(out.auth, 'ok');
+    assert.ok(sleeps.includes(45000), 'waited for Retry-After');
+    assert.equal(record.gotos.filter((u) => u === 'https://x.com/bob_b').length, 2, 'exactly one retry');
+    assert.match(logs.join('\n'), /rate-limited: waiting 45s, then one retry/);
+    assert.ok(!/bob|alice/.test(logs.join('\n')));
+  });
+  await t.test('still limited after the wait: stop, status rate-limited', async () => {
+    const record = { gotos: [] }; const sleeps = [];
+    const routes = (url) => (url === 'https://x.com/bob_b' ? limited({}) : page(url));
+    const out = await runScan(SCAN_OPTS(routes, record, { sleep: async (ms) => { sleeps.push(ms); } }));
+    assert.equal(out.status, 'rate-limited');
+    assert.notEqual(out.auth, 'logged-out', 'the cookies are not blamed');
+    assert.deepEqual(out.accounts.map((a) => a.error), [undefined, 'rate-limited', 'not-reached']);
+    assert.equal(record.gotos.filter((u) => u === 'https://x.com/bob_b').length, 2, 'one retry, never a loop');
+    assert.ok(sleeps.includes(90000), 'default backoff when X gives no hint');
+    assert.ok(!record.gotos.some((u) => u.includes('carol_c')));
+  });
+  await t.test('a wait longer than the budget is not attempted', async () => {
+    const record = { gotos: [] };
+    const routes = (url) => (url === 'https://x.com/alice_a' ? limited({ 'retry-after': '100000' }) : page(url));
+    const out = await runScan(SCAN_OPTS(routes, record, { budgetMs: 120000 }));
+    assert.equal(out.status, 'rate-limited');
+    assert.deepEqual(record.gotos, ['https://x.com/alice_a']);
+  });
+  assert.equal(retryAfterMs({ 'retry-after': '30' }, NOW), 30000);
+  assert.equal(retryAfterMs({ 'x-rate-limit-reset': String(NOW / 1000 + 120) }, NOW), 120000);
+  assert.equal(retryAfterMs({ 'retry-after': 'soon' }, NOW), null);
+  assert.equal(retryAfterMs(null, NOW), null);
+});
+
+test('link safety: the socket itself refuses private addresses (DNS rebinding)', async () => {
+  const run = (answer, opts = {}) => new Promise((resolve) => {
+    guardedLookup((host, o, cb) => cb(null, answer))('rebind.example', opts, (err, address, family) => resolve({ err, address, family }));
+  });
+  assert.equal((await run([{ address: '93.184.216.34', family: 4 }])).address, '93.184.216.34');
+  assert.deepEqual((await run([{ address: '93.184.216.34', family: 4 }], { all: true })).address, [{ address: '93.184.216.34', family: 4 }]);
+  for (const bad of ['127.0.0.1', '10.0.0.5', '169.254.169.254', '::1', 'fd00::1']) {
+    const r = await run([{ address: '93.184.216.34', family: 4 }, { address: bad, family: bad.includes(':') ? 6 : 4 }]);
+    assert.equal(r.err && r.err.code, 'EPRIVATE', bad);
+  }
+  assert.equal((await run([])).err.code, 'EPRIVATE');
+});
+
+test('scan.yml: code and browser are pinned, no owner name, no secrets outside the scan step', () => {
+  const yml = readFileSync(new URL('../../pipeline/x/data-repo/scan.yml', import.meta.url), 'utf8');
+  assert.match(yml, /CODE_REPO: OWNER\/REPO/);
+  assert.ok(!/repository:\s*[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\s*$/m.test(yml), 'no literal owner/repo in the checkout step');
+  assert.match(yml, /ref: \$\{\{ steps\.pin\.outputs\.sha \}\}/);
+  assert.match(yml, /\^\[0-9a-f\]\{40\}\$/, 'only a full commit SHA is accepted');
+  assert.ok(!/'main'|\|\| 'main'/.test(yml), 'no fallback to a branch');
+  assert.ok(yml.includes(`PLAYWRIGHT_VERSION: '${PLAYWRIGHT_VERSION}'`), 'same exact Playwright version as scan.mjs');
+  assert.match(PLAYWRIGHT_VERSION, /^\d+\.\d+\.\d+$/);
+  assert.ok(!/playwright@\d+(\s|$)/m.test(yml) && !/playwright@latest/.test(yml), 'no floating Playwright version');
+  assert.equal((yml.match(/secrets\./g) || []).length, 2, 'the two cookies, in one step');
+  assert.match(yml, /To update to newer code/);
 });
 
 // ───────────────────────── digest input ─────────────────────────
@@ -752,6 +873,9 @@ test('buildDigestInput: isNew, threads, links, overlaps, carriedOver', () => {
 
   const out = buildDigestInput(scan, prev);
   assert.equal(out.status, 'ok');
+  assert.equal(out.auth, 'unknown', 'a scan that does not say is not assumed to be logged in');
+  assert.deepEqual([buildDigestInput({ ...scan, status: 'rate-limited', auth: 'ok' }, prev)].map((o) => [o.status, o.auth]), [['rate-limited', 'ok']]);
+  assert.equal(buildDigestInput({ ...scan, status: 'auth', auth: 'logged-out' }, prev).auth, 'logged-out');
   assert.equal(out.hasPrevious, true);
   assert.deepEqual(out.accounts.map((a) => a.handle), ['alice_a', 'bob_b', 'carol_c', 'dave_d']);
 
