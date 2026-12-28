@@ -21,6 +21,7 @@ export const DEFAULT_TOPICS = ['ai', 'forecasting', 'science', 'software'];
 
 // Starting suggestions only. The list you actually pick is saved privately.
 export const SUGGESTED_ACCOUNTS = [
+  { handle: 'gwern', why: 'AI and statistics; also read on Hacker News, LessWrong and Reddit' },
   { handle: 'karpathy', why: 'AI research and teaching' },
   { handle: 'simonw', why: 'hands-on LLM tooling notes' },
   { handle: 'emollick', why: 'AI at work, with studies' },

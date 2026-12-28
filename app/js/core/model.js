@@ -21,7 +21,7 @@ export const COUNT_STAGES = [
 export const DEFAULT_PROFILE = {
   onboarded: false,
   topics: DEFAULT_TOPICS,
-  accounts: SUGGESTED_ACCOUNTS.slice(0, 6).map((a) => ({ handle: a.handle, muted: false })),
+  accounts: SUGGESTED_ACCOUNTS.slice(0, 7).map((a) => ({ handle: a.handle, muted: false })),
   limits: { ...lockin.DEFAULT_LIMITS },
   french: { on: true, level: 'A2', accent: 'fr-CA' },
   count: { on: true, unlocked: 1, rules: { h17: true, das: true, surrender: true }, decks: 6 },

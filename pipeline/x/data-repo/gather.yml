@@ -1,0 +1,75 @@
+# Copy this file to .github/workflows/gather.yml in your PRIVATE data repository, then set the two
+# values under `env:`. The workflow refuses to run until both are set.
+#
+# It reads public pages only, with no login: what the people you follow wrote on Hacker News,
+# LessWrong and Reddit (feed/people.json), and new links from the sources of your topics
+# (feed/candidates.json). The feed agent picks from both. It uses a few minutes of Actions a day.
+#
+# The code is pinned to a commit for the same reason as in scan.yml: this repository holds your data.
+name: gather
+
+on:
+  schedule:
+    # Just ahead of the feed agent's runs (07:07 to 22:07 in Toronto, every three hours), in summer and winter time.
+    - cron: '41 1,2,10,11,13,14,16,17,19,20,22,23 * * *'
+  push:
+    paths: ['.github/workflows/gather.yml']
+  workflow_dispatch:
+
+env:
+  CODE_REPO: OWNER/REPO
+  CODE_SHA: '0000000000000000000000000000000000000000'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gather
+  cancel-in-progress: false
+
+jobs:
+  gather:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check the pins
+        run: |
+          if [ "$CODE_REPO" = "OWNER/REPO" ]; then echo "Set CODE_REPO in this workflow file."; exit 1; fi
+          if ! printf '%s' "$CODE_SHA" | grep -Eq '^[0-9a-f]{40}$' || [ "$CODE_SHA" = "0000000000000000000000000000000000000000" ]; then echo "Set CODE_SHA to a full 40-character commit SHA."; exit 1; fi
+
+      - name: Check out the data repository
+        uses: actions/checkout@v7
+
+      - name: Check out the code at the pinned commit
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ env.CODE_REPO }}
+          ref: ${{ env.CODE_SHA }}
+          path: code
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Gather
+        run: |
+          node code/pipeline/people.mjs --state app/state.json --out feed/people.json
+          mkdir -p /tmp/in
+          node code/pipeline/datarepo.mjs read --repo . --out /tmp/in
+          node code/pipeline/brief.mjs --profile /tmp/in/profile.json --ratings /tmp/in/ratings.json > /tmp/in/brief.json
+          node code/pipeline/harvest.mjs --brief /tmp/in/brief.json --seen /tmp/in/seen.json --hours 48 --max 60 > /tmp/in/candidates.json
+          mv /tmp/in/candidates.json feed/candidates.json
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add feed/people.json feed/candidates.json
+          git commit --quiet -m "Update sources"
+          for i in 1 2 3 4; do
+            git pull --rebase --quiet && git push --quiet && exit 0
+            sleep $((i * 3))
+          done
+          echo "could not push"; exit 1
