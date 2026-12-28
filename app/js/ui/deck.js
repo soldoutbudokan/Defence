@@ -28,15 +28,17 @@ const SPRING = window.CSS?.supports?.('animation-timing-function', 'linear(0, 1)
 // Where an element is right now, mid-animation or not.
 const placeOf = (el) => { const m = new DOMMatrix(getComputedStyle(el).transform); return { x: m.m41, y: m.m42, s: Math.hypot(m.m11, m.m12) }; };
 
-export function Deck({ onToast, paused, goto }) {
+export function Deck({ onToast, onStreak, paused, keep, goto }) {
   useStore();
-  const [queue, setQueue] = useState(() => model.currentDeck());
-  const [index, setIndex] = useState(0);
-  const [marks, setMarks] = useState({});           // slot key -> 'alpha' | 'slop' | 'done'
+  const [queue, setQueue] = useState(() => keep.current?.queue || model.currentDeck());
+  const [index, setIndex] = useState(() => keep.current?.index || 0);
+  const [marks, setMarks] = useState(() => keep.current?.marks || {});           // slot key -> 'alpha' | 'slop' | 'done'
   const stage = useRef(null);
   const ghosts = useRef(null);
   const g = useRef({}).current;                     // gesture state
-  const hist = useRef([]);
+  const hist = useRef(keep.current?.hist || []);
+  // Another tab takes the deck's place on screen. Coming back finds the same card.
+  keep.current = { queue, index, marks, hist: hist.current };
 
   const slots = queue.slots;
   const top = slots[index];
@@ -80,7 +82,7 @@ export function Deck({ onToast, paused, goto }) {
     let x = 0, y = 0, rot = 0, p = 0, dir = null;
     if (axis === 'x') {
       x = isFeed ? dx : dx * 0.12;
-      y = dy * 0.1;
+      y = dy * 0.1 + (g.baseY || 0);
       // The card turns about the point it is held by, like paper.
       rot = isFeed ? Math.max(-11, Math.min(11, (dx / w) * 15)) * (g.y0rel > 0.6 ? -1 : 1) : 0;
       p = isFeed ? Math.min(1, Math.abs(dx) / (w * 0.3)) : 0;
@@ -178,6 +180,7 @@ export function Deck({ onToast, paused, goto }) {
     const slot = top;
     if (slot.type === 'feed') {
       const r = dir === 'alpha' ? 'alpha' : dir === 'slop' ? 'slop' : 'skip';
+      const at = stage.current.querySelector('.ghosts > :last-child .stamp.alpha i')?.getBoundingClientRect();
       const ev = model.rateCard(slot.card, r, !!g.opened?.[slot.card.id]);
       // Already rated in another tab or on another device: just move on.
       if (ev === false) { onToast?.({ text: 'Already rated elsewhere' }); return; }
@@ -185,16 +188,15 @@ export function Deck({ onToast, paused, goto }) {
       hist.current.push(slot);
       sfx[r](); buzz(r === 'alpha' ? [10, 30, 14] : 8);
       if (r === 'alpha' && !g.popped) {
-        const b = stage.current.getBoundingClientRect();
-        flyBolt(b.left + b.width * 0.62, b.top + b.height * 0.45);
+        flyBolt(Math.min(at.left + at.width / 2, window.innerWidth - 30), at.top + at.height / 2, true);
       }
       g.popped = false;
-      if (ev && ev.event !== 'kept') onToast?.({ streak: ev, undo: () => undo(slot) });
-      else if (r !== 'skip') onToast?.({ text: r === 'alpha' ? 'Marked alpha' : 'Marked slop', kind: r, undo: () => undo(slot) });
+      if (ev) onStreak?.(ev);
+      if (r !== 'skip') onToast?.({ text: r === 'alpha' ? 'Marked alpha' : 'Marked slop', kind: r, undo: () => undo(slot) });
     } else {
       model.markDrillDone(slot.type, slot.game, !finished);
       if (!finished) onToast?.({ text: 'Drill skipped', undo: () => { model.unmarkDrill(slot.type); reopen(slot); } });
-      setMarks((m) => ({ ...m, [slot.key]: 'done' }));
+      setMarks((m) => ({ ...m, [slot.key]: finished ? 'done' : 'skip' }));
       sfx.skip();
     }
   }
@@ -238,7 +240,9 @@ export function Deck({ onToast, paused, goto }) {
       try { stage.current.setPointerCapture(g.id); } catch { /* fine */ }
       const el = topEl();
       // Caught in mid-flight: carry on from where it is, not from its slot.
-      if (g.axis === 'y' && el) g.base = placeOf(el).y;
+      const at = el ? placeOf(el) : { x: 0, y: 0 };
+      g.base = g.axis === 'y' ? at.y : 0;
+      g.baseX = g.axis === 'x' && top?.type === 'feed' ? at.x : 0; g.baseY = g.axis === 'x' ? at.y : 0;
       el?.getAnimations().forEach((a) => a.cancel());
       underEl()?.getAnimations().forEach((a) => a.cancel());
       stage.current.classList.add('dragging');
@@ -248,13 +252,13 @@ export function Deck({ onToast, paused, goto }) {
     }
     g.samples.push({ t: e.timeStamp, x: e.clientX, y: e.clientY });
     if (g.samples.length > 6) g.samples.shift();
-    g.last = setDrag(e.clientX - g.x0, e.clientY - g.y0 + g.base, g.axis);
+    g.last = setDrag(e.clientX - g.x0 + g.baseX, e.clientY - g.y0 + g.base, g.axis);
   }
   function up(e) {
     if (!g.active || e.pointerId !== g.id) return;
     g.active = false;
     if (!g.axis) { tapped(e); return; }
-    const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+    const dx = e.clientX - g.x0 + g.baseX, dy = e.clientY - g.y0 + g.base;
     const a = g.samples[0], b = g.samples[g.samples.length - 1];
     const dt = Math.max(1, b.t - a.t);
     const vx = (b.x - a.x) / dt, vy = (b.y - a.y) / dt;
@@ -328,7 +332,7 @@ export function Deck({ onToast, paused, goto }) {
   return html`
     <div class="deck">
       <div class="segments" aria-label=${`Card ${Math.min(index + 1, slots.length)} of ${slots.length}`}>
-        ${slots.map((s, i) => html`<div key=${s.key} class=${cx('seg', s.type !== 'feed' && 'drill', i < index && 'done', i === index && 'now', marks[s.key])}><i></i></div>`)}
+        ${slots.map((s, i) => html`<div key=${s.key} class=${cx('seg', s.type !== 'feed' && 'drill', i < index && 'past', i === index && 'now', marks[s.key])}><i></i></div>`)}
       </div>
       <div class="stage" ref=${stage} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${cancel}>
         ${atEnd

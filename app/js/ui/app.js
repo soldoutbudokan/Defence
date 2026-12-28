@@ -13,7 +13,7 @@ import { AccountsView } from './accounts.js';
 import { ScoreView } from './score.js';
 import { SettingsView } from './settings.js';
 import { Shield } from './mascot.js';
-import { FLY_MS } from './fx.js';
+import { FLY_MS, burstFrom } from './fx.js';
 import { Aside } from './aside.js';
 
 const TABS = [
@@ -30,6 +30,7 @@ export function App() {
   const [tab, setTab] = useState('deck');
   const [toast, setToast] = useState(null);
   const [deckKey, setDeckKey] = useState(0);
+  const deckKeep = useRef(null);
   const [caught, setCaught] = useState(false);
   const lastInput = useRef(Date.now());
   const lastTick = useRef(Date.now());
@@ -87,7 +88,7 @@ export function App() {
       store.noteDevice(deviceName(), now);
       const deck = model.currentDeck(now);
       if (deck.feedCount === 0) model.bumpDay({ checks: 1 });
-      if (d.newVisit) setDeckKey((k) => k + 1);
+      if (d.newVisit) { deckKeep.current = null; setDeckKey((k) => k + 1); }
     };
     arrive();
     document.addEventListener('visibilitychange', arrive);
@@ -139,6 +140,19 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Leaving a tab takes its message along. Coming back to the feed after
+  // changing what goes into it (topics, accounts, drills) starts it afresh.
+  const madeOf = JSON.stringify([p.topics, p.accounts, p.french, p.count, p.games, p.srs, model.factCount()]);
+  const made = useRef(null);
+  useEffect(() => {
+    setToast((t) => (t?.gold ? t : null));
+    if (!booted || !onboarded) return;
+    if (tab === 'deck' && made.current && made.current !== madeOf) { deckKeep.current = null; setDeckKey((k) => k + 1); }
+    if (tab === 'deck') made.current = null; else if (!made.current) made.current = madeOf;
+  }, [tab]);
+
+  // A streak that starts or grows is celebrated on the flame. Only a freeze needs words.
+  const onStreak = (ev) => { if (ev.event !== 'kept') setTimeout(() => burstFrom([...document.querySelectorAll('.pill.streak, .big-flame')].find((e) => e.offsetParent), 12, { power: 0.45, up: 0, colors: ['#ff7a1a', '#ffc61a', '#ff4b6b'] }), 60); if (/freeze|frozen/.test(ev.event)) showToast({ streak: ev }); };
   const showToast = (t) => {
     if (t.streak) {
       const { event, n } = t.streak;
@@ -186,7 +200,7 @@ export function App() {
       </nav>
       <main class="main">
         ${tab !== 'settings' && html`<${ConnectStrip} goto=${setTab} />`}
-        ${tab === 'deck' && html`<${Deck} key=${deckKey} onToast=${showToast} paused=${locked} goto=${setTab} />`}
+        ${tab === 'deck' && html`<${Deck} key=${deckKey} keep=${deckKeep} onToast=${showToast} onStreak=${onStreak} paused=${locked} goto=${setTab} />`}
         ${tab === 'train' && html`<${TrainView} paused=${locked} />`}
         ${tab === 'accounts' && html`<${AccountsView} />`}
         ${tab === 'score' && html`<${ScoreView} />`}
@@ -211,7 +225,7 @@ function StreakPill({ st }) {
     if (st.n > prev.current) { setBump(true); setTimeout(() => setBump(false), 700); }
     prev.current = st.n;
   }, [st.n]);
-  return html`<span class=${cx('pill', st.doneToday ? 'hot' : 'dim')} title=${st.doneToday ? 'Streak kept today' : 'Rate a card or finish a drill to keep your streak'}>
+  return html`<span class=${cx('pill streak', st.doneToday ? 'hot' : 'dim')} title=${st.doneToday ? 'Streak kept today' : 'Rate a card or finish a drill to keep your streak'}>
     <span class=${bump ? 'bump' : ''} style="display:inline-flex"><${I.flame} /></span>${st.n}${st.freezes ? html`<span title="Streak freezes" style="display:inline-flex;opacity:.7"><${I.snow} /></span>` : null}</span>`;
 }
 

@@ -23,7 +23,7 @@ export function Week({ now }) {
   const today = dayKey(now);
   const days = model.week(0, now).days;
   return html`<div class="weekrow">
-    <div class="big-flame"><${I.flame} /><b>${st.n}</b><span>day streak</span></div>
+    <div class=${cx('big-flame', !st.doneToday && 'cold')}><${I.flame} /><b>${st.n}</b><span>day streak</span></div>
     <div class="days">${days.map((d, i) => { const on = (d.feedSeen || 0) + (d.srs || 0) + (d.french || 0) + (d.count || 0) + (d.games || 0) > 0; return html`<div class=${cx(on && 'on', d.key === today && 'today')}><small>${DOW[i][0]}</small><i>${on ? html`<${I.check} />` : null}</i></div>`; })}</div></div>`;
 }
 

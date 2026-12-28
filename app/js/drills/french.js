@@ -7,7 +7,7 @@ import * as F from '../core/french.js';
 import { partSkill } from '../core/adaptive.js';
 import { mulberry32 } from '../core/rng.js';
 import { speakFrench, stopSpeaking, canSpeak } from '../core/env.js';
-import { Shell, Verdict, Continue, Summary, score, useOptionKeys, useAfter } from './shell.js';
+import { Shell, Verdict, EndFoot, Summary, score, useOptionKeys, useAfter } from './shell.js';
 import { sfx } from '../ui/fx.js';
 
 const KIND = { listen: 'Listen', recall: 'Say it in French', build: 'Build the sentence', vocab: 'Vocabulary' };
@@ -20,7 +20,7 @@ const ty = (s) => String(s).replace(/'/g, '\u2019');
 let knownAudio = null;
 canSpeak().then((v) => { knownAudio = v; });
 
-export function FrenchDrill({ active, next, kind: forced }) {
+export function FrenchDrill({ active, next, more, note, kind: forced }) {
   const p = model.profile();
   const rng = useMemo(() => mulberry32((Date.now() ^ (Math.random() * 1e9)) >>> 0), []);
   const [audio, setAudio] = useState(knownAudio);   // null until we know whether this device can speak French
@@ -64,7 +64,7 @@ export function FrenchDrill({ active, next, kind: forced }) {
 
   return html`
     <${Shell} kind="french" icon=${KICON[ex?.kind] || I.fr} name="French" sub=${done ? `Level ${level}` : `${KIND[ex.kind]} · ${ex.item.level}`} skillId="french" steps=${steps}
-      foot=${done ? html`<${Continue} onClick=${next} />` : null}>
+      foot=${done ? html`<${EndFoot} ...${{ next, more, note }} />` : null}>
       ${done ? html`<${Summary} right=${marks.filter((m) => m === 'ok').length} total=${burst.length} xp=${xp} skillId="french" />`
         : waiting ? html`<div style="flex:1"></div>`
         : html`<${Exercise} key=${i + ex.kind} ex=${ex} active=${active} accent=${p.french.accent} onResult=${onResult} onOverrule=${onOverrule} advance=${advance} />`}
@@ -110,28 +110,27 @@ function Exercise({ ex, active, accent, onResult, onOverrule, advance }) {
 
   return html`
     ${listen ? html`
-      <div class="center" style="flex:none;padding:4px 0 2px">
+      <div class="board">
         <button class=${cx('speak', playing && 'playing')} onClick=${() => say(1)} aria-label="Play the sentence" data-nodrag><${I.speaker} /></button>
         <button class="linkish" onClick=${() => say(0.72)} data-nodrag>Slower</button>
-        ${silent ? html`<p class="note" style="text-align:center">No sound came out on this device. Read it instead:<br/><span class="fr" style="font-size:18px;color:var(--ink)">${ty(item.fr)}</span></p>` : null}
+        ${silent ? html`<p class="note">No sound came out on this device. Read it instead:<br/><span class="fr" style="font-size:18px;color:inherit">${ty(item.fr)}</span></p>` : null}
       </div>` : html`
-      <div class=${cx('ask-q', !typing && ex.kind !== 'build' ? 'mid' : 'left')}><div class="prompt">${ex.kind === 'vocab' ? (ex.direction === 'en-fr' ? 'How do you say…' : 'What does this mean?') : ex.kind === 'build' ? 'Build this in French' : 'How do you say…'}</div>
+      <div class="board ask-q"><div class="prompt">${ex.kind === 'vocab' ? (ex.direction === 'en-fr' ? 'How do you say…' : 'What does this mean?') : ex.kind === 'build' ? 'Build this in French' : 'How do you say…'}</div>
         <div class=${cx('read', ex.kind === 'vocab' && 'big')} style="margin-top:4px">${ty(ex.prompt)}</div>
-        ${ex.mute && !result ? html`<p class="note">No French voice in this browser, so read it instead.</p>` : null}</div>`}
+        ${ex.mute ? html`<p class="note">No French voice in this browser, so read it instead.</p>` : null}</div>`}
 
     ${ex.kind === 'build' ? html`
       <div class="tiles answer" data-nodrag>${placed.map((k, pos) => html`<button class="tile" key=${k} disabled=${!!result} onClick=${() => { sfx.tap(); setPlaced(placed.filter((_, q) => q !== pos)); }}>${ty(ex.tiles[k])}</button>`)}</div>
-      ${result && !result.ok ? null : html`<div class="tiles" data-nodrag>${ex.tiles.map((t, k) => html`<button class=${cx('tile', placed.includes(k) && 'ghosted')} disabled=${!!result} onClick=${() => { sfx.tap(); setPlaced([...placed, k]); }}>${ty(t)}</button>`)}</div>`}
-      <div style="flex:1"></div>
-      ${!result ? html`<button class="btn" style="flex:none" disabled=${!placed.length} onClick=${submitBuilt}>Check<span class="kbd">↵</span></button>` : null}`
+      <div class="pad" inert=${!!result}><div class="tiles" data-nodrag>${ex.tiles.map((t, k) => html`<button class=${cx('tile', placed.includes(k) && 'ghosted')} disabled=${!!result} onClick=${() => { sfx.tap(); setPlaced([...placed, k]); }}>${ty(t)}</button>`)}</div>
+      <button class="btn" disabled=${!placed.length || !!result} onClick=${submitBuilt}>Check<span class="kbd">↵</span></button></div>`
     : typing ? html`
       <form onSubmit=${submitTyped} style="display:flex;flex-direction:column;gap:9px" data-nodrag>
         <input ref=${input} id="fr-answer" class=${cx('field fr', result && (result.ok ? 'right' : 'wrong'))} value=${typed} onInput=${(e) => setTyped(e.target.value)} disabled=${!!result}
           placeholder=${listen ? 'Type what you hear' : 'En français…'} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck=${false} lang="fr" aria-label="Your answer in French" />
-        ${!result ? html`<div class="accents">${ACCENTS.map((a) => html`<button type="button" onClick=${() => addAccent(a)} tabindex="-1">${a}</button>`)}</div>
-        <button class="btn" style="flex:none" type="submit" disabled=${!typed.trim()}>Check<span class="kbd">↵</span></button>` : null}
+        <div class=${cx('pad', result && 'spent')} inert=${!!result}><div class="accents">${ACCENTS.map((a) => html`<button type="button" onClick=${() => addAccent(a)} tabindex="-1">${a}</button>`)}</div>
+        <button class="btn" style="flex:none" type="submit" disabled=${!typed.trim() || !!result}>Check<span class="kbd">↵</span></button></div>
       </form>`
-    : html`<div class="opts" data-nodrag>${ex.options.map((o, k) => html`
+    : html`<div class="opts">${ex.options.map((o, k) => html`
         <button class=${cx('opt', frOpts && 'fr', result && o === ex.answer && 'right', result && picked === k && o !== ex.answer && 'wrong')} disabled=${!!result} onClick=${() => choose(o, k)}><span class="key">${k + 1}</span>${ty(o)}</button>`)}</div>`}
 
     ${result ? html`

@@ -70,7 +70,8 @@ export function burst(x, y, n = 22, { colors = COLORS, power = 1, up = 1 } = {})
     const spin = Math.random() * 900 - 450, tilt = Math.random() * 360, flip = 300 + Math.random() * 700, T = 1 + Math.random() * 0.5, frames = [], N = 18, dt = T / N;
     for (let k = 0; k <= N; k++) {
       const t = k / N;
-      frames.push({ transform: `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) rotate(${(tilt + spin * t).toFixed(0)}deg) rotateX(${(flip * t).toFixed(0)}deg)`, opacity: t < 0.72 ? 1 : (1 - t) / 0.28 });
+      frames.push({ transform: `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) rotate(${(tilt + spin * t).toFixed(0)}deg) rotateX(${(flip * t).toFixed(0)}deg)`, opacity: (t < 0.72 ? 1 : (1 - t) / 0.28) * Math.max(0, Math.min(1, 1 - (py - 30) / 60)) });   // gone before it falls on the words
+     
       px += vx * dt; py += vy * dt; vx *= 1 - 2.2 * dt; vy = vy * (1 - 2 * dt) + 1150 * dt;
     }
     p.animate(frames, { duration: T * 1000, easing: 'linear', fill: 'forwards' }).onfinish = () => p.remove();
@@ -84,7 +85,7 @@ export function burstFrom(el, n, opts) {
 
 const BOLT = '<svg viewBox="0 0 24 24"><path d="M13.5 2 5 13.500h5.500L9.500 22 19 10h-6z" fill="#ffc61a" stroke="#c98a00" stroke-width="1.200" stroke-linejoin="round"/></svg>';
 // A bolt pops where you rated the card and flies to the counter.
-export function flyBolt(x, y) {
+export function flyBolt(x, y, going = false) {
   if (calm()) return;
   const to = [...document.querySelectorAll('.alphas')].find((e) => e.offsetParent) || null;
   if (!to) return;
@@ -97,8 +98,8 @@ export function flyBolt(x, y) {
   for (let k = 0; k <= N; k++) {
     const t = k / N;
     // Pops up and holds for a beat, then travels on a curve.
-    const m = Math.max(0, (t - 0.3) / 0.7), e = m * m * (3 - 2 * m);
-    const s = t < 0.3 ? 1.15 * Math.sin((t / 0.3) * Math.PI * 0.62) / Math.sin(Math.PI * 0.62) * (1 + 0.1 * Math.sin((t / 0.3) * Math.PI)) : 1.15 - 0.95 * e;
+    const hold = going ? 0.08 : 0.3, m = Math.max(0, (t - hold) / (1 - hold)), e = m * m * (3 - 2 * m);
+    const s = going ? 0.85 - 0.65 * e : t < 0.3 ? 1.15 * Math.sin((t / 0.3) * Math.PI * 0.62) / Math.sin(Math.PI * 0.62) * (1 + 0.1 * Math.sin((t / 0.3) * Math.PI)) : 1.15 - 0.95 * e;
     const bow = Math.sin(e * Math.PI) * 46;
     frames.push({ transform: `translate(${(dx * e - bow).toFixed(1)}px,${(dy * e * e).toFixed(1)}px) scale(${s.toFixed(3)}) rotate(${(-14 + 14 * e).toFixed(1)}deg)`, opacity: k === 0 ? 0 : 1 });
   }

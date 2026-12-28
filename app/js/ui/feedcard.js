@@ -25,6 +25,7 @@ export function FeedCard({ card, look, onRate, onOpen }) {
   const name = card.account ? '@' + String(card.account).replace(/^@/, '') : card.sourceName || dom || 'Unknown source';
   const [step, setStep] = useState(0);
   const [more, setMore] = useState(false);
+  const [open, setOpen] = useState(false);     // on a small phone the reasons are cut to a line or two until tapped
   const sc = useRef(null);
   useLayoutEffect(() => {
     const el = sc.current; if (!el) return undefined;
@@ -41,7 +42,7 @@ export function FeedCard({ card, look, onRate, onOpen }) {
   }, [step, card.id]);
   const d = look || { pal: PALETTES[0], art: 'dots', seed: 1 };
   return html`
-    <article class=${'feed ' + STEPS[step]} style=${paletteVars(d.pal)}>
+    <article class=${'feed ' + STEPS[step] + (open ? ' open' : '')} style=${paletteVars(d.pal)}>
      <div class="feed-scroll" data-scroll ref=${sc}>
       <div class="poster">
         <div class="pic"><${Art} kind=${d.art} seed=${d.seed} /></div>
@@ -51,7 +52,7 @@ export function FeedCard({ card, look, onRate, onOpen }) {
         </div>
         <h2>${card.title}</h2>
       </div>
-      <div class="text">
+      <div class="text" onClick=${() => setOpen(true)}>
         <p class="point">${card.point}</p>
         ${card.why && html`<div class="why"><span class="label">Why it’s worth your time</span><p>${card.why}</p></div>`}
         ${lvl ? html`

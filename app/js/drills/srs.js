@@ -4,13 +4,13 @@ import { html, useState, useMemo, useEffect, useLayoutEffect, cx } from '../ui/h
 import { I } from '../ui/icons.js';
 import * as model from '../core/model.js';
 import * as fsrs from '../core/fsrs.js';
-import { Shell, Continue, Summary, useEnter } from './shell.js';
+import { Shell, EndFoot, Summary, useEnter } from './shell.js';
 import { sfx, buzz } from '../ui/fx.js';
 
 const PER_CARD = 4;
 const GRADES = [[1, 'Again'], [2, 'Hard'], [3, 'Good'], [4, 'Easy']];
 
-export function SrsDrill({ active, next, count = PER_CARD }) {
+export function SrsDrill({ active, next, more, note, count = PER_CARD }) {
   // A fact graded Again comes back once at the end of the set, for the
   // retrieval practice; only its first answer moves its schedule.
   const [batch, setBatch] = useState(() => model.dueFacts().slice(0, count));
@@ -45,14 +45,14 @@ export function SrsDrill({ active, next, count = PER_CARD }) {
 
   return html`
     <${Shell} kind="srs" icon=${I.bulb} name="Your facts" sub=${done ? 'Reviewed' : fact?.again ? 'Once more' : fact?.srs.reps ? 'Due for review' : 'New fact'} skillId=${null} steps=${steps}
-      foot=${done ? html`<${Continue} onClick=${next} />` : shown
+      foot=${done ? html`<${EndFoot} ...${{ next, more, note }} />` : shown
         ? html`<div class="grades" data-nodrag>${GRADES.map(([r, label]) => html`<button class=${'grade g' + r} onClick=${() => grade(r)}>${label}<small>${fact.again ? '' : fsrs.fmtInterval(prev[r])}</small></button>`)}</div>`
         : html`<button class="btn" onClick=${reveal}>Show answer<span class="kbd">space</span></button>`}>
       ${done ? html`
         <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${batch.length} xp=${xp} skillId="srs">
           <p class="note">${left > 0 ? `${left} more due. They’ll come round in later sets.` : 'Nothing else is due right now.'}</p>
         <//>` : html`
-        <div class="fact" data-scroll>
+        <div class="board fact" data-scroll>
           ${fact.c ? html`<div class="ctx">${fact.c}</div>` : null}
           <div class="q">${fact.f}</div>
           ${shown ? html`<hr /><div class="a">${fact.b}</div>` : null}

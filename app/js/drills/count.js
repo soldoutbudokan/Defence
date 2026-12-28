@@ -7,10 +7,13 @@ import * as model from '../core/model.js';
 import * as B from '../core/blackjack.js';
 import { mulberry32 } from '../core/rng.js';
 import { levelOf } from '../core/adaptive.js';
-import { Shell, Verdict, Continue, NumPad, Summary, score, useOptionKeys, useAfter } from './shell.js';
+import { Shell, shown, Verdict, EndFoot, NumPad, Summary, score, useOptionKeys, useAfter } from './shell.js';
 import { sfx, buzz, burstFrom } from '../ui/fx.js';
 
 const STAGES = model.COUNT_STAGES;
+export const STAGE_ICON = { running: I.cards, true: I.divide, speed: I.watch, strategy: I.chart, deviations: I.fork };
+// The reasons are written with a spaced hyphen before the verdict.
+const tidy = (t) => t.replace(/ - /g, ': ');
 const ROUNDS = { running: 1, true: 3, speed: 1, strategy: 4, deviations: 3 };
 const SUIT = { S: '♠', H: '♥', D: '♦', C: '♣' };
 const ACTION = { H: 'Hit', S: 'Stand', D: 'Double', P: 'Split', R: 'Surrender', I: 'Take insurance', N: 'No insurance' };
@@ -33,7 +36,7 @@ function pickStage(unlocked) {
   return avail[Math.floor(Math.random() * (avail.length - 1))].id;
 }
 
-export function CountDrill({ active, next, stage: forced }) {
+export function CountDrill({ active, next, more, note, stage: forced }) {
   const p = model.profile();
   const stage = useMemo(() => forced || pickStage(p.count.unlocked), []);
   const rng = useMemo(() => mulberry32((Date.now() ^ (Math.random() * 1e9)) >>> 0), []);
@@ -53,7 +56,7 @@ export function CountDrill({ active, next, stage: forced }) {
     setXp((x) => x + res.gained);
     if (extra?.best) setBestNote(extra.best);
     const u = model.unlockNextStage(stage);
-    if (u) { setUnlocked(u); setTimeout(() => { sfx.best(); burstFrom(document.querySelector('.slot.top .badge, .session .badge'), 30); }, 250); }
+    if (u) { setUnlocked(u); setTimeout(() => { sfx.best(); burstFrom(shown('.slot.top .badge, .session .badge'), 30); }, 250); }
     return res;
   };
   const advance = () => setI((n) => n + 1);
@@ -62,8 +65,8 @@ export function CountDrill({ active, next, stage: forced }) {
   const level = model.skill(skillId).skill;
 
   return html`
-    <${Shell} kind="count" icon=${I.cards} name=${info.name} sub=${info.short} skillId=${skillId} steps=${steps}
-      foot=${done ? html`<${Continue} onClick=${next} />` : null}>
+    <${Shell} kind="count" icon=${STAGE_ICON[stage]} name=${info.name} sub=${info.short} skillId=${skillId} steps=${steps}
+      foot=${done ? html`<${EndFoot} ...${{ next, more, note }} />` : null}>
       ${done ? html`
         <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${total} xp=${xp} best=${bestNote} skillId=${skillId}>
           ${unlocked ? html`<div class="pill hot"><${I.lock} />Unlocked: ${unlocked.name}</div>` : null}
@@ -100,22 +103,21 @@ function Running({ level, rng, active, onResult, advance }) {
   useAfter(result, advance);
 
   if (phase === 'ready') return html`
-    <div class="center">
-      <div class="prompt">Hi-Lo: 2–6 is +1, 7–9 is 0, 10 through ace is −1</div>
+    <div class="board">
       <div class="big">${d.cards.length} cards${d.groups[0].length > 1 ? ', in pairs' : ''}</div>
       <div class="prompt">${(d.msPerCard / 1000).toFixed(1)} s each. Keep the running count.</div>
+      <div class="hilo">${[['2–6', '+1'], ['7–9', '0'], ['10–A', '−1']].map(([c, v]) => html`<span>${c}<b>${v}</b></span>`)}</div>
     </div>
-    <div class="drill-foot" style="padding:0 0 16px"><button class="btn" onClick=${() => setPhase('deal')}>Deal<span class="kbd">↵</span></button></div>`;
+    <div class="drill-foot"><button class="btn" onClick=${() => setPhase('deal')}>Deal<span class="kbd">↵</span></button></div>`;
 
   if (phase === 'deal') return html`
-    <div class="felt"><span class="tag">${gi + 1} / ${d.groups.length}</span>
+    <div class="board felt"><span class="tag">${gi + 1} / ${d.groups.length}</span>
       <div class="hand" key=${gi}>${d.groups[gi].map((c) => html`<${PlayingCard} card=${c} size="lg" deal />`)}</div>
     </div>
-    <div class="timerbar"><i key=${gi} style=${{ animation: `shrink ${d.msPerCard * d.groups[gi].length}ms linear forwards` }}></i></div>
-    <div style="height:10px"></div>`;
+    <div class="timerbar"><i key=${gi} style=${{ animation: `shrink ${d.msPerCard * d.groups[gi].length}ms linear forwards` }}></i></div>`;
 
   return html`
-    <div class="prompt">What’s the running count?</div>
+    <div class="board"><div class="big">Running count?</div></div>
     <${NumPad} value=${val} onChange=${setVal} onSubmit=${submit} allowNeg active=${active && !result} state=${result ? (result.ok ? 'right' : 'wrong') : ''} />
     ${result ? html`
       <${Verdict} ok=${result.ok} onNext=${result.ok ? null : advance} title=${result.ok ? `Yes, ${signed(d.answer)}.` : `It was ${signed(d.answer)}.`} xp=${result.gained}>
@@ -135,20 +137,19 @@ function TrueCount({ level, rng, active, onResult, advance }) {
   const dealt = d.cardsSeen / 52;
   const showLeft = level < 5;
   return html`
-    <div class="felt" style="gap:26px">
+    <div class="board felt row">
       <span class="tag">${d.totalDecks}-deck shoe</span>
       <div class="tray"><div class="stack">
         ${Array.from({ length: d.totalDecks - 1 }, (_, k) => html`<b style=${{ bottom: `${((k + 1) / d.totalDecks) * 100}%` }}></b>`)}
         <i style=${{ height: `${Math.min(100, (dealt / d.totalDecks) * 100)}%` }}></i></div>discard tray</div>
-      <div style="z-index:1;color:#fff;text-align:left">
+      <div style="text-align:left">
         <div style="font-size:14px;font-weight:700;color:#d5f5e6">Running count</div>
         <div style="font-family:var(--font-display);font-size:54px;font-weight:800;line-height:1.05">${signed(d.running)}</div>
         <div style="font-size:14px;font-weight:700;opacity:.85;margin-top:6px">${showLeft ? `${frac(d.decksRemaining)} ${d.decksRemaining === 1 ? 'deck' : 'decks'} left` : `${frac(d.totalDecks - d.decksRemaining)} dealt`}</div>
       </div>
     </div>
-    <div class="prompt">True count? Divide by decks left and round down.</div>
-    ${d.options ? html`
-      <div class="opts two" data-nodrag>${d.options.map((o, k) => html`
+        ${d.options ? html`
+      <div class="opts two">${d.options.map((o, k) => html`
         <button class=${cx('opt', result && o === d.answer && 'right', result && picked === o && o !== d.answer && 'wrong')} disabled=${!!result} onClick=${() => answerWith(o)}><span class="key">${k + 1}</span>${signed(o)}</button>`)}</div>`
       : html`<${NumPad} value=${val} onChange=${setVal} onSubmit=${() => answerWith(Number(val))} allowNeg active=${active && !result} state=${result ? (result.ok ? 'right' : 'wrong') : ''} />`}
     ${result ? html`
@@ -204,15 +205,15 @@ function Speed({ level, rng, active, onResult, advance }) {
   const pb = model.skill('count:speed').best?.deckSeconds;
 
   if (!asking) return html`
-    <button class="felt" style="cursor:pointer" data-nodrag onPointerDown=${(e) => { e.preventDefault(); flip(); }} aria-label="Next card">
+    <button class="board felt" style="cursor:pointer" data-nodrag=${n >= 0 || null} onClick=${n < 0 ? flip : null} onPointerDown=${n < 0 ? null : (e) => { e.preventDefault(); flip(); }} aria-label="Next card">
       <span class="tag">${Math.max(0, n + 1)} / ${d.cards.length}</span>
       ${pb ? html`<span class="tag r">best ${pb.toFixed(1)} s</span>` : null}
       ${n < 0 ? html`<${PlayingCard} size="lg" />` : html`<${PlayingCard} key=${n} card=${d.cards[n]} size="lg" deal />`}
     </button>
-    <div class="prompt" style="text-align:center;padding-bottom:16px">${n < 0 ? `${gone === 1 ? 'One card is' : gone + ' cards are'} missing from this deck. Count it down in under ${target} s. Tap to flip; the clock starts on the first card.` : 'Tap or press space for the next card.'}</div>`;
+    <div class="prompt" style="text-align:center;min-height:4.2em">${n < 0 ? `${gone === 1 ? 'One card is' : gone + ' cards are'} missing from this deck. Count it down in under ${target} s. Tap to flip; the clock starts on the first card.` : 'Tap or press space for the next card.'}</div>`;
 
   return html`
-    <div class="prompt">${secs.toFixed(1)} s. What’s the count?</div>
+    <div class="board"><div class="prompt">${secs.toFixed(1)} s</div><div class="big">What’s the count?</div></div>
     <${NumPad} value=${val} onChange=${setVal} onSubmit=${submit} allowNeg active=${active && !result} state=${result ? (result.ok ? 'right' : 'wrong') : ''} />
     ${result ? html`
       <${Verdict} ok=${result.ok} onNext=${advance} xp=${result.gained}
@@ -225,19 +226,19 @@ function Speed({ level, rng, active, onResult, advance }) {
 }
 
 // ----------------------------------------------------------- basic strategy
-function Table({ player, up, tc }) {
+function Table({ player, up, tc, rule }) {
   return html`
-    <div class="felt" style="flex-direction:column;gap:14px">
-      <span class="tag">Dealer</span>
-      ${tc != null ? html`<span class="tag r" style="font-size:13px;color:#fff">True count ${signed(tc)}</span>` : null}
-      <div class="hand dealer"><${PlayingCard} /><${PlayingCard} card=${up} deal /></div>
-      ${player ? html`<div class="hand">${player.map((c) => html`<${PlayingCard} card=${c} deal />`)}</div>` : null}
+    <div class="board felt table">
+      ${tc != null ? html`<span class="tag tc">True count <b>${signed(tc)}</b></span>` : null}
+      <div class="seat"><span>Dealer</span><div class="hand dealer"><${PlayingCard} /><${PlayingCard} card=${up} deal /></div></div>
+      ${player ? html`<div class="seat"><span>You</span><div class="hand">${player.map((c) => html`<${PlayingCard} card=${c} deal />`)}</div></div>` : null}
+      <p class="rule">${rule}</p>
     </div>`;
 }
 
 function Moves({ moves, answer, picked, result, onPick, active }) {
   useOptionKeys(moves.length, (k) => onPick(moves[k]), active && !result);
-  return html`<div class=${cx('moves', moves.length === 3 && 'three')} data-nodrag>${moves.map((m, k) => html`
+  return html`<div class=${cx('moves', moves.length === 3 && 'three', moves.length === 5 && 'five')}>${moves.map((m, k) => html`
     <button class=${cx('opt', result && m === answer && 'right', result && picked === m && m !== answer && 'wrong')} disabled=${!!result} onClick=${() => onPick(m)}><span class="key">${k + 1}</span>${ACTION[m]}</button>`)}</div>`;
 }
 
@@ -257,10 +258,9 @@ function Strategy({ level, rng, rules, active, onResult, advance }) {
   };
   useAfter(result, advance);
   return html`
-    <${Table} player=${d.player} up=${d.up} />
+    <${Table} player=${d.player} up=${d.up} rule=${`${rules.h17 ? 'Dealer hits soft 17' : 'Dealer stands on soft 17'}, 6 decks`} />
     <${Moves} moves=${moves} answer=${d.answer} picked=${picked} result=${result} onPick=${pick} active=${active} />
-    <div class="prompt foot-note">${rules.h17 ? 'Dealer hits soft 17' : 'Dealer stands on soft 17'} · 6 decks</div>
-    ${result ? html`<${Verdict} ok=${result.ok} onNext=${result.ok ? null : advance} title=${`${ACTION[d.answer]}.`} xp=${result.gained}>${d.why}<//>` : null}`;
+    ${result ? html`<${Verdict} ok=${result.ok} onNext=${result.ok ? null : advance} title=${`${ACTION[d.answer]}.`} xp=${result.gained}>${tidy(d.why)}<//>` : null}`;
 }
 
 // --------------------------------------------------------------- deviations
@@ -275,12 +275,11 @@ function Deviation({ level, rng, rules, active, onResult, advance }) {
   const pick = (m) => { if (result) return; const ok = m === d.answer; setPicked(m); setResult({ ok, ...onResult(ok) }); };
   useAfter(result, advance);
   return html`
-    <${Table} player=${d.player} up=${d.up} tc=${d.tc} />
+    <${Table} player=${d.player} up=${d.up} tc=${d.tc} rule=${ins ? 'Dealer shows an ace' : two ? 'Does the count change the play?' : 'Three cards: too late to double or surrender'} />
     <${Moves} moves=${moves} answer=${d.answer} picked=${picked} result=${result} onPick=${pick} active=${active} />
-    <div class="prompt foot-note">${ins ? 'Dealer shows an ace' : two ? 'Does the count change the play?' : 'Three cards: too late to double or surrender.'}</div>
     ${result ? html`
       <${Verdict} ok=${result.ok} onNext=${result.ok ? null : advance} title=${`${ACTION[d.answer]} at ${signed(d.tc)}.`} xp=${result.gained}>
-        ${d.dev.note} Index ${signed(d.index)}${d.isDeviation ? '; this departs from basic strategy.' : '; basic strategy holds here.'}
+        ${tidy(d.dev.note)} Index ${signed(d.index)}${d.isDeviation ? '; this departs from basic strategy.' : '; basic strategy holds here.'}
       <//>` : null}`;
 }
 

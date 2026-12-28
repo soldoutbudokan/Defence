@@ -34,7 +34,7 @@ export function Lock() {
   useEffect(() => stop, []);
   // Keyboard focus lives inside the lock while it is up.
   const box = useRef(null);
-  useEffect(() => { box.current?.querySelector('input, button:not([disabled])')?.focus({ preventScroll: true }); if (!box.current?.contains(document.activeElement)) box.current?.focus(); }, [st.canIgnore, st.mustType, d.ignores]);
+  useEffect(() => { box.current?.querySelector('input')?.focus({ preventScroll: true }); if (!box.current?.contains(document.activeElement)) box.current?.focus(); }, [st.canIgnore, st.mustType, d.ignores]);
 
   return html`
     <div class=${`overlay lock heat${Math.min(3, d.ignores)}`} role="alertdialog" aria-modal="true" aria-labelledby="lock-title" tabindex="-1" ref=${box}>
@@ -47,7 +47,7 @@ export function Lock() {
         <div><b>${d.visits}</b>${d.visits === 1 ? 'visit' : 'visits'}</div>
         <div><b>${d.ignores}</b>ignored</div>
       </div>
-      <p class="quiet-note">Close this tab. ${st.reason === 'day' ? 'It reopens tomorrow.' : 'It reopens after 15 minutes away.'}</p>
+      <p class="quiet-note">${window.matchMedia('(display-mode: standalone)').matches || navigator.standalone ? 'Close the app.' : 'Close this tab.'} ${st.reason === 'day' ? 'It reopens tomorrow.' : 'It reopens after 15 minutes away.'}</p>
       ${st.canIgnore ? html`
         <div class="stay">
           ${st.mustType ? html`

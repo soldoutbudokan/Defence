@@ -6,12 +6,11 @@ import { I } from './icons.js';
 import * as model from '../core/model.js';
 import * as B from '../core/blackjack.js';
 import { GAMES, GAME_ORDER, describeLevel } from '../core/games.js';
-import { Shield } from './mascot.js';
 import { levelOf, accuracy, levelProgress } from '../core/adaptive.js';
 import { toneVars } from '../drills/shell.js';
 import { SrsDrill } from '../drills/srs.js';
 import { FrenchDrill } from '../drills/french.js';
-import { CountDrill } from '../drills/count.js';
+import { CountDrill, STAGE_ICON } from '../drills/count.js';
 import { GameDrill, GAME_ICON } from '../drills/games.js';
 import { Seg } from './controls.js';
 
@@ -19,28 +18,21 @@ export function TrainView({ paused }) {
   useStore();
   const [session, setSession] = useState(null);
   const [round, setRound] = useState(0);
-  const [between, setBetween] = useState(false);
   const [chartOpen, setChartOpen] = useState(false);
   const p = model.profile();
 
   if (session) {
     const C = { srs: SrsDrill, french: FrenchDrill, count: CountDrill, game: GameDrill }[session.type];
+    const last = round >= 2;
     return html`
       <div class="session" key="session">
         <div class="bar"><button class="icon-btn" aria-label="Done" onClick=${() => setSession(null)}><${I.x} /></button><span style="flex:1"></span><span class="note">Round ${round + 1} of 3</span></div>
-        <div class="paper">${between
-          ? html`<div class="end round-end">
-              <div class="top"><${Shield} mood=${round >= 2 ? 'flat' : 'happy'} /></div>
-              <h2>Round ${round + 1} done.</h2>
-              <p class="lede">${round >= 2 ? 'That’s three in a row. Spaced practice beats a long sitting; come back later.' : 'A round is the unit. Stop here or take one more.'}</p>
-              <button class="btn" onClick=${() => { setBetween(false); setSession(null); }}>Finish</button>
-              ${round < 2 ? html`<button class="btn quiet" onClick=${() => { setBetween(false); setRound(round + 1); }}>One more round</button>` : null}
-            </div>`
-          : html`<${C} key=${round} active=${!paused} next=${() => setBetween(true)} ...${session.props} />`}</div>
+        <div class="paper"><${C} key=${round} active=${!paused} next=${() => setSession(null)} more=${last ? null : () => setRound(round + 1)}
+          note=${last ? 'That’s three in a row. Spaced practice beats a long sitting, so come back later.' : ''} ...${session.props} /></div>
       </div>`;
   }
 
-  const start = (type, props = {}) => { setRound(0); setBetween(false); setSession({ type, props }); };
+  const start = (type, props = {}) => { setRound(0); setSession({ type, props }); };
   const due = model.dueFacts().length;
   const nFacts = model.factCount();
   const pb = model.skill('count:speed').best?.deckSeconds;
@@ -53,7 +45,6 @@ export function TrainView({ paused }) {
       ${s ? html`<span class="tile-lv"><span>Lv ${levelOf(s)}</span><i><em style=${{ width: Math.max(6, levelProgress(s) * 100) + '%' }}></em></i></span>` : null}</button>`;
   };
   const head = (tone, title, sub, right) => html`<div class="unit" style=${toneVars(tone)}><div><h3>${title}</h3><p>${sub}</p></div>${right || null}</div>`;
-  const stageIcon = { running: I.cards, true: I.divide, speed: I.watch, strategy: I.chart, deviations: I.fork };
   const at = p.count.unlocked;
   const fr = lv('french');
 
@@ -71,7 +62,7 @@ export function TrainView({ paused }) {
           return html`<button class=${cx('node-row', locked && 'locked', now && 'now')} key=${st.id} disabled=${locked} onClick=${() => start('count', { stage: st.id })}>
             <span class="node">
               <svg class="nring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" /><circle class="p" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray=${`${s && !locked ? Math.min(100, (s.skill / 10) * 100) : 0} 100`} /></svg>
-              <span class="badge"><${locked ? I.lock : stageIcon[st.id]} /></span></span>
+              <span class="badge"><${locked ? I.lock : STAGE_ICON[st.id]} /></span></span>
             <span class="node-t"><b>${st.name}</b><small>${st.id === 'speed' && pb ? `Best deck ${pb.toFixed(1)} s` : st.blurb}</small>${s && !locked ? html`<small class="lvl">Level ${levelOf(s)}${acc != null ? `, ${Math.round(acc * 100)}% right` : ''}</small>` : null}</span>
           </button>`; })}</div>
         <div class="unit-foot"><div class="row" style="flex-wrap:wrap"><div class="grow" style="flex-basis:100%"><div class="t">Table rules</div><div class="d">6 decks, double after split, late surrender.</div></div>

@@ -272,7 +272,8 @@ export function unseenFeed(now = Date.now()) {
 export function rateCard(card, r, opened = false) {
   if (store.get('ratings/' + card.id)) return false;
   store.set('ratings/' + card.id, { r, at: Date.now(), f: prefs.featuresOf(card), opened, title: card.title, url: card.url });
-  const p = progress(); const ev = touchStreak(p); if (ev) saveProgress(p);
+  // Passing over a card is not a day kept.
+  const p = progress(); const ev = r === 'skip' ? null : touchStreak(p); if (ev) saveProgress(p);
   const d = today(); const w = String(windowId(Date.now()));
   d.feedWin = { w, n: (d.feedWin?.w === w ? d.feedWin.n : 0) + 1 };
   saveDay(d, { silent: true });

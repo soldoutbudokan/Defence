@@ -26,6 +26,11 @@ export const toneVars = (k) => { const [t, l, o] = TONE[k] || TONE.game; return 
 
 export function Shell({ kind, tone, icon, name, sub, skillId, steps, children, foot }) {
   const s = skillId ? model.skill(skillId) : null;
+  // A level gained shows at once. One lost waits for the summary, so the
+  // header never disagrees with the question under it.
+  const top = useRef(0);
+  const level = s ? levelOf(s) : 0;
+  top.current = Math.max(top.current, level);
   return html`
     <section class=${cx('drill', 'k-' + kind)} style=${toneVars(tone || kind)}>
       <header class="drill-head">
@@ -33,7 +38,7 @@ export function Shell({ kind, tone, icon, name, sub, skillId, steps, children, f
         <div><div class="name">${name}</div><div class="sub">${sub}</div></div>
         <div class="right">
           ${s && s.streak >= 3 ? html`<span class="run" key=${s.streak} title="Right in a row"><${I.flame} />${s.streak}</span>` : null}
-          ${s ? html`<span class="lv" title=${`${Math.round(levelProgress(s) * 100)}% to next level`}>Lv ${levelOf(s)}</span>` : null}
+          ${s ? html`<span class="lv" title=${`${Math.round(levelProgress(s) * 100)}% to next level`}>Lv ${foot ? level : top.current}</span>` : null}
         </div>
       </header>
       <div class="steps-row">${steps ? html`<span class="steps">${steps.map((st) => html`<i class=${st}></i>`)}</span>` : null}</div>
@@ -42,11 +47,14 @@ export function Shell({ kind, tone, icon, name, sub, skillId, steps, children, f
     </section>`;
 }
 
+// The feed stays in the page, out of sight, while Train is open: pick the one on screen.
+export const shown = (sel) => [...document.querySelectorAll(sel)].find((e) => e.getClientRects().length) || null;
+
 // Records an answer and plays the feedback. Returns the model's result.
 export function score(skillId, ok, part = '') {
   const res = model.answer(skillId, ok, part);
   if (ok) { sfx.right(res.state.streak - 1); buzz(10); } else { sfx.wrong(); buzz([20, 40, 20]); }
-  if (res.leveledUp) { setTimeout(() => { sfx.level(); burstFrom(document.querySelector('.slot.top .lv, .session .lv'), 26); }, 180); }
+  if (res.leveledUp) { setTimeout(() => { sfx.level(); burstFrom(shown('.slot.top .lv, .session .lv'), 26); }, 180); }
   return res;
 }
 
@@ -56,7 +64,7 @@ export const readingMs = (text, least = 950) => (text.length <= 32 ? least : Mat
 export function useAfter(result, advance, least = 950) {
   useEffect(() => {
     if (!result?.ok) return undefined;
-    const box = document.querySelector('.slot.top .verdict, .session .verdict');
+    const box = shown('.slot.top .verdict, .session .verdict');
     let gone = false;
     const go = () => { if (!gone) { gone = true; advance(); } };
     const key = (e) => { if (e.key === 'Enter' && !e.repeat) { e.preventDefault(); e.stopPropagation(); go(); } };
@@ -77,10 +85,11 @@ export function Verdict({ ok, title, children, xp, onNext }) {
     const el = box.current, drill = el?.closest('.drill'), body = el?.closest('.drill-body');
     if (!drill) return undefined;
     const fit = () => {
-      drill.style.setProperty('--sheet', el.offsetHeight + 'px');
+      // The sheet may lie over the spent number pad; only the rest needs room.
+      drill.style.setProperty('--sheet', Math.max(0, el.offsetHeight - (drill.querySelector('.pad')?.offsetHeight || 0)) + 'px');
       // If the question no longer fits above the sheet, show its end: the
       // options, with the right one marked.
-      if (body && body.scrollHeight > body.clientHeight + 1) body.scrollTop = body.scrollHeight;
+      if (body && !drill.querySelector('.pad') && body.scrollHeight > body.clientHeight + 1) body.scrollTop = body.scrollHeight;
     };
     fit();
     const ro = new ResizeObserver(fit); ro.observe(el);
@@ -94,7 +103,7 @@ export function Verdict({ ok, title, children, xp, onNext }) {
       <div class="v-row">
         <i class="v-mark" ref=${tap}>${ok ? html`<${I.check} />` : html`<${I.x} />`}</i>
         <b>${title}</b>
-        ${xp ? html`<span class="xp">+${xp}</span>` : null}
+        ${xp && ok ? html`<span class="xp">+${xp}</span>` : null}
         ${children ? html`<div class="more">${children}</div>` : null}
       </div>
       ${onNext ? html`<${Continue} onClick=${onNext} />` : null}
@@ -103,12 +112,21 @@ export function Verdict({ ok, title, children, xp, onNext }) {
 
 export function Continue({ onClick, label = 'Continue', auto }) {
   const ref = useRef(null);
-  useEffect(() => { const t = setTimeout(() => ref.current?.focus({ preventScroll: true }), 30); return () => clearTimeout(t); }, []);
+  useEffect(() => { const t = setTimeout(() => ref.current?.focus({ preventScroll: true, focusVisible: false }), 30); return () => clearTimeout(t); }, []);
   return html`<button ref=${ref} class="btn" onClick=${onClick}>${label}<span class="kbd">↵</span></button>`;
 }
 
+// What comes after the summary: on to the next card, or in Train, stop or go
+// again. Stopping is the first thing offered.
+export function EndFoot({ next, more, note }) {
+  if (note === undefined) return html`<${Continue} onClick=${next} />`;
+  return html`<div class="end-foot">${note ? html`<p class="note">${note}</p>` : null}<${Continue} onClick=${next} label="Finish" />
+    ${more ? html`<button class="btn quiet" onClick=${more}>One more round</button>` : null}</div>`;
+}
+
 // On-screen number pad (phones) that also listens to the keyboard (desktop).
-// Once answered the keys go, and the answer comes up where they were.
+// Once answered the keys stay where they are, spent, and the sheet covers them,
+// so neither the question nor the answer moves.
 export function NumPad({ value, onChange, onSubmit, allowNeg, allowDot, unit, state, active = true, max = 7 }) {
   const press = (k) => {
     if (state) return;
@@ -134,12 +152,12 @@ export function NumPad({ value, onChange, onSubmit, allowNeg, allowDot, unit, st
   });
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', allowNeg ? '-' : allowDot ? '.' : '', '0', 'del'];
   return html`
-    <div class=${cx('readout', !value && 'empty', state)} aria-live="polite">${value || '?'}${unit ? html`<span class="unit">${unit}</span>` : null}</div>
-    ${state ? null : html`<div class="numpad" data-nodrag>
+    <div class=${cx('readout', !value && 'blank', state)} aria-live="polite">${value || html`<i class="caret"></i>`}${unit ? html`<span class="uom">${unit}</span>` : null}</div>
+    <div class=${cx('pad', state && 'spent')} inert=${!!state}><div class="numpad" data-nodrag>
       ${keys.map((k) => (k === '' ? html`<span></span>` : html`<button onClick=${() => press(k)} aria-label=${k === 'del' ? 'Delete' : k === '-' ? 'Plus or minus' : k}>${k === 'del' ? '⌫' : k === '-' ? '±' : k}</button>`))}
-    </div>`}
-    ${allowNeg && allowDot && !state ? html`<button class="linkish" onClick=${() => press('.')}>decimal point</button>` : null}
-    ${state ? null : html`<button class="btn go" disabled=${value === '' || value === '-' || !!state} onClick=${onSubmit}>Check<span class="kbd">↵</span></button>`}`;
+    </div>
+    ${allowNeg && allowDot ? html`<button class="linkish" onClick=${() => press('.')}>decimal point</button>` : null}
+    <button class="btn go" disabled=${value === '' || value === '-' || !!state} onClick=${onSubmit}>Check<span class="kbd">↵</span></button></div>`;
 }
 
 // Number keys 1-9 pick an option; used by multiple-choice drills.
@@ -175,7 +193,7 @@ export function Summary({ right, total, xp, best, skillId, children }) {
   const n = useCount(start, xp || 0, 700, 350);
   useEffect(() => {
     if (!perfect) return undefined;
-    const t = setTimeout(() => { sfx.best(); burstFrom(document.querySelector('.slot.top .sum .shield, .session .sum .shield'), 40); }, 220);
+    const t = setTimeout(() => { sfx.best(); burstFrom(shown('.slot.top .sum .shield, .session .sum .shield'), 40); }, 220);
     return () => clearTimeout(t);
   }, []);
   return html`

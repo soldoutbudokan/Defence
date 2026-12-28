@@ -101,6 +101,34 @@ test('swipe down brings a skipped card back; a rated one stays gone', async (b) 
   assert.deepEqual(await ratings(page), { fx00: 'alpha' });
 });
 
+test('looking at another tab does not lose your place, and a skip is not a day kept', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(5), clock: T0 });
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  assert.equal(await page.evaluate(() => (window.__defenceStore.get('state/progress')?.streak?.n) || 0), 0, 'passing over a card does not start a streak');
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  assert.equal(await page.evaluate(() => window.__defenceStore.get('state/progress').streak.n), 1);
+  const here = await topTitle(page), segs = () => page.evaluate(() => [...document.querySelectorAll('.seg')].map((e) => e.className).join('|')), before = await segs();
+  await page.getByRole('button', { name: 'Train' }).first().click(); await page.clock.runFor(300);
+  await page.getByRole('button', { name: 'Feed' }).first().click(); await page.clock.runFor(300);
+  assert.equal(await topTitle(page), here); assert.equal(await segs(), before);
+  await H.swipe(page, 'left', { ms: 0 }); await settle(page);
+  assert.notEqual(await topTitle(page), here);
+});
+
+test('a card caught on its way back carries on from where it is', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(3) });
+  const cdp = await page.context().newCDPSession(page);
+  const t = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const x = () => page.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('.slot.top')).transform).m41);
+  const slow = () => page.evaluate(() => document.querySelector('.slot.top').getAnimations().forEach((a) => { a.pause(); a.currentTime = 60; }));
+  await t('touchStart', 150, 300); for (let i = 1; i <= 8; i++) { await t('touchMove', 150 + i * 13, 300); await page.waitForTimeout(12); }
+  await page.waitForTimeout(150); await t('touchMove', 254, 300); await t('touchEnd'); await slow();
+  const held = await x(); assert.ok(held > 40, 'still well out: ' + held);
+  await t('touchStart', 200, 300); await t('touchMove', 212, 300); await page.waitForTimeout(30);
+  const now = await x(); assert.ok(Math.abs(now - held) < 12, `jumped from ${held} to ${now}`);
+  await t('touchEnd');
+});
+
 test('a double tap marks alpha once; one tap does nothing', async (b) => {
   const { page } = await H.open(b, { seed: feedOnly(3), clock: T0 });
   const box = await page.locator('.stage').boundingBox();
@@ -523,7 +551,7 @@ test('after a miss on the number pad the question is still in view', async (b) =
   await page.clock.runFor(500);
   const q = await page.locator('.drill-body .big').first().boundingBox(), body = await page.locator('.drill-body').boundingBox();
   assert.ok(q.y >= body.y - 1);
-  assert.equal(await page.locator('.numpad').count(), 0);
+  assert.equal(await page.locator('.pad.spent').evaluate((e) => e.inert), true, 'the pad is spent, not still taking digits');
 });
 
 test('facts: Again repeats the fact in this set and schedules it for tomorrow, and only the first answer is graded', async (b) => {
