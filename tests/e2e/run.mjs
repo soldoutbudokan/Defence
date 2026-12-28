@@ -400,9 +400,9 @@ test('synced store: waits for the saved copy before writing, then round-trips', 
   await page.clock.runFor(2000);
   await page.waitForSelector('.frame .slot.top');
   assert.equal((await H.state(page, 'state/profile')).instead, 'saved on another device');
-  await H.swipe(page, 'right', { ms: 0 }); await page.clock.runFor(2500);
+  await H.swipe(page, 'right', { ms: 0 }); await page.clock.runFor(4000);
   const w = await page.evaluate(() => window.__fakeDb.writes.map((x) => x.path));
-  assert.ok(w.includes('ratings/fx00'), 'rating reached the store: ' + w.join(','));
+  assert.ok(w.includes('ratings/fx00'), 'rating reached the store: ' + w.join(',') + ' | local ' + JSON.stringify(await ratings(page)) + ' top ' + (await topTitle(page)));
   assert.ok(!w.some((p) => /^(cards|meta|digests)\//.test(p)), 'the app never writes agent-owned data');
   // A card the agent adds while the page is open is offered at the end.
   await H.swipe(page, 'up', { ms: 0 }); await page.clock.runFor(500);

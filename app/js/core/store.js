@@ -68,9 +68,15 @@ export function remove(path) {
   emit();
 }
 
+// Debounced, but a later, lazier write never pushes back an earlier deadline:
+// the once-a-second time tick must not starve a rating that is waiting to go.
+let flushAt = 0;
 function scheduleFlush(delay) {
+  const at = Date.now() + delay;
+  if (flushAt && at >= flushAt) return;
   clearTimeout(flushTimer);
-  flushTimer = setTimeout(flush, delay);
+  flushAt = at;
+  flushTimer = setTimeout(() => { flushAt = 0; flush(); }, delay);
 }
 
 export async function flush() {
@@ -96,7 +102,7 @@ export async function flush() {
     }
   } finally {
     flushing = false;
-    if (pending.size && status.sync === 'ok') scheduleFlush(1500);
+    if (pending.size && status.sync === 'ok') scheduleFlush(300);
   }
 }
 
