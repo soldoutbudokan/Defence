@@ -46,6 +46,18 @@ link-and-discussion communities that can be read), the blogs and arXiv listings 
 the agent looks for the primary source the thread is about and links that; it never
 links to Reddit. Things that exist only as a Reddit discussion will be missed.
 
+## What the first live run showed
+
+One run was done by hand in a cloud environment that allows twenty hosts (Hacker News,
+Lobsters, arXiv, X and a dozen blogs and trade sites): the harvester reached 20 of its 41
+sources and returned 48 candidates, and seven cards came out of the pages that could be
+opened. Two things limit a run in such an environment:
+
+- Most Hacker News and Lobsters links point at hosts that are not on the list, so the
+  agent can see the headline but cannot open the page, and so cannot card it. An
+  environment with unrestricted network access (a Settings choice) removes this limit.
+- The harvester needs `NODE_USE_ENV_PROXY=1` (see `agent/REFRESH.md`).
+
 ## What the scheduled session needs
 
 1. **This repository** attached to the session (for `agent/` and `pipeline/`).

@@ -63,7 +63,10 @@ to be worth a card.
 
 ## Step 2: gather candidates
 
-    node pipeline/harvest.mjs --brief brief.json --seen seen.json --hours 36 --max 40 > candidates.json
+    NODE_USE_ENV_PROXY=1 node pipeline/harvest.mjs --brief brief.json --seen seen.json --hours 36 --max 40 > candidates.json
+
+(`NODE_USE_ENV_PROXY=1` makes Node's fetch use the session's proxy. Without it every
+source reads as unreachable in a cloud session.)
 
 This reads Hacker News, Lobsters, arXiv and the blogs listed in `pipeline/sources.mjs`,
 drops what was already shown, and flags suspicious text. Its `sources` list says which
