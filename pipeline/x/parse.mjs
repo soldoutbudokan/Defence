@@ -42,12 +42,12 @@ function unwrap(result) {
   if (isObj(r) && r.__typename === 'TweetWithVisibilityResults') r = r.tweet;
   if (!isObj(r)) return null;
   if (r.__typename === 'TweetTombstone' || r.__typename === 'TweetUnavailable' || r.tombstone) return null;
-  if (!isObj(r.legacy) || !idOf(r.rest_id)) return null;
+  if ((!isObj(r.legacy) && !isObj(r.details)) || !idOf(r.rest_id)) return null;
   return r;
 }
 
 function userOf(r) {
-  const u = r.core?.user_results?.result;
+  const u = (r.core?.user_results ?? r.user_results ?? r.author_results)?.result;
   if (!isObj(u)) return { author: '', authorName: '' };
   return {
     author: handleOf(u.core?.screen_name) || handleOf(u.legacy?.screen_name) || '',
@@ -55,13 +55,56 @@ function userOf(r) {
   };
 }
 
+/** Post time from the id itself (the first 42 bits are ms since X's epoch); null for ids too short to carry one. */
+export function timeOfId(id) {
+  if (!idOf(id) || id.length < 15) return null;
+  return Number(BigInt(id) >> 22n) + 1288834974657;
+}
+
+/**
+ * X's November 2026 web client returns posts without a `legacy` block: text and time sit in
+ * `details`, counts in `counts`, links in `url_entities`, the parent in `reply_to_results`.
+ * This rewrites that shape as the older one, so there is a single reader below it.
+ */
+function upgrade(r) {
+  if (isObj(r.legacy)) return r;
+  const d = r.details;
+  const c = isObj(r.counts) ? r.counts : {};
+  const first = (o, ...keys) => { for (const k of keys) if (o?.[k] != null) return o[k]; return undefined; };
+  const parent = r.reply_to_results?.result ?? r.reply_to_results;
+  const parentUser = isObj(parent) ? userOf(parent).author : '';
+  const media = first(r, 'media_entities2', 'media_entities') ?? first(d, 'media_entities2', 'media_entities');
+  const ms = Number(first(d, 'created_at_ms') ?? r.created_at_ms);
+  const repost = Object.keys(r).find((k) => /^(retweeted|reposted)_\w*results?$/.test(k));
+  return {
+    ...r,
+    createdMs: Number.isFinite(ms) && ms > 0 ? ms : timeOfId(r.rest_id),
+    quoted_status_result: r.quoted_tweet_results ?? r.quoted_status_result,
+    views: r.views ?? { count: first(c, 'view_count', 'views_count', 'views') },
+    legacy: {
+      full_text: d.full_text,
+      created_at: d.created_at,
+      conversation_id_str: first(d, 'conversation_id_str', 'conversation_id') ?? first(r, 'conversation_id_str', 'conversation_id'),
+      in_reply_to_status_id_str: first(d, 'in_reply_to_status_id_str') ?? (isObj(parent) ? parent.rest_id : undefined),
+      in_reply_to_screen_name: first(d, 'in_reply_to_screen_name') ?? parentUser,
+      retweeted_status_result: repost ? r[repost] : undefined,
+      entities: { urls: first(r, 'url_entities') ?? first(d, 'url_entities') },
+      extended_entities: { media },
+      favorite_count: first(c, 'favorite_count', 'favorites_count', 'favorites', 'like_count', 'likes'),
+      retweet_count: first(c, 'retweet_count', 'retweets_count', 'retweets', 'repost_count', 'reposts'),
+      reply_count: first(c, 'reply_count', 'replies_count', 'replies'),
+    },
+  };
+}
+
 /** Parses one `tweet_results.result` object. Returns null for tombstones and anything unrecognised. */
 export function parseTweet(result, depth = 0) {
-  const r = unwrap(result);
-  if (!r) return null;
+  const found = unwrap(result);
+  if (!found) return null;
+  const r = upgrade(found);
   const legacy = r.legacy;
   const { author, authorName } = userOf(r);
-  const createdAt = parseCreatedAt(legacy.created_at);
+  const createdAt = r.createdMs ?? parseCreatedAt(legacy.created_at);
 
   const rt = legacy.retweeted_status_result?.result;
   if (isObj(rt) && depth === 0) {
@@ -93,6 +136,10 @@ export function parseTweet(result, depth = 0) {
   text = text.replace(/(\s*https:\/\/t\.co\/\w+)+\s*$/g, '');
   const mediaIds = new Set(mediaEntities.map((e) => e.id_str ?? e.media_key ?? e.url).filter(Boolean));
 
+  // A repost whose original could not be read is still not the account's own words.
+  const rtOf = depth === 0 ? /^RT @([A-Za-z0-9_]{1,15}): /.exec(text) : null;
+  if (rtOf) text = text.slice(rtOf[0].length);
+
   const inReplyToId = idOf(legacy.in_reply_to_status_id_str);
   const post = {
     id: r.rest_id,
@@ -114,6 +161,7 @@ export function parseTweet(result, depth = 0) {
       replies: count(legacy.reply_count), views: count(r.views?.count),
     },
   };
+  if (rtOf) Object.assign(post, { author: rtOf[1], authorName: '', isRetweet: true, retweetedBy: author, retweetedAt: createdAt, retweetId: r.rest_id });
   if (depth === 0 || depth === 1) {
     const q = r.quoted_status_result?.result;
     if (isObj(q)) {
@@ -139,8 +187,9 @@ export function parseTimeline(json) {
   const posts = [];
   const seen = new Set();
   walk(json, (node) => {
-    if (node.promotedMetadata) return false;
-    if (typeof node.entryId === 'string' && /^promoted/i.test(node.entryId)) return false;
+    if (node.promotedMetadata || node.promoted_metadata) return false;
+    const entry = node.entryId ?? node.entry_id;
+    if (typeof entry === 'string' && /^promoted/i.test(entry)) return false;
     if (isObj(node.tweet_results)) {
       if (isObj(node.tweet_results.result)) {
         const post = parseTweet(node.tweet_results.result);
@@ -150,7 +199,59 @@ export function parseTimeline(json) {
     }
     return true;
   });
+  return linkConversations(posts);
+}
+
+/** Where the response names no conversation, a reply belongs to its parent's, as far up as was captured. */
+export function linkConversations(posts) {
+  const byId = new Map(posts.map((p) => [p.id, p]));
+  for (const p of posts) {
+    if (!p.isReply || p.conversationId !== p.id) continue;
+    let top = p; const seen = new Set();
+    while (top.isReply && top.conversationId === top.id && byId.has(top.inReplyToId) && !seen.has(top.id)) { seen.add(top.id); top = byId.get(top.inReplyToId); }
+    p.conversationId = top === p ? p.inReplyToId : top.conversationId;
+  }
   return posts;
+}
+
+/**
+ * GraphQL responses that the server streamed inside the page: each is a JSON string in a script,
+ * as in `$R[4].next({kind:1,value:"{\\"data\\":…}"})`. The literals are decoded as text, never evaluated.
+ */
+export function embeddedResponses(html, max = 40) {
+  const out = [];
+  if (typeof html !== 'string') return out;
+  const START = '"{\\"data\\":';
+  for (let i = html.indexOf(START); i !== -1 && out.length < max; i = html.indexOf(START, i)) {
+    let end = i + 1; // walked by hand: a regular expression runs out of stack on a string this long
+    while (end < html.length && html[end] !== '"') end += html[end] === '\\' ? 2 : 1;
+    const raw = html.slice(i, end + 1);
+    i = end + 1;
+    const literal = raw.replace(/\\(x[0-9a-fA-F]{2}|[\s\S])/g, (all, e) => (/^x../.test(e) ? `\\u00${e.slice(1)}` : /["\\/bfnrtu]/.test(e) ? all : e === '0' ? '\\u0000' : e === 'v' ? '\\u000b' : e));
+    try { out.push(JSON.parse(JSON.parse(literal))); } catch { /* not a whole response */ }
+  }
+  return out;
+}
+
+/** Field names (never values) of the first post in a response, so a changed shape can be read from the scan file. */
+export function shapeOf(json) {
+  const names = new Set();
+  const keys = (o, path, depth) => {
+    for (const k of Object.keys(o)) {
+      if (!/^[a-z_][a-z0-9_]{0,40}$/i.test(k) || names.size >= 150) continue;
+      names.add(path + k);
+      const v = Array.isArray(o[k]) ? o[k][0] : o[k];
+      if (isObj(v) && depth < 3) keys(v, `${path}${k}.`, depth + 1);
+    }
+  };
+  walk(json, (node) => {
+    if (names.size) return false;
+    const r = node.tweet_results?.result;
+    if (!isObj(r)) return true;
+    keys(r, '', 0);
+    return false;
+  });
+  return [...names];
 }
 
 const cmpId = (a, b) => (a.length !== b.length ? a.length - b.length : a < b ? -1 : a > b ? 1 : 0);
@@ -188,7 +289,7 @@ export function threadsOf(posts, handle) {
 export function bottomCursor(json) {
   let found = null;
   walk(json, (node) => {
-    if (node.cursorType === 'Bottom' && typeof node.value === 'string' && node.value.length <= 2000) found = node.value;
+    if ((node.cursorType ?? node.cursor_type) === 'Bottom' && typeof node.value === 'string' && node.value.length <= 2000) found = node.value;
     else if (typeof node.entryId === 'string' && node.entryId.startsWith('cursor-bottom') && typeof node.content?.value === 'string') {
       found = node.content.value;
     }

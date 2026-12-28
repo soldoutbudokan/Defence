@@ -20,7 +20,7 @@ import { canonicalUrl } from '../lib/canon.mjs';
 
 export const AUTH_NOTE = 'The X reader needs new cookies.';
 export const RATE_NOTE = 'X rate-limited the reader; accounts it did not reach will be read at the next scan.';
-export const UNCONFIRMED_NOTE = 'The X reader saw no posts at all and could not confirm it was logged in; it may need new cookies.';
+export const UNCONFIRMED_NOTE = 'The X reader saw no posts at all. X may have changed its pages, or the cookies may have expired.';
 
 export function scanUrls(scan) {
   const set = new Set();
@@ -40,7 +40,7 @@ export function scanTrouble(scan) {
   if (scan.status === 'rate-limited') return 'rate-limited';
   const accounts = Array.isArray(scan.accounts) ? scan.accounts.filter((a) => a && typeof a === 'object') : [];
   const sawAnything = accounts.some((a) => a.timeline > 0 || (Array.isArray(a.posts) && a.posts.length > 0));
-  if (scan.auth === 'unknown' && accounts.length && !sawAnything) return 'unconfirmed';
+  if (accounts.length && !sawAnything && (scan.auth === 'unknown' || accounts.every((a) => a.ok === false))) return 'unconfirmed';
   return null;
 }
 

@@ -41,7 +41,7 @@ Read the scan's own verdict before anything else:
 | --- | --- | --- |
 | `status: "auth"` or `auth: "logged-out"` | login wall, or X served a logged-out page | `status: "error"`, note "The X reader needs new cookies." Stop. |
 | `status: "rate-limited"` | X answered 429; the cookies are probably fine | `status: "partial"` (or `"error"` if nothing was read), note that X rate-limited the reader. Summarise what was read. |
-| `auth: "unknown"` and no posts of any age on any account | the reader could not confirm it was logged in | `status: "error"`, note that the reader saw nothing and may need new cookies. Never "nothing today". |
+| no posts of any age on any account, with `auth: "unknown"` or every account failed | X changed its pages, or the cookies expired | `status: "error"`, note that the reader saw nothing. Never "nothing today". |
 | `status: "ok"` / `"partial"` otherwise | a normal read | carry on |
 
 `pipeline/x/digest.mjs` applies the first three rows itself and overwrites `status`

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { parseFeed } from '../../pipeline/lib/feed.mjs';
 import { harvest, guessTopic, guessSourceType, buildSources } from '../../pipeline/harvest.mjs';
 import { titleKey } from '../../pipeline/lib/canon.mjs';
-import { parseTimeline, parseTweet, parseCreatedAt, threadsOf, bottomCursor } from '../../pipeline/x/parse.mjs';
+import { parseTimeline, parseTweet, parseCreatedAt, threadsOf, bottomCursor, embeddedResponses, shapeOf, timeOfId } from '../../pipeline/x/parse.mjs';
 import {
   accountsFromApp, validHandles, isAuthWall, isPrivateAddress, checkLinkUrl, extractPage, expandLink, selectDetailTargets, pickLinks,
   assembleAccount, runScan, readCookies, GRAPHQL_RE, retryAfterMs, guardedLookup, loggedOutShell, PLAYWRIGHT_VERSION,
@@ -451,8 +451,10 @@ test('GRAPHQL_RE and isAuthWall', () => {
   assert.equal(GRAPHQL_RE.exec('https://x.com/i/api/graphql/q/UserTweetsAndReplies?x')[1], 'UserTweetsAndReplies');
   assert.equal(GRAPHQL_RE.exec('https://x.com/i/api/graphql/q/TweetDetail?x')[1], 'TweetDetail');
   assert.equal(GRAPHQL_RE.test('https://x.com/i/api/graphql/q/HomeTimeline?x'), false);
-  assert.equal(GRAPHQL_RE.test('https://x.com/i/api/graphql/q/UserTweetsEvil?x'), false);
-  for (const u of ['https://x.com/i/flow/login', 'https://x.com/i/flow/login?redirect_after_login=%2Falice', 'https://x.com/account/access', 'https://x.com/login']) assert.equal(isAuthWall(u), true, u);
+  assert.equal(GRAPHQL_RE.exec('https://api.x.com/graphql/q/UserOriginalsTimeline?x')[1], 'UserOriginalsTimeline');
+  for (const op of ['BookmarkTimeline', 'SearchTimeline', 'HomeLatestTimelineQuery', 'NotificationsTimeline', 'UserByScreenName']) assert.equal(GRAPHQL_RE.test(`https://api.x.com/graphql/q/${op}?x`), false, op);
+  assert.equal(GRAPHQL_RE.test('https://evil.example/api.x.com/graphql/q/UserTweets'), false);
+  for (const u of ['https://x.com/i/flow/login', 'https://x.com/i/flow/login?redirect_after_login=%2Falice', 'https://x.com/account/access', 'https://x.com/i/jf/onboarding/web', 'https://x.com/login']) assert.equal(isAuthWall(u), true, u);
   for (const u of ['https://x.com/alice_a', 'https://x.com/alice_a/with_replies', 'https://x.com/logins_fan/status/1', 'nonsense']) assert.equal(isAuthWall(u), false, u);
 });
 
@@ -597,7 +599,7 @@ function fakeBrowser(routes, record) {
         async newPage() {
           let handler = () => {}; let current = 'about:blank'; let last = {};
           return {
-            async evaluate() { record.evaluated = (record.evaluated || 0) + 1; return last.loginPrompt === true; },
+            async evaluate(code) { record.evaluated = (record.evaluated || 0) + 1; if (/articles:/.test(code)) return { session: last.session === true, articles: 0 }; return last.loginPrompt === true; },
             context: () => (record.jar === undefined ? null : { cookies: async () => record.jar }),
             on(ev, fn) { if (ev === 'response') handler = fn; },
             url: () => current,
@@ -608,8 +610,8 @@ function fakeBrowser(routes, record) {
               last = r;
               current = r.redirect || url;
               for (const resp of r.responses || []) {
-                handler({ url: () => resp.url, status: () => resp.status ?? 200, json: async () => resp.json, headers: () => resp.headers || {},
-                  request: () => ({ headers: () => resp.reqHeaders || {} }) });
+                handler({ url: () => resp.url, status: () => resp.status ?? 200, json: async () => resp.json, text: async () => resp.text, headers: () => resp.headers || {},
+                  request: () => ({ headers: () => resp.reqHeaders || {}, resourceType: () => (resp.text === undefined ? 'fetch' : 'document') }) });
               }
             },
           };
@@ -949,4 +951,64 @@ test('buildDigestInput: no previous scan, caps, hostile shapes', () => {
     const r = buildDigestInput(junk, junk);
     assert.ok(Array.isArray(r.accounts) && Array.isArray(r.overlaps) && Array.isArray(r.carriedOver));
   }
+});
+
+// ───────────────────────── the November 2026 web client ─────────────────────────
+
+const post26 = (id, who, text, { hoursAgo = 2, ...rest } = {}) => ({
+  __typename: 'Tweet', rest_id: id, core: { user_results: { result: { __typename: 'User', core: { screen_name: who, name: who } } } },
+  details: { full_text: text, created_at_ms: NOW - hoursAgo * H }, counts: { favorite_count: 7, retweet_count: 3, reply_count: 2 }, ...rest,
+});
+const page26 = (tweets) => ({ data: { user_result_by_screen_name: { result: { timeline: { instructions: [{ __typename: 'TimelineAddEntries',
+  entries: tweets.map((result) => ({ entry_id: `tweet-${result.rest_id}`, content: { __typename: 'TimelineTimelineItem', content: { tweet_results: { result } } } })) }] } } } } });
+// As the server writes it: JSON inside a JavaScript string, with < escaped so it cannot close the script.
+const html26 = (...jsons) => `<html><script>self.$R=[];${jsons.map((j, i) => `$R[${i}].next({kind:1,key:"q",value:${JSON.stringify(JSON.stringify(j)).replace(/</g, '\\x3C')}});`).join('')}</script></html>`;
+
+test('new X shape: text, time, counts, links, replies, quotes and reposts', () => {
+  const root = post26('2071001', 'alice_a', 'Root "quoted" <b> \\ https://t.co/l1', { url_entities: [{ url: 'https://t.co/l1', expanded_url: 'https://example.org/essay' }], media_entities2: [{ media_key: 'k1' }],
+    quoted_tweet_results: { result: post26('2070900', 'dave_d', 'Quoted words') } });
+  const next = post26('2071002', 'alice_a', 'Second part', { reply_to_results: { result: post26('2071001', 'alice_a', 'Root') } });
+  const third = post26('2071003', 'alice_a', 'Third part', { reply_to_results: { result: post26('2071002', 'alice_a', 'Second part') } });
+  const rt = post26('2071004', 'alice_a', 'RT @carol_c: Somebody else said this');
+  const ad = post26('2071005', 'shop', 'Buy');
+  const json = page26([root, next, third, rt, ad]);
+  json.data.user_result_by_screen_name.result.timeline.instructions[0].entries.at(-1).entry_id = 'promoted-tweet-2071005';
+  const posts = parseTimeline(json);
+  assert.deepEqual(posts.map((p) => p.id), ['2071001', '2071002', '2071003', '2071004']);
+  const [a, b, c, d] = posts;
+  assert.match(a.text, /https:\/\/example\.org\/essay/);
+  assert.deepEqual([a.author, a.createdAt, a.urls, a.media, a.quoted.author, a.quoted.text], ['alice_a', NOW - 2 * H, ['https://example.org/essay'], 1, 'dave_d', 'Quoted words']);
+  assert.deepEqual([a.metrics.likes, a.metrics.reposts, a.metrics.replies], [7, 3, 2]);
+  assert.deepEqual([b.isReply, b.inReplyToId, b.inReplyToUser, b.conversationId, c.conversationId], [true, '2071001', 'alice_a', '2071001', '2071001']);
+  assert.deepEqual([d.author, d.retweetedBy, d.text], ['carol_c', 'alice_a', 'Somebody else said this'], 'a repost is never put in the account’s own mouth');
+  assert.deepEqual(threadsOf(posts, 'alice_a').map((t) => t.posts.map((p) => p.id)), [['2071001', '2071002', '2071003']]);
+  assert.equal(timeOfId('1212092628029698048'), Date.UTC(2019, 11, 31, 19, 26, 16, 0) + (timeOfId('1212092628029698048') % 1000));
+  const names = shapeOf(json);
+  assert.ok(names.includes('details.full_text') && names.includes('url_entities.expanded_url'));
+  assert.ok(!names.join(' ').includes('alice_a') && !names.join(' ').includes('Root'), 'names only');
+});
+
+test('embeddedResponses decodes, never evaluates, and survives long or broken strings', () => {
+  const json = page26([post26('1', 'a', 'x'.repeat(3e6) + ' "</script>" \u2028 \\n é')]);
+  const [got] = embeddedResponses(html26(json));
+  assert.deepEqual(got, json);
+  assert.deepEqual(embeddedResponses('<script>v("{\\"data\\":{"),w("{\\"data\\":'), []);
+  assert.deepEqual(embeddedResponses(undefined), []);
+});
+
+test('runScan reads posts that arrive inside the page', async () => {
+  const record = { gotos: [] };
+  const logs = [];
+  const recent = post26('2071001', 'alice_a', 'A post that came in the HTML');
+  const routes = (url) => {
+    const doc = (...j) => ({ session: true, responses: [{ url, text: html26(...j) }] });
+    if (url.startsWith('https://x.com/alice_a')) return doc({ data: { viewer: {} } }, page26([recent]));
+    return doc({ data: { viewer: {} } });
+  };
+  const out = await runScan({ ...SCAN_OPTS(routes, record, { log: (m) => logs.push(m) }), handles: ['alice_a', 'bob_b'], sleep: async () => { await new Promise((r) => setImmediate(r)); } });
+  assert.deepEqual(out.accounts.map((a) => [a.ok, a.posts.length, a.error]), [[true, 1, undefined], [false, 0, 'no-timeline']]);
+  assert.equal(out.auth, 'ok', 'the account’s own menu proves the session');
+  assert.equal(out.status, 'partial');
+  assert.ok(out.diag.embedded >= 3 && out.diag.shape.includes('details.full_text'));
+  assert.ok(!/alice|bob|came in the HTML|SECRET/.test(logs.join('\n')));
 });
