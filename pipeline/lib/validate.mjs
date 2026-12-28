@@ -6,7 +6,7 @@
 // What it cannot enforce: that the card is true, that the source says what the card says, or that
 // it is worth reading. Those rest on the agent following agent/REFRESH.md and on the reader's
 // alpha / slop ratings. The word lists are a net, not a proof.
-import { canonicalUrl, cardId, domainOf, registrableDomain, sameStorySets, similar, storySet, titleKey, urlKey, urlProblem, xStatus, SHORTENERS } from './canon.mjs';
+import { sha256Hex, canonicalUrl, cardId, domainOf, registrableDomain, sameStorySets, similar, storySet, titleKey, urlKey, urlProblem, xStatus, SHORTENERS } from './canon.mjs';
 import { cleanText, givesOrders } from './sanitize.mjs';
 import { baitReasons, languageReasons, looksLikePrediction } from './slop.mjs';
 
@@ -95,6 +95,15 @@ export function sourceLabelReasons(label, host, { field = 'sourceName', harvestS
     break;
   }
   return reasons;
+}
+
+// A note that admits thin evidence cannot sit under "Likely" or "Well established".
+const WEAK_EVIDENCE = /\b(unverified|unconfirmed|rumou?r(ed|s)?|anonymous|hearsay|self[- ]reported|not (yet )?(peer[- ])?reviewed|not replicated|single (source|study|account)|one (anonymous|unnamed) |(him|her|them)sel(f|ves)\b.*\bown\b|own test|no (independent|outside) (check|confirmation|replication)|anecdot)/i;
+
+/** The version a release card is about ("uv 0.14.0 ..." -> "0.14.0"), or null. */
+export function releaseVersion(title) {
+  const m = String(title || '').match(/\bv?(\d+\.\d+(?:\.\d+){0,2})\b/);
+  return m ? m[1] : null;
 }
 
 const FORGES = ['github.com', 'gitlab.com', 'codeberg.org', 'sr.ht', 'bitbucket.org'];
@@ -250,6 +259,7 @@ function validateOne(card, ctx, env) {
     else {
       const note = checkText(card.sure.note, 'sure.note', 10, LIMITS.note, reasons, { bait: true });
       if (![1, 2, 3, 4].includes(card.sure.level)) r('sure.level: must be 1, 2, 3 or 4');
+      else if (card.sure.level >= 3 && WEAK_EVIDENCE.test(note)) r('sure: the note describes weak evidence, so the level must be 1 or 2');
       else if (note) sure = { level: card.sure.level, note };
     }
   } else if (!(card.sourceType === 'release' && url && firstPartyRelease(url, title || ''))) {
@@ -269,7 +279,10 @@ function validateOne(card, ctx, env) {
 
   if (reasons.length) return { reasons };
 
-  const doc = { id: cardId(url), title, point, why, url, domain };
+  // A release on a rolling changelog page gets an id per version, so the next release from the
+  // same page is a new card and not an overwrite of the old one.
+  const ver = card.sourceType === 'release' && firstPartyRelease(url, title) ? releaseVersion(title) : null;
+  const doc = { id: ver ? 'c' + sha256Hex(`${canonicalUrl(url)}#${ver}`).slice(0, 12) : cardId(url), title, point, why, url, domain };
   if (sourceName) doc.sourceName = sourceName;
   doc.sourceType = card.sourceType;
   doc.topic = card.topic;
@@ -333,6 +346,8 @@ export function validateCards(cards, ctx = {}) {
   const seen = (Array.isArray(ctx.seen) ? ctx.seen : []).filter(isPlainObject);
   const seenKeys = new Set();
   for (const s of seen) if (typeof s.u === 'string') { seenKeys.add(s.u); const k = urlKey(s.u); if (k) seenKeys.add(k); }
+  const seenReleases = new Set();
+  for (const s of seen) { const v = releaseVersion(s.t); const k = typeof s.u === 'string' ? urlKey(s.u) : null; if (v && k) seenReleases.add(`${k}#${v}`); }
   const seenTitles = seen.map((s) => s.t).filter((t) => typeof t === 'string' && t).map((t) => storySet(t));
   const cap = Number.isInteger(ctx.maxPerRun) && ctx.maxPerRun > 0 ? Math.min(ctx.maxPerRun, MAX_PER_RUN) : MAX_PER_RUN;
 
@@ -343,9 +358,13 @@ export function validateCards(cards, ctx = {}) {
     const res = validateOne(card, ctx, env);
     if (res.reasons) { rejected.push({ title: label(card), reasons: res.reasons }); return; }
     const reasons = [];
-    const key = urlKey(res.doc.url);
+    // Release notes often live on one rolling page (CHANGELOG.md), so a release is one story per
+    // version, not per link: the next version from the same page is new.
+    const ver = res.doc.sourceType === 'release' && firstPartyRelease(res.doc.url, res.doc.title) ? releaseVersion(res.doc.title) : null;
+    const key = ver ? `${urlKey(res.doc.url)}#${ver}` : urlKey(res.doc.url);
     const words = storySet(res.doc.title);
-    if (seenKeys.has(res.doc.url) || seenKeys.has(key)) reasons.push('duplicate: link already shown');
+    if (ver) { if (seenReleases.has(key)) reasons.push('duplicate: this release was already shown'); }
+    else if (seenKeys.has(res.doc.url) || seenKeys.has(key)) reasons.push('duplicate: link already shown');
     else if (seenTitles.some((t) => sameStorySets(words, t))) reasons.push('duplicate: a similar title was already shown');
     if (reasons.length) { rejected.push({ title: res.doc.title, reasons }); return; }
     passed.push({ doc: res.doc, index, key, words });

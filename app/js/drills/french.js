@@ -12,11 +12,13 @@ import { sfx } from '../ui/fx.js';
 const KIND = { listen: 'Listen', recall: 'Say it in French', build: 'Build the sentence', vocab: 'Vocabulary' };
 const ACCENTS = ['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'ù', 'û', 'œ'];
 
+let knownAudio = null;
+
 export function FrenchDrill({ active, next, kind: forced }) {
   const p = model.profile();
   const rng = useMemo(() => mulberry32((Date.now() ^ (Math.random() * 1e9)) >>> 0), []);
-  const [audio, setAudio] = useState(true);
-  useEffect(() => { canSpeak().then(setAudio); return stopSpeaking; }, []);
+  const [audio, setAudio] = useState(knownAudio);   // null until we know whether this device can speak French
+  useEffect(() => { canSpeak().then((v) => { knownAudio = v; setAudio(v); }); return stopSpeaking; }, []);
   const burst = useMemo(() => {
     const pr = model.progress();
     const skill = model.skill('french').skill;
@@ -30,7 +32,8 @@ export function FrenchDrill({ active, next, kind: forced }) {
   const done = i >= burst.length;
   let ex = burst[i];
   // No speech on this device: turn listening into reading recall.
-  if (ex && ex.kind === 'listen' && !audio) ex = { ...ex, kind: 'recall', prompt: ex.item.en, answer: ex.item.fr };
+  const waiting = !!ex && ex.kind === 'listen' && audio === null;
+  if (ex && ex.kind === 'listen' && audio === false) ex = { ...ex, kind: 'recall', prompt: ex.item.en, answer: ex.item.fr };
 
   useEffect(() => { if (done) model.noteSeenFrench(burst.map((e) => e.item.id)); }, [done]);
 
@@ -55,7 +58,8 @@ export function FrenchDrill({ active, next, kind: forced }) {
     <${Shell} kind="french" icon=${I.fr} name="French" sub=${done ? `Level ${level}` : `${KIND[ex.kind]} · ${ex.item.level}`} skillId="french" steps=${steps}
       foot=${done ? html`<${Continue} onClick=${next} />` : null}>
       ${done ? html`<${Summary} right=${marks.filter((m) => m === 'ok').length} total=${burst.length} xp=${xp} />`
-        : html`<${Exercise} key=${i} ex=${ex} active=${active} accent=${p.french.accent} onResult=${onResult} onOverrule=${onOverrule} advance=${advance} />`}
+        : waiting ? html`<div style="flex:1"></div>`
+        : html`<${Exercise} key=${i + ex.kind} ex=${ex} active=${active} accent=${p.french.accent} onResult=${onResult} onOverrule=${onOverrule} advance=${advance} />`}
     <//>`;
 }
 

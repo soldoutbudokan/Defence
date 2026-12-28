@@ -154,6 +154,17 @@ not avoid it. (The validator lets exactly one kind of card through without `sure
 first-party release notes, meaning a `release` card whose link is a release, tag or
 changelog page of the project itself. Write the note anyway; it costs one line.)
 
+**Release cards.** Many projects keep every release on one rolling page (a
+`CHANGELOG.md`). Put the version number in the title ("uv 0.15.0 adds ..."): a
+release is deduplicated by link *and version*, so the next version from the same page
+is accepted as new, while the same version twice is not.
+
+**The level must match the note.** A note that says the evidence is thin (unverified,
+anonymous, self-reported, a single source, not replicated) is refused at level 3 or 4.
+
+**Links that are never a source.** Feeds, sign-in pages, forms and bare downloads are
+refused: link the page that makes the claim.
+
 **How sure are we.** `level` is about the claim on the card, not about the source's fame:
 
 - **4, well established**: replicated or directly verifiable (a release that exists, a

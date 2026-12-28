@@ -26,6 +26,10 @@ const NUM = '(?:\\d{1,3}|two|three|four|five|six|seven|eight|nine|ten|eleven|twe
 const LIST_NOUN = '(?:tools?|apps?|tricks?|hacks?|tips?|ways?|prompts?|secrets?|habits?|things?|reasons?|websites?|sites?|extensions?|plugins?|gadgets?|books?|lessons?|rules?|mistakes?|signs?|facts?|stocks?|coins?|skills?|side hustles?|ideas?|steps?|myths?|truths?)';
 
 const CLICKBAIT = [
+  /\bwhat (this|that|one|a single) .{3,60}\bdid next\b/i, /\b(stunned|floored|speechless)\b/i, /\bwho is really to blame\b/i,
+  /\bwho['’]?s really (to blame|behind)\b/i, /\bthe (real|true) reason\b.*\b(nobody|no one)\b/i, /\bwhat (nobody|no one) (tells|is telling|told) you\b/i,
+  /\b(use|with|enter) (promo |coupon |discount )?code [A-Z0-9]{4,}\b/, /\b\d{1,2}\s?(%|percent) off\b/i, /\bbest .{0,30}\bdeals\b/i,
+  /\breverses? (biological )?age?ing\b/i, /\breverses? biological age\b/i, /\bmiracle\b/i,
   /you won['’]?t believe/i, /\bthis one (weird |simple |little )?trick\b/i, /\bone weird trick\b/i, /\bshocking(ly)?\b/i,
   /\bjaw[- ]dropping\b/i, /\b(goes|went|going|gone) (mega[- ]?)?viral\b/i, /\bwhat happened next\b/i,
   /here['’]?s why (that['’]?s|it['’]?s|this is) (a )?(big|huge) deal/i, /\bblow(s|n)? your mind\b/i, /\bmind[- ]?blowing\b/i,

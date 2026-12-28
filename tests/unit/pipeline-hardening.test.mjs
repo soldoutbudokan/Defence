@@ -493,3 +493,42 @@ test('good cards: 18 realistic cards of every kind still pass, one at a time and
     assert.equal(helped([a, b]).ok.length, 2);
   });
 });
+
+// ---- third pass
+import { validateCards as vc3 } from '../../pipeline/lib/validate.mjs';
+import { urlProblem as up3 } from '../../pipeline/lib/canon.mjs';
+
+const rel = (title, extra = {}) => ({
+  title, point: 'The release notes list a fix for wheel caching and a new lock flag for workspaces.',
+  why: 'You install with this tool daily, so the cache fix changes what you see.', url: 'https://github.com/astral-sh/uv/blob/main/CHANGELOG.md',
+  sourceType: 'release', topic: 'software', score: 0.8, ...extra,
+});
+const ctx3 = (seen = []) => ({ now: Date.UTC(2026, 11, 28), topics: ['software', 'science'], seen,
+  opened: [{ url: 'https://github.com/astral-sh/uv/blob/main/CHANGELOG.md', status: 200, title: 'uv changelog' }, { url: 'https://example.org/a', status: 200, title: 'A small trial reports faster recovery' }], candidates: [] });
+
+test('releases: the next version from the same rolling changelog is a new card', () => {
+  const first = vc3([rel('uv 0.14.0 fixes wheel caching')], ctx3());
+  assert.equal(first.ok.length, 1, JSON.stringify(first.rejected));
+  const seen = [{ u: first.ok[0].url, t: first.ok[0].title }];
+  const again = vc3([rel('uv 0.14.0 fixes wheel caching, again')], ctx3(seen));
+  assert.equal(again.ok.length, 0, 'the same version is a duplicate');
+  const next = vc3([rel('uv 0.15.0 adds a lock flag')], ctx3(seen));
+  assert.equal(next.ok.length, 1, JSON.stringify(next.rejected));
+  assert.notEqual(next.ok[0].id, first.ok[0].id, 'and it has its own id');
+});
+
+test('sure: a note that admits weak evidence cannot carry a high level', () => {
+  const card = (level, note) => ({ title: 'A small trial reports faster recovery', point: 'The write-up reports a shorter recovery time in the treated group than in controls.',
+    why: 'It bears on a question you follow, if it holds up.', url: 'https://example.org/a', sourceType: 'blog', topic: 'science', score: 0.8, sure: { level, note } });
+  assert.equal(vc3([card(4, 'Unverified rumour from one anonymous account.')], ctx3()).ok.length, 0);
+  assert.equal(vc3([card(4, 'The founder measured it himself with his own test kit.')], ctx3()).ok.length, 0);
+  assert.equal(vc3([card(2, 'Self-reported and not replicated; treat as a lead only.')], ctx3()).ok.length, 1);
+  assert.equal(vc3([card(4, 'Randomised trial of 4,000 people, preregistered, replicated twice.')], ctx3()).ok.length, 1);
+});
+
+test('links: feeds, forms and sign-in pages are not sources', () => {
+  for (const u of ['https://x.com/home', 'https://x.com/explore', 'https://x.com/notifications', 'https://docs.google.com/forms/d/e/abc/viewform', 'https://github.com/login/oauth/authorize', 'https://drive.google.com/uc?export=download&id=1'])
+    assert.ok(up3(u), u);
+  for (const u of ['https://x.com/someone/status/1234567890', 'https://github.com/astral-sh/uv/blob/main/CHANGELOG.md', 'https://arxiv.org/abs/2501.00001', 'https://example.org/blog/login-flows-explained'])
+    assert.equal(up3(u), null, u);
+});

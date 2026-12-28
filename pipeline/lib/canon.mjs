@@ -158,6 +158,14 @@ function looksLikeUrlValue(v) {
  * Covers: scheme, user@host, non-ASCII / punycode / IP / trailing-dot / internal hosts, shorteners,
  * known redirect hosts and endpoints, and any path or query value that is itself a URL.
  */
+// Pages that are never the source of a claim: feeds, sign-in flows, forms, raw downloads.
+const NOT_A_SOURCE = [
+  [/^(x|twitter)\.com$/, /^\/(?:home|explore|notifications|messages|search|i\/|settings|login|signup|compose)?(?:[/?]|$)/i],
+  [/^docs\.google\.com$/, /^\/forms\//i],
+  [/^drive\.google\.com$/, /^\/uc\b/i],
+  [/./, /^\/(?:login|signin|sign-in|oauth|authorize|logout)(?:[/?]|$)|\/oauth\/authorize\b/i],
+];
+
 export function urlProblem(input) {
   const u = parse(input);
   if (!u) return 'not a valid https link';
@@ -168,6 +176,7 @@ export function urlProblem(input) {
   if (parentMatch(host, SHORTENERS) || parentMatch(full, SHORTENERS)) return 'link shorteners are not allowed';
   if (parentMatch(full, REDIRECT_HOSTS)) return 'redirect or tracking host';
   for (const [h, p] of REDIRECT_PATHS) if (h.test(full) && p.test(u.pathname)) return 'redirect endpoint (the real destination is hidden)';
+  if (NOT_A_SOURCE.some(([h, re]) => h.test(host) && re.test(u.pathname + u.search))) return 'not a readable source (a feed, form, sign-in or download page)';
   let path = u.pathname;
   try { path = decodeURIComponent(path); } catch { /* keep the raw path */ }
   if (/\/(?:https?:\/{1,2}|https?%3a|www\.)[a-z0-9-]/i.test(path)) return 'path contains another URL';

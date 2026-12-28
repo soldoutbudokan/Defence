@@ -55,7 +55,7 @@ If you use x.com in Safari, add a second layer that works like the desktop exten
 
 1. Settings → **Screen Time** → **Content & Privacy Restrictions** → on.
 2. This cannot allow single posts while blocking the home page, so use it only if you
-   want X gone from Safari entirely: **Store, Web, Siri & Game Center Content → Web
+   want X gone from Safari entirely: **App Store, Media, Web & Games (called “Store, Web, Siri & Game Center Content” on iOS 17 and earlier) → Web
    Content → Limit Adult Websites → Never Allow → add `x.com` and `twitter.com`**.
 
 For "single posts yes, home feed no" on the phone, the cleanest setup is: no X app,

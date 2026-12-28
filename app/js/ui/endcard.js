@@ -31,7 +31,8 @@ export function EndCard({ fresh, onReload, played, held }) {
     ? `until ${soon} more ${soon === 1 ? 'card' : 'cards'}, at ${clockTime(next)}`
     : meta?.nextRunAt > now
       ? `until the feed is next checked, about ${clockTime(next)}. Nothing is waiting, so there may be nothing then either.`
-      : `until the next 20-minute mark, ${clockTime(next)}. Nothing is waiting right now.`;
+      : null;
+  const never = !meta?.lastRunAt && !model.ratings().length;
 
   // What was worth keeping today: the alpha, as a short list to come back to.
   const day0 = new Date(now).setHours(0, 0, 0, 0);
@@ -39,20 +40,24 @@ export function EndCard({ fresh, onReload, played, held }) {
 
   return html`
     <div class="end" data-scroll>
-      <h2>${played ? 'You’re caught up.' : 'Nothing new.'}</h2>
+      <h2>${over ? 'That’s this round.' : played ? 'You’re caught up.' : never ? 'No feed yet.' : 'Nothing new.'}</h2>
       <p class="lede">${hasNew
-        ? `${newFeed} new ${newFeed === 1 ? 'card is' : 'cards are'} in.`
-        : over && played
-          ? 'That’s this round. Close it; the rest will keep.'
+        ? `${newFeed} ${newFeed === 1 ? 'card is' : 'cards are'} ready.`
+        : over
+          ? 'Ten cards a round is the cap. Close it; the rest will keep.'
         : played
           ? 'That was everything worth showing. Close this and go do the thing.'
+          : never
+            ? 'The feed agent hasn’t run yet, so there are no cards. Drills are under Train.'
           : emptyRun
             ? 'The last refresh found nothing good enough, so it added nothing.'
-            : 'You’ve seen everything from the last refresh.'}</p>
+            : 'You’ve seen every card there is. Nothing has come in since.'}</p>
 
       ${hasNew
-        ? html`<button class="btn" onClick=${onReload}>Show ${newFeed} new</button>`
-        : html`<div class="next"><span class="t">${mm}:${String(ss).padStart(2, '0')}</span><span class="l">${nextLabel}</span></div>`}
+        ? html`<button class="btn" onClick=${onReload}>Show ${newFeed}</button>`
+        : nextLabel
+          ? html`<div class="next"><span class="t">${mm}:${String(ss).padStart(2, '0')}</span><span class="l">${nextLabel}</span></div>`
+          : html`<div class="next"><span class="l">Nothing is waiting. New cards only appear when the feed agent finds something worth showing.</span></div>`}
 
       <div class="stats">
         <div class="stat gold"><div class="v">${d.alpha}</div><div class="k">alpha today</div></div>
@@ -70,7 +75,7 @@ export function EndCard({ fresh, onReload, played, held }) {
         </div>` : null}
 
       ${held?.length ? html`<p class="note">${held.length} ${held.length === 1 ? 'card was' : 'cards were'} held back for matching what you mark as slop (${[...new Set(held.map((h) => labelFeature(h.because)))].slice(0, 3).join(', ')}).</p>` : null}
-      ${!played && d.checks > 1 ? html`<p class="note">You’ve opened this ${d.checks} times today with nothing new waiting. It won’t change before ${clockTime(next)}.</p>` : null}
+      ${!played && d.checks > 1 ? html`<p class="note">You’ve opened this ${d.checks} times today with nothing new waiting. ${q.length || over ? `It won’t change before ${clockTime(next)}.` : 'Checking again won’t change that.'}</p>` : null}
       <p class="note">
         ${st.n > 0 ? html`${st.n}-day streak${st.doneToday ? ', kept for today' : ''}. ` : null}
         ${meta?.lastRunAt ? html`Feed last refreshed ${ago(meta.lastRunAt, now)}${meta.lastAdded != null ? ` (${meta.lastAdded} added${meta.lastRejected ? `, ${meta.lastRejected} rejected` : ''})` : ''}.` : html`The feed agent hasn’t reported in yet.`}

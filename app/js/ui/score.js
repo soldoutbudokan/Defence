@@ -37,6 +37,7 @@ export function ScoreView() {
   const pb = model.skill('count:speed').best?.deckSeconds;
   const sum = summarize(model.prefModel());
 
+  const wk = off === 0 ? 'this week' : 'that week';
   return html`
     <div class="view"><div class="col">
       <h1>${off === 0 ? 'This week' : off === -1 ? 'Last week' : `${w.keys[0]} week`}</h1>
@@ -47,7 +48,7 @@ export function ScoreView() {
       </div>
 
       <div class="panel">
-        <div class="hero-num"><span class="v">${Math.round(w.minutes)}</span><span class="u">minutes here</span><span style="flex:1"></span><${Delta} now=${w.minutes} prev=${prev.minutes} lowerBetter unit=" min" /></div>
+        <div class="hero-num"><span class="v">${w.days.reduce((n, d) => n + Math.round(d.activeMs / 60000), 0)}</span><span class="u">minutes here</span><span style="flex:1"></span><${Delta} now=${w.minutes} prev=${prev.minutes} lowerBetter unit=" min" /></div>
         <div class="bars">
           <div class="limit" style=${{ bottom: `calc(${(limit / maxMin) * 100}% * 0.72 + 22px)` }}><span>${limit} min limit</span></div>
           ${w.days.map((d, i) => { const m = d.activeMs / 60000; return html`
@@ -59,15 +60,15 @@ export function ScoreView() {
 
       <div class="tiles2">
         <div class="panel"><div class="hero-num"><span class="v">${w.intercepts}</span></div><h3>Twitter visits intercepted</h3><${Delta} now=${w.intercepts} prev=${prev.intercepts} neutral /></div>
-        <div class="panel"><div class="hero-num"><span class="v" style="color:var(--alpha)">${w.alpha}</span></div><h3>cards marked alpha</h3><p class="hint">${rated ? `of ${rated} rated (${pct(w.alpha, rated)}); ${w.slop} slop` : 'none rated yet'}</p></div>
+        <div class="panel"><div class="hero-num"><span class="v" style="color:var(--alpha)">${w.alpha}</span></div><h3>cards marked alpha</h3><p class="hint">${rated ? `of ${rated} seen (${pct(w.alpha, rated)}); ${w.slop} slop` : 'none rated yet'}</p></div>
         <div class="panel"><div class="hero-num"><span class="v">${w.srs}</span></div><h3>facts reviewed</h3><p class="hint">${w.srs ? `${pct(w.srsRight, w.srs)} remembered` : `${model.factCount()} facts stored`}</p></div>
         <div class="panel"><div class="hero-num"><span class="v">${st.n}</span><span class="u">day streak</span></div><h3>Level ${lvl.level}</h3><div class="meter plain"><i style=${{ width: lvl.frac * 100 + '%' }}></i></div><p class="hint">${lvl.need - lvl.into} xp to level ${lvl.level + 1}. Best streak ${st.best}.</p></div>
       </div>
 
       <div class="panel"><h3>French</h3>
-        <div class="skillrow"><span class="t">${levelFromSkill(fr.skill)} · level ${levelOf(fr)}</span><span class="n">${w.french ? pct(w.frenchRight, w.french) : '–'} this week</span>
+        <div class="skillrow"><span class="t">${levelFromSkill(fr.skill)} · level ${levelOf(fr)}</span><span class="n">${w.french ? pct(w.frenchRight, w.french) : '–'} ${wk}</span>
           <div class="meter good"><i style=${{ width: levelProgress(fr) * 100 + '%' }}></i></div>
-          <span class="d">${w.french ? `${w.french} answers this week` : 'None yet this week'}, ${fr.n} all time. Best run ${fr.bestStreak}.</span></div>
+          <span class="d">${w.french ? `${w.french} answers ${wk}` : `None yet ${wk}`}, ${fr.n} all time. Best run ${fr.bestStreak}.</span></div>
       </div>
 
       <div class="panel"><h3>Card counting</h3>
@@ -75,14 +76,14 @@ export function ScoreView() {
           <div class="skillrow" style=${{ opacity: locked ? 0.45 : 1 }}><span class="t">${s.name}</span><span class="n">${locked ? 'locked' : sk.n ? `Lv ${levelOf(sk)}${a != null ? ` · ${Math.round(a * 100)}%` : ''}` : 'not started'}</span>
             <div class="meter good"><i style=${{ width: (locked || !sk.n ? 0 : (sk.skill / 10) * 100) + '%' }}></i></div>
             ${s.id === 'speed' && pb ? html`<span class="d">Best clean deck: ${pb.toFixed(1)} s (under 30 is the standard, 25 is good).</span>` : null}</div>`; })}
-        <p class="hint">${w.count ? `${w.count} answers this week, ${pct(w.countRight, w.count)} right.` : 'No counting answers yet this week.'}</p>
+        <p class="hint">${w.count ? `${w.count} answers ${wk}, ${pct(w.countRight, w.count)} right.` : `No counting answers yet ${wk}.`}</p>
       </div>
 
       <div class="panel"><h3>Brain games</h3>
         ${GAME_ORDER.map((id) => { const sk = model.skill('game:' + id); const a = accuracy(sk); return html`
           <div class="skillrow" style=${{ opacity: sk.n ? 1 : 0.5 }}><span class="t">${GAMES[id].name}</span><span class="n">${sk.n ? `Lv ${levelOf(sk)}${a != null ? ` · ${Math.round(a * 100)}%` : ''} · best run ${sk.bestStreak}` : 'not played'}</span>
             <div class="meter good"><i style=${{ width: (sk.n ? (sk.skill / 10) * 100 : 0) + '%' }}></i></div></div>`; })}
-        <p class="hint">${w.games ? `${w.games} answers this week, ${pct(w.gamesRight, w.games)} right.` : 'No games yet this week.'} The target is about 83%: lower means it is too hard, higher too easy, and the level moves to fix that.</p>
+        <p class="hint">${w.games ? `${w.games} answers ${wk}, ${pct(w.gamesRight, w.games)} right.` : `No games yet ${wk}.`} The target is about 83%: lower means it is too hard, higher too easy, and the level moves to fix that.</p>
       </div>
 
       <div class="panel"><h3>What your ratings taught the feed</h3>

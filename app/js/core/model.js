@@ -184,6 +184,15 @@ export function bumpDay(patch, opts = { urgent: true }) {
 }
 export const lockStatus = () => lockin.status(today(), profile().limits);
 export const lockCopy = () => lockin.lockCopy(today(), profile().limits);
+export const mayLoosenLimits = () => lockin.mayLoosen(today(), profile().limits);
+// Returns false (and changes nothing) when the change would loosen a limit on
+// a day it has already been hit or ignored.
+export function setLimits(patch) {
+  const cur = profile().limits; const next = { ...cur, ...patch };
+  if (lockin.isLooser(next, cur) && !mayLoosenLimits()) return false;
+  saveProfile({ limits: next });
+  return true;
+}
 export function ignoreLock() { const d = lockin.ignore(today(), profile().limits); saveDay(d, { urgent: true }); return d; }
 export function arrive(now = Date.now()) { const d = lockin.arrive(today(now), now); saveDay(d, { urgent: true }); return d; }
 export function tick(now, dt) { const d = lockin.tick(today(now), now, dt, store.deviceId()); saveDay(d, { silent: true }); return d; }
@@ -208,6 +217,9 @@ export const MAX_AGE_MS = 4 * 24 * 3600 * 1000;   // stale news is not shown lat
 // papers by their arXiv id whichever site serves them.
 export function storyKey(card) {
   const u = String(card?.url || '');
+  // Release notes often live on one rolling page: each version is its own story.
+  const ver = card?.sourceType === 'release' ? (String(card.title || '').match(/\bv?(\d+\.\d+(?:\.\d+)*)\b/) || [])[1] : null;
+  if (ver) { try { const x = new URL(u); return `rel:${x.hostname.toLowerCase()}${x.pathname.toLowerCase()}#${ver}`; } catch { /* fall through */ } }
   const ax = u.match(/(?:arxiv\.org|alphaxiv\.org|ar5iv\.(?:org|labs\.arxiv\.org)|huggingface\.co\/papers)\/(?:abs\/|pdf\/|html\/)?(\d{4}\.\d{4,5})/i);
   if (ax) return 'arxiv:' + ax[1];
   try {
@@ -222,7 +234,7 @@ export function storyKey(card) {
 export function unseenFeed(now = Date.now()) {
   const rated = new Set(store.list('ratings').map(([id]) => id));
   // Stories already rated under another id or link are not shown again.
-  const seenStories = new Set(store.list('ratings').map(([, r]) => (r.url ? storyKey(r) : null)).filter(Boolean));
+  const seenStories = new Set(store.list('ratings').map(([, r]) => (r.url ? storyKey({ ...r, sourceType: (r.f || []).includes('type:release') ? 'release' : undefined }) : null)).filter(Boolean));
   const muted = new Set(profile().accounts.filter((a) => a.muted).map((a) => a.handle.toLowerCase()));
   const taken = new Set();
   const fresh = allCards()
@@ -241,13 +253,13 @@ export function unseenFeed(now = Date.now()) {
 }
 
 export function rateCard(card, r, opened = false) {
-  if (store.get('ratings/' + card.id)) return;
+  if (store.get('ratings/' + card.id)) return false;
   store.set('ratings/' + card.id, { r, at: Date.now(), f: prefs.featuresOf(card), opened, title: card.title, url: card.url });
   const p = progress(); const ev = touchStreak(p); if (ev) saveProgress(p);
   const d = today(); const w = String(windowId(Date.now()));
   d.feedWin = { w, n: (d.feedWin?.w === w ? d.feedWin.n : 0) + 1 };
   saveDay(d, { silent: true });
-  bumpDay({ feedSeen: 1, [r === 'skip' ? 'skipped' : r]: 1 });
+  recount();
   return ev;
 }
 export function unrate(cardId) {
@@ -256,7 +268,17 @@ export function unrate(cardId) {
   store.remove('ratings/' + cardId);
   const d = today();
   if (d.feedWin?.n > 0) { d.feedWin = { ...d.feedWin, n: d.feedWin.n - 1 }; saveDay(d, { silent: true }); }
-  bumpDay({ feedSeen: -1, [r.r === 'skip' ? 'skipped' : r.r]: -1 });
+  recount();
+}
+// Today's card counts are whatever today's ratings say; they are never
+// counted separately, so an undo cannot be resurrected by a merge.
+export function recount(now = Date.now()) {
+  const d = today(now); const from = new Date(now).setHours(0, 0, 0, 0);
+  const c = { alpha: 0, slop: 0, skip: 0 };
+  for (const [, r] of store.list('ratings')) if (r.at >= from && c[r.r] != null) c[r.r] += 1;
+  const next = { feedSeen: c.alpha + c.slop + c.skip, alpha: c.alpha, slop: c.slop, skipped: c.skip };
+  if (Object.keys(next).every((k) => d[k] === next[k])) return;
+  saveDay({ ...d, ...next }, { silent: true });
 }
 export function noteOpened() { bumpDay({ opened: 1 }); }
 
@@ -366,7 +388,9 @@ export function reviewFact(fact, rating, now = Date.now()) {
 // schedule, so importing the same export twice changes nothing.
 export function importFacts(cards) {
   const have = new Set(facts().map((f) => f.id));
-  const fresh = cards.filter((c) => !have.has(c.id));
+  const text = (c) => `${String(c.f ?? c.front ?? '').trim().toLowerCase()}\u0001${String(c.b ?? c.back ?? '').trim().toLowerCase()}`;
+  const haveText = new Set(facts().map(text));
+  const fresh = cards.filter((c) => { const t = text(c); if (have.has(c.id) || haveText.has(t)) return false; have.add(c.id); haveText.add(t); return true; });
   let chunks = store.list('srsFacts').map(([id, doc]) => ({ id, n: Object.keys(doc.facts || {}).length }));
   let i = 0;
   while (i < fresh.length) {

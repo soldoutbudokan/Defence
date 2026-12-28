@@ -134,10 +134,13 @@ function adopt(path, data) {
   return true;
 }
 
+// Counted from the ratings by the model, so never merged by maximum.
+const DERIVED = new Set(['feedSeen', 'alpha', 'slop', 'skipped']);
+
 function mergeDay(a, b) {
   const out = { ...b, ...a };
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    if (typeof a[k] === 'number' && typeof b[k] === 'number' && k !== 'visitMs' && k !== 'graceUntil') out[k] = Math.max(a[k], b[k]);
+    if (typeof a[k] === 'number' && typeof b[k] === 'number' && k !== 'visitMs' && k !== 'graceUntil' && !DERIVED.has(k)) out[k] = Math.max(a[k], b[k]);
   }
   // Time is kept per device and added up, so a phone and a laptop used on
   // the same day both spend the one budget.
@@ -241,6 +244,19 @@ export async function start() {
 // One id per browser profile; tabs of the same browser share it (and share
 // their records through storage events, below).
 let devId = '';
+// Only one tab on a device counts time at any moment. The lease lapses in a
+// few seconds, so a closed or hidden tab hands over by itself.
+const tabId = Math.random().toString(36).slice(2);
+export function holdsClock(now = Date.now()) {
+  try {
+    const s = ls(); if (!s) return true;
+    const cur = JSON.parse(s.getItem('defence:clock') || 'null');
+    if (cur && cur.id !== tabId && now - cur.t < 2500 && now >= cur.t) return false;
+    s.setItem('defence:clock', JSON.stringify({ id: tabId, t: now }));
+    return true;
+  } catch { return true; }
+}
+
 export function deviceId() {
   if (devId) return devId;
   try {

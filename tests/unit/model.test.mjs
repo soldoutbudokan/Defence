@@ -168,3 +168,68 @@ test('overruling a typed answer re-scores that one answer', () => {
   const d = model.today();
   assert.equal(d.french, 1); assert.equal(d.frenchRight, 1);
 });
+
+test('counts: an undo sticks even when another tab still holds the old total', () => {
+  reset();
+  put(card('u1')); put(card('u2'));
+  model.rateCard(card('u1'), 'alpha'); model.rateCard(card('u2'), 'slop');
+  let d = model.today();
+  assert.deepEqual([d.feedSeen, d.alpha, d.slop], [2, 1, 1]);
+  model.unrate('u1');
+  // The other tab writes back its older, larger totals.
+  const key = 'defence:v1:days/' + d.date;
+  listeners.forEach((fn) => fn({ key, newValue: JSON.stringify({ ...d, feedSeen: 2, alpha: 1 }) }));
+  model.recount();
+  d = model.today();
+  assert.deepEqual([d.feedSeen, d.alpha, d.slop], [1, 0, 1], 'the counts follow the ratings that exist');
+  assert.equal(model.rateCard(card('u2'), 'alpha'), false, 'rating an already-rated card reports that nothing happened');
+});
+
+test('limits: can be tightened any time, loosened only on a clean day', () => {
+  reset();
+  model.saveProfile({ limits: { visitMin: 10, dayMin: 40, harshness: 'brutal' } });
+  assert.equal(model.setLimits({ visitMin: 12 }), true, 'nothing hit yet: fine');
+  assert.equal(model.setLimits({ visitMin: 10 }), true);
+  let d = model.today(); d.visits = 1; d.visitMs = 10 * 60000; d.activeMs = 10 * 60000; d.lastSeen = Date.now();
+  model.saveDay(d);
+  assert.equal(model.lockStatus().locked, true);
+  model.ignoreLock();
+  assert.equal(model.lockStatus().inGrace, true);
+  assert.equal(model.setLimits({ visitMin: 20 }), false, 'not during the grace minute');
+  assert.equal(model.setLimits({ harshness: 'gentle' }), false);
+  assert.equal(model.setLimits({ dayMin: 60 }), false);
+  assert.equal(model.profile().limits.visitMin, 10);
+  assert.equal(model.setLimits({ visitMin: 5 }), true, 'tightening is always allowed');
+});
+
+test('lock: the "visit is over" line only appears when there is no way to stay', () => {
+  for (const harshness of ['gentle', 'firm', 'brutal']) {
+    const limits = { visitMin: 10, dayMin: 400, harshness };
+    // A fresh visit later in a day with many earlier ignores.
+    const day = { ...L.newDay('2026-01-05'), visits: 3, visitMs: 10 * 60000, activeMs: 60 * 60000, ignores: 9, visitIgnores: 0 };
+    const st = L.status(day, limits);
+    assert.equal(st.canIgnore, true);
+    assert.doesNotMatch(L.lockCopy(day, limits).body, /visit is over|opens again|Come back after/i, harshness);
+    assert.doesNotMatch(L.lockCopy(day, limits).title, /Visit over|Done\. Out|Get out/i, harshness);
+  }
+});
+
+test('lock: looking at a locked page does not push back when it reopens', () => {
+  const t0 = Date.UTC(2026, 0, 5, 12);
+  let d = L.arrive(null, t0);
+  d = L.tick(d, t0 + 1000, 1000);
+  const last = d.lastSeen;
+  d = L.arrive(d, t0 + 10 * 60000);            // peeks after 10 minutes
+  assert.equal(d.newVisit, false);
+  assert.equal(d.lastSeen, last, 'the peek is not use');
+  d = L.arrive(d, t0 + 16 * 60000);            // 16 minutes after last use
+  assert.equal(d.newVisit, true, 'so the visit still ends 15 minutes after the last real use');
+});
+
+test('one clock per device: a second tab does not also count', () => {
+  const t = Date.now();
+  assert.equal(store.holdsClock(t), true);
+  mem.set('defence:clock', JSON.stringify({ id: 'another-tab', t: t + 500 }));
+  assert.equal(store.holdsClock(t + 1000), false, 'another tab ticked half a second ago');
+  assert.equal(store.holdsClock(t + 4000), true, 'it went quiet, so this tab takes over');
+});

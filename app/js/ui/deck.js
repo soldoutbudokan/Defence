@@ -117,6 +117,8 @@ export function Deck({ onToast, paused }) {
     if (slot.type === 'feed') {
       const r = dir === 'alpha' ? 'alpha' : dir === 'slop' ? 'slop' : 'skip';
       const ev = model.rateCard(slot.card, r, !!g.opened?.[slot.card.id]);
+      // Already rated in another tab or on another device: just move on.
+      if (ev === false) { onToast?.({ text: 'Already rated elsewhere' }); return; }
       setMarks((m) => ({ ...m, [slot.key]: r }));
       hist.current.push(slot);
       sfx[r](); buzz(r === 'alpha' ? [10, 30, 14] : 8);
@@ -203,7 +205,7 @@ export function Deck({ onToast, paused }) {
   useEffect(() => {
     const el = stage.current;
     if (!el) return undefined;
-    const mark = () => el.querySelectorAll('[data-scroll]').forEach((sc) => sc.classList.toggle('scrolls', sc.scrollHeight > sc.clientHeight + 2));
+    const mark = () => el.querySelectorAll('[data-scroll]').forEach((sc) => sc.classList.toggle('scrolls', sc.scrollHeight > sc.clientHeight + 6));
     mark();
     const mo = new MutationObserver(mark);
     mo.observe(el, { childList: true, subtree: true, characterData: true });
@@ -220,6 +222,8 @@ export function Deck({ onToast, paused }) {
       if (e.target.closest?.('input, textarea, select')) return;
       if (atEnd) return;
       const k = e.key;
+      // Enter and Space belong to whatever button or link has the focus.
+      if ((k === 'Enter' || k === ' ') && e.target.closest?.('button, a, [role="button"]')) return;
       if (top.type === 'feed') {
         if (k === 'ArrowRight' || k === 'l' || k === 'a') { e.preventDefault(); commit('alpha'); }
         else if (k === 'ArrowLeft' || k === 'h' || k === 's') { e.preventDefault(); commit('slop'); }

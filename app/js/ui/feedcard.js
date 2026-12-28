@@ -1,4 +1,4 @@
-import { html } from './h.js';
+import { html, useLayoutEffect, useRef, useState } from './h.js';
 import { I } from './icons.js';
 import { topicLabel } from '../data/topics.js';
 import { domainOf } from '../core/prefs.js';
@@ -25,13 +25,31 @@ export function FeedCard({ card, onRate, onOpen }) {
   const lvl = card.sure?.level;
   // Long cards get tighter type before they get a scroll.
   const len = [card.title, card.point, card.why, card.sure?.note].reduce((n, t) => n + String(t || '').length, 0);
-  const dense = len > 620 ? 'dense2' : len > 430 ? 'dense' : '';
+  const base = len > 620 ? 2 : len > 430 ? 1 : 0;
+  // ...and the type steps down further if the text still does not fit this
+  // screen. Only when the smallest step overflows does the text scroll.
+  const [step, setStep] = useState(base);
+  const [more, setMore] = useState(false);
+  const sc = useRef(null);
+  useLayoutEffect(() => {
+    const el = sc.current; if (!el) return undefined;
+    const fit = () => {
+      const over = el.scrollHeight - el.clientHeight;
+      if (over > 4 && step < 3) { setStep(step + 1); return; }
+      setMore(over > 4 && el.scrollTop + el.clientHeight < el.scrollHeight - 8);
+    };
+    fit();
+    const ro = new ResizeObserver(fit); ro.observe(el);
+    el.addEventListener('scroll', fit, { passive: true });
+    return () => { ro.disconnect(); el.removeEventListener('scroll', fit); };
+  }, [step, card.id]);
+  const dense = ['', 'dense', 'dense dense2', 'dense dense2 dense3'][step];
   return html`
     <div class="stamp alpha">Alpha</div>
     <div class="stamp slop">Slop</div>
     <div class="stamp skip">Skip</div>
     <article class=${'feed ' + dense}>
-     <div class="feed-scroll" data-scroll>
+     <div class="feed-scroll" data-scroll ref=${sc}>
       <div class="meta">
         <span class="chip" style=${{ '--tone': TONES[card.topic] }}>${topicLabel(card.topic)}</span>
         ${card.account && html`<span class="chip acct">@${String(card.account).replace(/^@/, '')}</span>`}
@@ -47,6 +65,7 @@ export function FeedCard({ card, onRate, onOpen }) {
           <span><b>${SURE[lvl]}.</b> ${card.sure.note}</span>
         </div>` : null}
      </div>
+      ${more ? html`<span class="more-hint" aria-hidden="true">more ↓</span>` : null}
       ${url ? html`
         <a class="source" href=${url} target="_blank" rel="noopener noreferrer" onClick=${onOpen} data-nodrag>
           <span class="dom">${card.sourceName || dom}<small>${card.via || (card.sourceName ? dom : OPEN[card.sourceType] || 'Open the source')}</small></span>

@@ -51,7 +51,10 @@ export function arrive(day, now) {
   } else {
     d.newVisit = false;
   }
-  d.lastSeen = now;
+  // `lastSeen` marks the last moment of use. Merely looking at the page (to
+  // find it still locked, say) is not use, so it must not push back the
+  // moment the visit is considered over.
+  if (d.newVisit) d.lastSeen = now;
   return d;
 }
 
@@ -157,7 +160,10 @@ const COPY = {
 export function lockCopy(day, limits = DEFAULT_LIMITS) {
   const st = status(day, limits);
   const set = COPY[limits.harshness] || COPY.firm;
-  const [title, body] = set[Math.min(day.ignores, set.length - 1)];
+  // The last line of each set is the hard stop; it is only ever shown when
+  // there really is no extension left.
+  const i = st.reason === 'visit' && !st.canIgnore ? set.length - 1 : Math.min(day.ignores, set.length - 2);
+  const [title, body] = set[i];
   const fill = (s) => s
     .replace('{min}', Math.round(day.activeMs / 60000))
     .replace('{n}', day.ignores)
@@ -175,3 +181,15 @@ export function lockCopy(day, limits = DEFAULT_LIMITS) {
 
 // A check is opening the app when there was nothing new to see.
 export function noteCheck(day) { return { ...day, checks: day.checks + 1 }; }
+
+// A limit may always be tightened. It may only be loosened on a day when no
+// limit has been ignored and none is currently hit: otherwise "raise the
+// limit" would be the cheapest way past the lock.
+export function mayLoosen(day, limits = DEFAULT_LIMITS) {
+  const st = status(day, limits);
+  return !day.ignores && !st.reason && !st.inGrace;
+}
+const RANK = { gentle: 0, firm: 1, brutal: 2 };
+export function isLooser(next, cur) {
+  return next.visitMin > cur.visitMin || next.dayMin > cur.dayMin || (RANK[next.harshness] ?? 1) < (RANK[cur.harshness] ?? 1);
+}

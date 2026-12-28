@@ -104,14 +104,15 @@ test('desktop: arrow keys rate, Z undoes, buttons work', async (b) => {
   assert.equal((await ratings(page)).fx01, 'alpha');
 });
 
-test('the deck ends: caught-up card, a countdown, and nothing more to swipe', async (b) => {
+test('the deck ends: caught-up card, no countdown to nothing, and nothing more to swipe', async (b) => {
   const { page } = await H.open(b, { seed: feedOnly(2), clock: T0 });
   await H.swipe(page, 'right', { ms: 0 }); await settle(page);
   await H.swipe(page, 'right', { ms: 0 }); await settle(page);
   const end = page.locator('.slot.top .end');
   await end.waitFor();
   assert.match(await end.locator('h2').textContent(), /caught up/i);
-  assert.match(await end.locator('.next .t').textContent(), /^\d+:\d\d$/);
+  assert.equal(await end.locator('.next .t').count(), 0, 'nothing is queued, so no clock counts down to nothing');
+  assert.match(await end.locator('.next').textContent(), /Nothing is waiting/);
   await H.swipe(page, 'up', { ms: 0 }); await settle(page);
   assert.equal(await end.count(), 1, 'still the end card');
   assert.equal(Object.keys(await ratings(page)).length, 2);
@@ -139,7 +140,7 @@ test('queued cards stay hidden until their 20-minute mark, then are offered once
   assert.match(await end.locator('.next').textContent(), /1 more card/);
   assert.equal(await page.getByText('Queued card one').count(), 0);
   await page.clock.fastForward(17 * MIN); await page.clock.runFor(2100);
-  await page.getByRole('button', { name: /Show 1 new/ }).click(); await settle(page);
+  await page.getByRole('button', { name: /Show 1/ }).click(); await settle(page);
   assert.equal(await topTitle(page), 'Queued card one');
   await H.swipe(page, 'right', { ms: 0 }); await settle(page);
   await page.locator('.slot.top .end').waitFor();
@@ -179,6 +180,42 @@ test('lock in: the visit limit locks, holding buys a short extension, and it esc
   await lock.waitFor();
   assert.equal(await lock.locator('#lock-phrase').count(), 1, 'third time needs the phrase typed');
   assert.ok(await lock.locator('.hold').isDisabled());
+});
+
+test('keyboard: Enter on a focused button presses that button and nothing else', async (b) => {
+  const { page } = await H.open(b, { device: H.DESKTOP, seed: feedOnly(3), clock: T0 });
+  const pages = []; page.context().on('page', (p) => pages.push(p));
+  await page.locator('.slot.top .act.slop').focus();
+  await page.keyboard.press('Enter'); await settle(page);
+  assert.deepEqual(Object.values(await ratings(page)), ['slop']);
+  assert.equal(pages.length, 0, 'the source was not opened as well');
+  await page.locator('.slot.top .act.alpha').focus();
+  await page.keyboard.press(' '); await settle(page);
+  assert.deepEqual(Object.values(await ratings(page)).sort(), ['alpha', 'slop'], 'Space on Alpha is alpha, not a skip');
+});
+
+test('lock in: raising the limit is not a way out, and a locked page left open reopens after a real break', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(3), clock: T0 });
+  await use(page, 10.5);
+  const lock = page.locator('.lock');
+  await lock.waitFor();
+  await lock.locator('.hold').dispatchEvent('pointerdown'); await page.clock.runFor(3300);
+  await lock.waitFor({ state: 'detached' });
+  // In the grace window: Settings will tighten but not loosen.
+  await page.locator('nav.tabs').getByRole('button', { name: 'Settings' }).click(); await settle(page);
+  const shown = () => page.getByRole('group', { name: 'Minutes per visit' }).locator('output').textContent();
+  const before = await shown();
+  await page.getByRole('group', { name: 'Minutes per visit' }).getByRole('button', { name: 'More' }).click(); await settle(page);
+  assert.equal(await shown(), before, 'the limit did not move');
+  assert.match(await page.locator('.view').textContent(), /only be tightened until tomorrow/);
+  await use(page, 2.5);
+  await lock.waitFor();
+  // Left open and visible, untouched: after 15 minutes without use it is a new visit.
+  await page.clock.runFor(10 * MIN);
+  assert.equal(await lock.count(), 1, 'still locked after 10 minutes');
+  await page.clock.runFor(6 * MIN);
+  await lock.waitFor({ state: 'detached' });
+  assert.equal((await day(page)).visits, 2);
 });
 
 test('lock in: time is counted across visits and the day limit survives reloads', async (b) => {
@@ -508,7 +545,7 @@ test('synced store: waits for the saved copy before writing, then round-trips', 
   await page.locator('.slot.top .end').waitFor();
   await page.evaluate((t) => window.__fakeDb.push('cards/new1', { title: 'Arrived live', point: 'A point long enough to be shown on the card body.', why: 'Because it is new.', url: 'https://example.org/n', domain: 'example.org', sourceType: 'blog', topic: 'ai', score: 0.9, addedAt: t }), T0 + 1000);
   await page.clock.runFor(1500);
-  await page.getByRole('button', { name: /Show 1 new/ }).click(); await page.clock.runFor(400);
+  await page.getByRole('button', { name: /Show 1/ }).click(); await page.clock.runFor(400);
   assert.equal(await topTitle(page), 'Arrived live');
   await ctx.close();
 });

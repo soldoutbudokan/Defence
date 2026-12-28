@@ -66,9 +66,11 @@ export function AccountEditor({ withStats }) {
 
 export function LimitsEditor() {
   const p = model.profile();
-  const set = (patch) => model.saveProfile({ limits: { ...p.limits, ...patch } });
-  const harsh = { gentle: 'A reminder. One tap to keep going.', firm: 'Hold to stay, then type a sentence. Each ignore buys less time.', brutal: 'Blunt, two ignores a visit, and no way past the daily limit.' };
+  const [refused, setRefused] = useState(false);
+  const set = (patch) => setRefused(!model.setLimits(patch));
+  const harsh = { gentle: 'Hold to stay; six chances a visit, each buying less time.', firm: 'Hold to stay, then type a sentence. Four chances a visit.', brutal: 'Blunt, two chances a visit, and no way past the daily limit.' };
   return html`
+    ${refused || !model.mayLoosenLimits() ? html`<div class="hint" role="status">You’ve hit or ignored a limit today, so limits can only be tightened until tomorrow.</div>` : null}
     <div class="row"><div class="grow"><div class="t">Per visit</div><div class="d">Leaving for under 15 minutes doesn’t reset it.</div></div>
       <${Stepper} value=${p.limits.visitMin} min=${3} max=${30} unit="min" label="Minutes per visit" onChange=${(v) => set({ visitMin: v, dayMin: Math.max(p.limits.dayMin, v) })} /></div>
     <div class="row"><div class="grow"><div class="t">Per day</div><div class="d">Every visit on every device counts.</div></div>

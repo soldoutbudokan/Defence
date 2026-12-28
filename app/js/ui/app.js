@@ -2,7 +2,7 @@ import { html, useState, useEffect, useRef, useStore, cx } from './h.js';
 import { I } from './icons.js';
 import * as store from '../core/store.js';
 import * as model from '../core/model.js';
-import { IDLE_MS } from '../core/lockin.js';
+import { IDLE_MS, VISIT_GAP_MS } from '../core/lockin.js';
 import { configureFx, sfx } from './fx.js';
 import { Deck } from './deck.js';
 import { Lock } from './lock.js';
@@ -80,8 +80,14 @@ export function App() {
       const dt = now - lastTick.current;
       lastTick.current = now;
       if (document.visibilityState !== 'visible') return;
+      model.recount(now);
+      if (model.lockStatus().locked) {
+        // A locked page left open reopens by itself once the break is long enough.
+        if (model.lockStatus().reason === 'visit' && now - (model.today(now).lastSeen || 0) > VISIT_GAP_MS) arrive();
+        return;
+      }
       if (now - lastInput.current > IDLE_MS) return;
-      if (model.lockStatus().locked) return;
+      if (!store.holdsClock(now)) return;
       model.tick(now, dt);
     }, 1000);
     return () => {
@@ -164,7 +170,7 @@ export function App() {
       <aside class="aside"><${Aside} lock=${lock} day=${d} st=${st} due=${due} goto=${setTab} /></aside>
       <nav class="tabs" aria-label="Sections">${nav()}</nav>
      </div>
-      ${toast && html`
+      ${toast && !locked && html`
         <div class=${cx('toast', toast.gold && 'gold')} role="status">
           ${toast.text}
           ${toast.undo ? html`<button onClick=${() => { toast.undo(); setToast(null); }}>Undo</button>` : null}
