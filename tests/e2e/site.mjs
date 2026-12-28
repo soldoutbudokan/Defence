@@ -91,13 +91,23 @@ test('an unconnected device says so, and the key can be copied from a connected 
   await one.page.locator('#gh-repo').fill('me/defence-data');
   await one.page.locator('#gh-key').fill(TOKEN);
   await one.page.getByRole('button', { name: 'Connect', exact: true }).click();
-  await one.page.getByText('Connected and syncing').waitFor();
+  await one.page.locator('h3', { hasText: 'Synced' }).waitFor();
+  await one.page.locator('.topbar .syncmark.ok').waitFor();
+  await one.page.getByText('Only this device so far').waitFor();
   await one.page.getByRole('button', { name: 'Copy key' }).click();
   await one.page.getByRole('button', { name: 'Copied' }).waitFor();
   assert.equal(await one.page.evaluate(() => navigator.clipboard.readText()), TOKEN);
   await one.page.locator('.tabs .tab').first().click();
   await one.page.locator('.slot.top .feed').waitFor();
   assert.equal(await one.page.locator('.strip').count(), 0);
+  await one.page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await until(() => Object.keys(hub.docs('app/state.json')).some((k) => k.startsWith('state/device-')), 'the first device is listed');
+
+  const two = await open(b, { hub, device: H.DESKTOP });
+  await connect(two.page);
+  await two.page.locator('.rail .syncmark.ok').click();
+  await two.page.locator('.device').nth(1).waitFor();
+  assert.match(await two.page.locator('.device').nth(1).innerText(), /Used in the last few minutes/);
 });
 
 test('a wrong key and a public repository are both refused, in words', async (b) => {

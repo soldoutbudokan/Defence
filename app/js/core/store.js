@@ -312,7 +312,7 @@ function githubBackend(cfg) {
     }
     return take(cols, r.docs);
   }
-  function good() { retry = 0; if (status.sync !== 'ok') { status.sync = 'ok'; status.error = ''; emit(); } }
+  function good() { retry = 0; status.syncedAt = Date.now(); if (status.sync !== 'ok') { status.sync = 'ok'; status.error = ''; emit(); } }
   function bad(e) {
     status.sync = e?.code === 'offline' || e?.code === 'busy' ? 'offline' : 'error';
     status.code = e?.code || 'error';
@@ -415,11 +415,28 @@ export async function connect(repoText, token) {
   await flush();
 }
 
+// Each connected device leaves its name and when it was last used, so the
+// settings can show which ones share this feed.
+const HERE_EVERY = 10 * 60000;
+export function noteDevice(name, now = Date.now()) {
+  if (status.mode !== 'github') return;
+  const path = 'state/device-' + deviceId();
+  const was = docs.get(path);
+  if (was && was.name === name && now - was.at < HERE_EVERY) return;
+  set(path, { name, at: now });
+}
+export function devices() {
+  return list('state').filter(([id, d]) => id.startsWith('device-') && d && d.at)
+    .map(([id, d]) => ({ id: id.slice(7), name: String(d.name || 'Another device'), at: d.at, here: id.slice(7) === deviceId() }))
+    .sort((a, b) => (b.here - a.here) || (b.at - a.at));
+}
+
 // The key this device uses, so it can be copied to the person's other devices.
 export const connectionKey = () => readConf()?.token || '';
 
 // Forgets the key. What is on this device stays; the repository is untouched.
 export async function disconnect() {
+  remove('state/device-' + deviceId());
   try { await flush(); } catch { /* leaving anyway */ }
   gh.writeConfig(ls(), null);
   try { ls()?.removeItem(DIRTY); } catch { /* fine */ }

@@ -151,6 +151,20 @@ test('drill progress from two devices: the skill practised last wins, xp never d
   assert.equal(m.xp, 500); assert.deepEqual([m.streak.n, m.streak.best], [5, 9]);
 });
 
+test('each connected device is listed, and leaves the list when it disconnects', async () => {
+  const hub = fakeGitHub();
+  const a = await device(hub); await a.start(); await a.connect('me/data', TOKEN);
+  a.noteDevice('iPhone, app', 1000); await a.flush();
+  const b = await device(hub); await b.start(); await b.connect('me/data', TOKEN);
+  b.noteDevice('Mac, Chrome', 2000); await b.flush();
+  assert.deepEqual(b.devices().map((d) => [d.name, d.here]), [['Mac, Chrome', true], ['iPhone, app', false]]);
+  const puts = hub.puts.length;
+  b.noteDevice('Mac, Chrome', 3000); await b.flush();
+  assert.equal(hub.puts.length, puts, 'not saved again within ten minutes');
+  b.remove('state/device-' + b.deviceId()); await b.flush();
+  assert.equal(Object.keys(hub.docs('app/state.json')).filter((k) => k.includes('device-')).length, 1);
+});
+
 test('a repository made public after connecting gets nothing more', async () => {
   const opts = { isPrivate: true };
   const hub = fakeGitHub(opts); const storage = new Map();

@@ -7,7 +7,7 @@ import { configureFx, sfx } from './fx.js';
 import { Deck } from './deck.js';
 import { Lock } from './lock.js';
 import { Onboarding, Caught } from './onboarding.js';
-import { needsHomeScreen, ConnectStrip } from './connect.js';
+import { needsHomeScreen, ConnectStrip, SyncMark, deviceName } from './connect.js';
 import { TrainView } from './train.js';
 import { AccountsView } from './accounts.js';
 import { ScoreView } from './score.js';
@@ -82,6 +82,7 @@ export function App() {
       const now = Date.now();
       lastTick.current = now; lastInput.current = now;
       const d = model.arrive(now);
+      store.noteDevice(deviceName(), now);
       const deck = model.currentDeck(now);
       if (deck.feedCount === 0) model.bumpDay({ checks: 1 });
       if (d.newVisit) setDeckKey((k) => k + 1);
@@ -111,6 +112,10 @@ export function App() {
       clearInterval(t);
     };
   }, [booted, onboarded]);
+
+  // Connecting happens mid-visit, so say so then as well.
+  const joined = store.status.mode === 'github' && booted && onboarded;
+  useEffect(() => { if (joined) store.noteDevice(deviceName()); }, [joined]);
 
   // Re-render every second so the budget ring and lock state stay current.
   const [, force] = useState(0);
@@ -162,12 +167,13 @@ export function App() {
      <div class="behind" inert=${locked} aria-hidden=${locked ? 'true' : null}>
       <header class="topbar">
         <div class="brand"><${I.logo} />Defence</div>
+        <${SyncMark} goto=${setTab} />
         <span class="spacer"></span>
         <${StreakPill} st=${st} />
         <${Budget} lock=${lock} day=${d} limits=${p.limits} />
       </header>
       <nav class="rail" aria-label="Sections">
-        <div class="brand"><${I.logo} />Defence</div>
+        <div class="top"><div class="brand"><${I.logo} />Defence</div><${SyncMark} goto=${setTab} /></div>
         ${nav()}
         <div class="keys">
           <div><kbd>→</kbd> alpha <kbd>←</kbd> slop</div>

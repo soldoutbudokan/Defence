@@ -1,6 +1,8 @@
 // Connecting this device to the private repository that holds the feed.
 
-import { html, useState } from './h.js';
+import { html, useState, useNow } from './h.js';
+import { I } from './icons.js';
+import { clockTime } from '../core/dates.js';
 import * as store from '../core/store.js';
 import { newKeyUrl, newRepoUrl, parseRepo, looksLikeKey } from '../core/github.js';
 
@@ -8,6 +10,27 @@ const standalone = () => window.navigator.standalone === true || !!window.matchM
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 // An iPhone keeps a home-screen app's storage apart from Safari's.
 export const needsHomeScreen = () => !window.claude?.use && isIOS() && !standalone();
+
+export function deviceName(ua = navigator.userAgent, touch = navigator.maxTouchPoints) {
+  const what = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) || (/Macintosh/.test(ua) && touch > 1) ? 'iPad' : /Android/.test(ua) ? 'Android phone'
+    : /Macintosh/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows PC' : /Linux|CrOS/.test(ua) ? 'Computer' : 'Device';
+  const where = standalone() ? 'app' : /Edg/.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Chrome|CriOS/.test(ua) ? 'Chrome' : /Safari/.test(ua) ? 'Safari' : 'browser';
+  return `${what}, ${where}`;
+}
+function lastHere(at, now) {
+  const min = Math.floor((now - at) / 60000);
+  if (min < 15) return 'in the last few minutes';
+  if (new Date(at).toDateString() === new Date(now).toDateString()) return `today, ${clockTime(at)}`;
+  return new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+// A small mark beside the name on every page: this device is saving.
+export function SyncMark({ goto }) {
+  const { mode, sync } = store.status;
+  if (mode !== 'github' || sync === 'error') return null;
+  const label = sync === 'ok' ? 'Synced' : sync === 'offline' ? 'Offline. Changes wait on this device.' : 'Checking…';
+  return html`<button class=${'syncmark ' + sync} title=${label} aria-label=${label} onClick=${() => goto('settings')}>${sync === 'ok' ? html`<${I.cloud} />` : html`<${I.cloudoff} />`}</button>`;
+}
 
 // On GitHub Pages the address names the owner: <owner>.github.io.
 const guessOwner = () => (location.hostname.match(/^([a-z0-9-]+)\.github\.io$/i) || [])[1] || '';
@@ -19,11 +42,15 @@ export function ConnectionPanel() {
     try { await navigator.clipboard.writeText(store.connectionKey()); setCopied('yes'); } catch { setCopied('no'); }
   };
   const s = store.status.sync;
+  const now = useNow(5000);
+  const list = store.devices();
+  const alone = list.every((d) => d.here);
   return html`
     <div class="panel">
-      <div class="row" style="min-height:0;border:0;padding:0"><div class="grow"><h3>${s === 'ok' ? 'Connected and syncing' : s === 'offline' ? 'Offline for now' : 'Checking your feed…'}</h3><p class="hint">${store.connection()?.repo}, private</p></div>
+      <div class="row" style="min-height:0;border:0;padding:0"><div class="grow"><h3>${s === 'ok' ? 'Synced' : s === 'offline' ? 'Offline for now' : 'Checking your feed…'}</h3><p class="hint">${s === 'ok' && store.status.syncedAt ? `Last checked ${clockTime(store.status.syncedAt)}. ` : ''}Saved in ${store.connection()?.repo}, private.</p></div>
         <button class="btn small quiet" onClick=${() => store.disconnect()}>Disconnect</button></div>
-      <div class="row" style="flex-wrap:wrap;padding-bottom:0"><div class="grow"><div class="t">Add another device</div><div class="d">Open Defence there, go to Settings, and paste this key. Treat it like a password.</div></div>
+      ${list.map((d) => html`<div class="row device" key=${d.id}><div class="grow"><div class="t">${d.name}</div></div><div class="d">${d.here ? 'This device' : `Used ${lastHere(d.at, now)}`}</div></div>`)}
+      <div class="row" style="flex-wrap:wrap;padding-bottom:0"><div class="grow"><div class="t">${alone ? 'Only this device so far' : 'Add another device'}</div><div class="d">Open Defence there, go to Settings, and paste this key. Treat it like a password.</div></div>
         <button class="btn small" onClick=${copy}>${copied === 'yes' ? 'Copied' : 'Copy key'}</button></div>
       ${copied === 'no' ? html`<div class="err" role="alert">This browser didn’t allow copying. Make a second key on the other device instead.</div>` : null}
     </div>`;
