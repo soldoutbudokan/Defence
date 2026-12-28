@@ -1,6 +1,6 @@
 // Spaced repetition: a few due facts per window, graded Again/Hard/Good/Easy.
 
-import { html, useState, useMemo, useEffect, cx } from '../ui/h.js';
+import { html, useState, useMemo, useEffect, useLayoutEffect, cx } from '../ui/h.js';
 import { I } from '../ui/icons.js';
 import * as model from '../core/model.js';
 import * as fsrs from '../core/fsrs.js';
@@ -30,7 +30,7 @@ export function SrsDrill({ active, next, count = PER_CARD }) {
     setI(i + 1);
   };
   useEnter(() => (done ? next() : reveal()), active && !shown);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active || !shown) return undefined;
     const key = (e) => { const n = Number(e.key); if (n >= 1 && n <= 4) { e.preventDefault(); grade(n); } else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); grade(3); } };
     window.addEventListener('keydown', key);

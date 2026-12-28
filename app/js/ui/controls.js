@@ -95,8 +95,10 @@ export function ImportFacts() {
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState('');
   const file = useRef(null);
+  const [found, setFound] = useState(null);       // a parsed file waiting for a yes
   const n = model.factCount();
   const finish = (res) => {
+    setFound(null);
     const cards = toSrsCards(res.facts, Date.now());
     const r = model.importFacts(cards);
     setMsg({ ok: true, text: `${r.added} facts added${r.skipped ? `, ${r.skipped} already here` : ''}${res.stats.withHistory ? `. ${res.stats.withHistory} kept their review history` : ''}${res.stats.warnings?.length ? `. Note: ${res.stats.warnings[0]}` : ''}.` });
@@ -107,7 +109,7 @@ export function ImportFacts() {
     try {
       const res = await importFile(f.name, await f.arrayBuffer());
       if (!res.facts.length) setMsg({ ok: false, text: 'No flashcards found in that file. Export “RemNote (Complete)” from Settings › Export and pick the .zip.' });
-      else finish(res);
+      else setFound(res);
     } catch (err) { setMsg({ ok: false, text: 'Couldn’t read that file: ' + (err?.message || err) }); }
     setBusy(false); e.target.value = '';
   };
@@ -125,5 +127,22 @@ export function ImportFacts() {
     </div>
     <textarea class="field" id="paste-facts" rows="3" style="font-size:15px;font-weight:500" placeholder=${'…or paste cards, one per line:\ncapital of Mali >> Bamako\nThe {{mitochondria}} is the powerhouse of the cell'} value=${text} onInput=${(e) => setText(e.target.value)}></textarea>
     ${text.trim() ? html`<button class="btn small" onClick=${onPaste}>Add pasted cards</button>` : null}
-    ${msg ? html`<div class=${msg.ok ? 'okmsg' : 'err'} role="status">${msg.text}</div>` : null}`;
+    ${found ? html`
+      <div class="preview" role="status">
+        <b>Found ${found.facts.length} ${found.facts.length === 1 ? 'card' : 'cards'}${found.stats.withHistory ? `, ${found.stats.withHistory} with review history` : ''}.</b>
+        ${found.facts.slice(0, 3).map((f) => html`<p><span>${clip(f.front)}</span><i>→</i><span>${clip(f.back)}</span></p>`)}
+        ${found.stats.warnings?.length ? html`<small>${found.stats.warnings[0]}</small>` : null}
+        <div class="row" style="border:0;padding:0;min-height:0"><button class="btn small" onClick=${() => finish(found)}>Add ${found.facts.length}</button><button class="btn small quiet" onClick=${() => setFound(null)}>Cancel</button></div>
+      </div>` : null}
+    ${msg ? html`<div class=${msg.ok ? 'okmsg' : 'err'} role="status">${msg.text}</div>` : null}
+    ${n && !found ? html`<${RemoveFacts} n=${n} />` : null}`;
+}
+
+const clip = (t) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > 70 ? s.slice(0, 69) + '…' : s; };
+
+function RemoveFacts({ n }) {
+  const [sure, setSure] = useState(false);
+  return sure
+    ? html`<div class="row" style="border:0;padding:0;min-height:0"><span class="d grow">Remove all ${n} facts and their schedules?</span><button class="btn small" onClick=${() => { model.deleteAllFacts(); setSure(false); }}>Remove</button><button class="btn small quiet" onClick=${() => setSure(false)}>Keep</button></div>`
+    : html`<button class="linkish" style="align-self:flex-start" onClick=${() => setSure(true)}>Remove all facts</button>`;
 }

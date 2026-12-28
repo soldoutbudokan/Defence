@@ -1,0 +1,84 @@
+# Copy this file to .github/workflows/scan.yml in your PRIVATE data repository.
+#
+# The data repository needs:
+#   accounts.json            a JSON array of X handles, e.g. ["example_one", "example_two"]
+#   secrets X_AUTH_TOKEN     the burner account's `auth_token` cookie
+#           X_CT0            the burner account's `ct0` cookie
+#   variable DEFENCE_REF     (optional) branch, tag or commit of the public code repo to run.
+#                            The code runs with your cookies: pinning this to a commit SHA you have
+#                            read is the safe choice. Defaults to `main`.
+#
+# The log of this workflow contains only counts and status words, never handles or post text.
+name: scan
+
+on:
+  schedule:
+    - cron: '23 11,23 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scan
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the data repository
+        uses: actions/checkout@v4
+
+      - name: Check out the code
+        uses: actions/checkout@v4
+        with:
+          repository: soldoutbudokan/Defence
+          ref: ${{ vars.DEFENCE_REF || 'main' }}
+          path: code
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the browser
+        working-directory: code
+        run: |
+          npm i playwright@1 --no-save --no-audit --no-fund
+          npx playwright@1 install --with-deps chromium
+
+      - name: Keep the previous scan
+        run: |
+          mkdir -p scans
+          if [ -f scans/latest.json ]; then mv scans/latest.json scans/previous.json; fi
+
+      - name: Scan
+        env:
+          X_AUTH_TOKEN: ${{ secrets.X_AUTH_TOKEN }}
+          X_CT0: ${{ secrets.X_CT0 }}
+        run: node code/pipeline/x/scan.mjs --accounts accounts.json --out scans/latest.json --budget-min 9
+
+      - name: Dated copy, drop copies older than 7 days
+        run: |
+          cp scans/latest.json "scans/$(date -u +%Y-%m-%dT%H%M).json"
+          cutoff="$(date -u -d '7 days ago' +%Y-%m-%d)"
+          for f in scans/20*.json; do
+            [ -e "$f" ] || continue
+            day="$(basename "$f" | cut -c1-10)"
+            if [[ "$day" < "$cutoff" ]]; then rm -f "$f"; fi
+          done
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A scans
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+          else
+            git commit -m "Update data"
+            git push
+          fi

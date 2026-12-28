@@ -19,7 +19,7 @@ export function Aside({ lock, day, st, due, goto }) {
       <p class="hint">${mins} of ${p.limits.dayMin} minutes, ${day.visits} ${day.visits === 1 ? 'visit' : 'visits'}. Next refresh about ${clockTime(next)}.</p>
     </div>
     <div class="panel">
-      <div class="row" style="min-height:0"><h3 class="grow">${st.n}-day streak</h3><span class=${st.doneToday ? 'pill hot' : 'pill dim'}><${I.flame} />${st.doneToday ? 'kept' : 'open'}</span></div>
+      <div class="row" style="min-height:0"><h3 class="grow">${st.n ? `${st.n}-day streak` : 'No streak yet'}</h3><span class=${st.doneToday ? 'pill hot' : 'pill dim'}><${I.flame} />${st.doneToday ? 'kept' : 'open'}</span></div>
       <p class="hint">${day.alpha} alpha of ${day.feedSeen} cards today. ${due} ${due === 1 ? 'fact' : 'facts'} due.</p>
     </div>
     ${digest ? html`

@@ -30,7 +30,7 @@ export function App() {
   const lastInput = useRef(Date.now());
   const lastTick = useRef(Date.now());
   const wasLocked = useRef(false);
-  const booted = store.status.mode !== 'starting';
+  const booted = store.status.ready;
   const onboarded = model.isOnboarded();
   const p = model.profile();
   configureFx({ sound: p.sound, haptics: p.haptics });
@@ -121,7 +121,7 @@ export function App() {
   const digest = model.digests()[0];
   const digestNew = digest && digest.date === d.date && !(d.digestSeen);
   const nav = (cls) => TABS.map((t) => html`
-    <button key=${t.id} class="tab" aria-current=${tab === t.id ? 'page' : null} onClick=${() => { setTab(t.id); sfx.tap(); }}>
+    <button key=${t.id} class="tab" aria-current=${tab === t.id ? 'page' : null} onClick=${(e) => { setTab(t.id); sfx.tap(); e.currentTarget.blur(); }}>
       <${t.icon} />${t.label}${t.id === 'accounts' && digestNew ? html`<i class="dot"></i>` : null}
     </button>`);
 

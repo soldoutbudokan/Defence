@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Defence: X interception</title>
+<style>
+  :root { color-scheme: light dark; --bg: #e6e9f2; --card: #fbfbf8; --ink: #141b26; --ink2: #56607a; --line: #d5dae6; --gold: #f0b33c; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0c1219; --card: #161e29; --ink: #eef1f6; --ink2: #9aa5b8; --line: #263142; } }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; min-width: 340px; }
+  main { max-width: 520px; margin: 0 auto; padding: 20px 16px 28px; display: grid; gap: 14px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -.02em; } p { margin: 0; color: var(--ink2); }
+  section { background: var(--card); border-radius: 18px; padding: 16px; display: grid; gap: 10px; }
+  label { font-weight: 700; display: grid; gap: 6px; } label.row { grid-template-columns: 1fr auto; align-items: center; font-weight: 600; }
+  label small { font-weight: 400; color: var(--ink2); }
+  input[type=url] { font: inherit; padding: 11px 12px; border-radius: 12px; border: 2px solid var(--line); background: transparent; color: inherit; width: 100%; box-sizing: border-box; }
+  input[type=url]:focus-visible { outline: none; border-color: var(--ink); }
+  input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--ink); }
+  button { font: inherit; font-weight: 700; padding: 10px 16px; border-radius: 999px; border: 0; background: var(--ink); color: var(--card); cursor: pointer; }
+  button.quiet { background: transparent; color: var(--ink2); border: 2px solid var(--line); }
+  .num { font-size: 34px; font-weight: 800; letter-spacing: -.03em; line-height: 1; } .row2 { display: flex; gap: 22px; align-items: flex-end; }
+  #status { min-height: 1.5em; font-weight: 600; } .warn { color: #b4541a; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; } td { padding: 5px 0; border-top: 1px solid var(--line); } td:last-child { text-align: right; color: var(--ink2); }
+</style></head>
+<body><main>
+  <h1>Defence: X interception</h1>
+  <section>
+    <label>Where your Defence feed lives
+      <input id="appUrl" type="url" placeholder="https://claude.ai/…" spellcheck="false" autocomplete="off">
+      <small>Paste the address you open Defence at. Until this is set, nothing is redirected.</small></label>
+    <div><button id="save">Save</button></div>
+    <p id="status" role="status"></p>
+  </section>
+  <section>
+    <div class="row2"><div><div class="num" id="today">0</div><p>sent to Defence today</p></div><div><div class="num" id="total">0</div><p>in total</p></div></div>
+  </section>
+  <section>
+    <label class="row"><span>Interception on</span><input id="enabled" type="checkbox"></label>
+    <label class="row"><span>Let profile pages open<br><small>Off sends profiles to Defence too. Single posts always open.</small></span><input id="allowProfiles" type="checkbox"></label>
+    <label class="row"><span>Let search open<br><small>Search results scroll like a feed, so this is off by default.</small></span><input id="allowSearch" type="checkbox"></label>
+    <div><button class="quiet" id="pause">I need X itself for 10 minutes</button> <span id="paused"></span></div>
+  </section>
+  <section>
+    <table>
+      <tr><td>A single post (x.com/name/status/…)</td><td>opens</td></tr>
+      <tr><td>Home, For you, Following</td><td>Defence</td></tr>
+      <tr><td>Explore, trends, search</td><td>Defence</td></tr>
+      <tr><td>Notifications</td><td>Defence</td></tr>
+      <tr><td>Messages, settings, posting</td><td>opens</td></tr>
+    </table>
+  </section>
+</main><script src="rules.js"></script><script src="options.js"></script></body></html>

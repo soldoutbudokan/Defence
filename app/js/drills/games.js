@@ -1,7 +1,7 @@
 // Brain games: short rounds with instant feedback. One game per deck slot,
 // rotating, each with its own adaptive level.
 
-import { html, useState, useMemo, useEffect, useRef, cx } from '../ui/h.js';
+import { html, useState, useMemo, useEffect, useLayoutEffect, useRef, cx } from '../ui/h.js';
 import { I } from '../ui/icons.js';
 import * as model from '../core/model.js';
 import { GAMES, describeLevel } from '../core/games.js';
@@ -243,7 +243,7 @@ function ReflexView({ round, active, onResult, advance }) {
     const ms = performance.now() - shownAt.current;
     record(trial.go ? { ok: true, ms } : { ok: false, ms });
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active || stroop) return undefined;
     const key = (e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) tapPad(); } };
     window.addEventListener('keydown', key);

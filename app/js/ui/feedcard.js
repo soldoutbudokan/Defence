@@ -11,6 +11,7 @@ export const TONES = {
 };
 
 const TYPE = { paper: 'Paper', blog: 'Blog', news: 'News', hn: 'Hacker News', x: 'X post', release: 'Release', data: 'Data', video: 'Talk', thread: 'Thread' };
+const OPEN = { paper: 'Read the paper', blog: 'Read the post', news: 'Read the article', hn: 'Open the discussion', x: 'Open the post', release: 'Read the release notes', data: 'See the data', video: 'Watch the talk', thread: 'Open the thread' };
 export const SURE = [null, 'Early signal', 'Contested', 'Probably right', 'Well established'];
 
 // Only https links are ever made clickable; everything from the feed agent is
@@ -44,7 +45,7 @@ export function FeedCard({ card, onRate, onOpen }) {
       <div class="grow"></div>
       ${url ? html`
         <a class="source" href=${url} target="_blank" rel="noopener noreferrer" onClick=${onOpen} data-nodrag>
-          <span class="dom">${card.sourceName || dom}<small>${card.via || dom}</small></span>
+          <span class="dom">${card.sourceName || dom}<small>${card.via || (card.sourceName ? dom : OPEN[card.sourceType] || 'Open the source')}</small></span>
           <${I.ext} />
         </a>` : html`<div class="source"><span class="dom">${card.sourceName || 'No link'}<small>Source link missing</small></span></div>`}
     </article>

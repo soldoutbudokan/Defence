@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Defence: X interception",
+  "version": "1.0.0",
+  "description": "Single posts on X still open. The home feed, Explore and notifications go to your Defence feed instead.",
+  "permissions": ["storage", "webNavigation", "tabs"],
+  "host_permissions": ["*://x.com/*", "*://twitter.com/*", "*://mobile.twitter.com/*", "*://mobile.x.com/*"],
+  "background": { "service_worker": "background.js", "scripts": ["rules.js", "background.js"] },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "action": { "default_title": "Defence", "default_popup": "options.html" },
+  "icons": { "128": "icon-128.png", "48": "icon-48.png" },
+  "browser_specific_settings": { "gecko": { "id": "defence-intercept@local", "strict_min_version": "121.0" } }
+}

@@ -1,7 +1,7 @@
 // Shared furniture for every drill card: header with level and streak,
 // verdict strip, number pad, and the keyboard helper.
 
-import { html, useEffect, useRef, useState, cx } from '../ui/h.js';
+import { html, useEffect, useLayoutEffect, useRef, useState, cx } from '../ui/h.js';
 import { I } from '../ui/icons.js';
 import * as model from '../core/model.js';
 import { levelOf, levelProgress } from '../core/adaptive.js';
@@ -67,7 +67,7 @@ export function NumPad({ value, onChange, onSubmit, allowNeg, allowDot, unit, st
     if (value.replace(/[-.]/g, '').length >= max) return;
     onChange(value + k);
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return undefined;
     const key = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -92,7 +92,7 @@ export function NumPad({ value, onChange, onSubmit, allowNeg, allowDot, unit, st
 
 // Number keys 1-9 pick an option; used by multiple-choice drills.
 export function useOptionKeys(n, pick, active) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return undefined;
     const key = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input, textarea')) return;
@@ -105,7 +105,7 @@ export function useOptionKeys(n, pick, active) {
 }
 
 export function useEnter(fn, active) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return undefined;
     const key = (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest?.('input, textarea, button, a')) { e.preventDefault(); fn(); } };
     window.addEventListener('keydown', key);

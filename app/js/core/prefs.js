@@ -54,20 +54,26 @@ export function featureWeight(model, f) {
 export function predict(model, card) {
   const base = typeof card.score === 'number' ? Math.min(0.95, Math.max(0.05, card.score)) : 0.6;
   let x = logit(base);
-  for (const f of featuresOf(card)) x += 0.6 * featureWeight(model, f);
+  for (const f of featuresOf(card)) x += 0.8 * featureWeight(model, f);
   return sigmoid(x);
 }
 
-// A card is held back only on real evidence: some feature has at least
-// 4 ratings and the prediction is clearly bad.
+// A card is held back when your own ratings say so clearly, whatever score the
+// curator gave it: its source or account has been rated at least 4 times and
+// almost never alpha, or (a higher bar, since these are broad) its topic or
+// type has at least 8 ratings and almost never alpha.
 export function heldBack(model, card) {
-  const p = predict(model, card);
-  if (p >= 0.25) return null;
   const strong = featuresOf(card)
-    .map((f) => ({ f, e: model.feats[f], w: featureWeight(model, f) }))
-    .filter((x) => x.e && x.e.n >= 4 && x.w < -0.5)
-    .sort((a, b) => a.w - b.w)[0];
-  return strong ? { p, because: strong.f } : null;
+    .map((f) => {
+      const e = model.feats[f];
+      if (!e) return null;
+      const narrow = f.startsWith('src:') || f.startsWith('acct:');
+      const rate = (e.a + 1) / (e.a + e.s + 2);
+      return e.n >= (narrow ? 4 : 8) && rate <= (narrow ? 0.2 : 0.15) ? { f, rate } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.rate - b.rate)[0];
+  return strong ? { p: predict(model, card), because: strong.f } : null;
 }
 
 export function rank(model, cards) {

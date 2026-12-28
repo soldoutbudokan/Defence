@@ -192,6 +192,7 @@ export function unseenFeed(now = Date.now()) {
   const rated = new Set(store.list('ratings').map(([id]) => id));
   const muted = new Set(profile().accounts.filter((a) => a.muted).map((a) => a.handle.toLowerCase()));
   const fresh = allCards().filter((c) => !rated.has(c.id)
+    && (c.addedAt || 0) <= now
     && (now - (c.addedAt || 0)) < MAX_AGE_MS
     && !(c.account && muted.has(String(c.account).toLowerCase().replace(/^@/, ''))));
   return prefs.rank(prefModel(), fresh);
@@ -217,9 +218,18 @@ export function feedMeta() { return store.get('meta/feed') || null; }
 // When the next batch is expected: the agent's own word if it gave one and it
 // is still in the future, otherwise the next 20-minute mark.
 export function nextRefreshAt(now = Date.now()) {
+  const q = queued(now);
+  if (q.length) return q[0];
   const m = feedMeta();
   if (m?.nextRunAt && m.nextRunAt > now) return m.nextRunAt;
   return nextWindowAt(now);
+}
+
+// Release times of cards the agent has already vetted but that are held for a
+// later 20-minute mark. Soonest first.
+export function queued(now = Date.now()) {
+  const rated = new Set(store.list('ratings').map(([id]) => id));
+  return allCards().filter((c) => (c.addedAt || 0) > now && !rated.has(c.id)).map((c) => c.addedAt).sort((a, b) => a - b);
 }
 
 export function currentDeck(now = Date.now()) {

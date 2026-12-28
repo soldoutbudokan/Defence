@@ -24,6 +24,7 @@ export function Deck({ onToast, paused }) {
   const [index, setIndex] = useState(0);
   const [marks, setMarks] = useState({});           // slot key -> 'alpha' | 'slop' | 'done'
   const stage = useRef(null);
+  const ghosts = useRef(null);
   const g = useRef({}).current;                     // gesture state
   const hist = useRef([]);
 
@@ -34,12 +35,21 @@ export function Deck({ onToast, paused }) {
 
   // On the end card, fresh cards may arrive (or a new window may open).
   const fresh = atEnd ? model.currentDeck() : null;
-  const reload = () => { setQueue(model.currentDeck()); setIndex(0); setMarks({}); hist.current = []; };
+  const reload = () => { g.committed = null; setQueue(model.currentDeck()); setIndex(0); setMarks({}); hist.current = []; };
 
+  // After a card leaves, the one beneath is promoted: it grows from where the
+  // under-card sat to full size. It is live from the first frame, so the next
+  // swipe never waits for the last one's exit.
   useLayoutEffect(() => {
     const el = stage.current; if (!el) return;
     el.style.setProperty('--p', '0');
-    el.classList.remove('advancing', 'settling');
+    el.classList.remove('settling');
+    const t = el.querySelector('.slot.top');
+    if (t && g.from != null) {
+      const f = g.from;
+      t.animate([{ transform: `scale(${0.93 + 0.07 * f}) translateY(${(1 - f) * 16}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.9,.3,1)' });
+    }
+    g.from = null;
   }, [index, queue]);
 
   const topEl = () => stage.current?.querySelector('.slot.top');
@@ -76,23 +86,30 @@ export function Deck({ onToast, paused }) {
     el.animate([{ transform: from }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,1.35,.4,1)' });
   }
 
-  // Throws the top card away in `dir` and then advances.
+  // Throws the top card away in `dir`. The real card is replaced at once by
+  // the next one; what flies off is a copy, so nothing blocks on the animation.
   function commit(dir, velocity = 0) {
-    if (g.busy || atEnd) return;
+    if (atEnd || g.committed === top.key) return;
     const el = topEl(); if (!el) return;
-    g.busy = true;
+    g.committed = top.key;
     const w = stage.current.offsetWidth, h = stage.current.offsetHeight;
     const cur = el.style.transform || 'translate3d(0,0,0) rotate(0deg)';
     const to = dir === 'alpha' ? `translate3d(${w * 1.35}px, ${-h * 0.06}px, 0) rotate(22deg)`
       : dir === 'slop' ? `translate3d(${-w * 1.35}px, ${-h * 0.06}px, 0) rotate(-22deg)`
         : `translate3d(0, ${-h * 1.15}px, 0) rotate(0deg)`;
     const dur = Math.max(170, Math.min(330, 300 - Math.abs(velocity) * 90));
-    stage.current.classList.add('advancing');
-    stage.current.style.setProperty('--p', '1');
     if (top.type === 'feed') for (const s of el.querySelectorAll('.stamp')) s.style.opacity = s.classList.contains(dir) ? 1 : 0;
-    const anim = el.animate([{ transform: cur }, { transform: to }], { duration: dur, easing: 'cubic-bezier(.3,0,.7,.6)', fill: 'forwards' });
+    el.getAnimations().forEach((a) => a.cancel());
+    const ghost = el.cloneNode(true);
+    ghost.classList.remove('top'); ghost.classList.add('ghost');
+    ghost.setAttribute('aria-hidden', 'true'); ghost.inert = true;
+    ghost.style.transform = cur;
+    ghosts.current.appendChild(ghost);
+    const anim = ghost.animate([{ transform: cur }, { transform: to }], { duration: dur, easing: 'cubic-bezier(.3,0,.7,.6)', fill: 'forwards' });
+    anim.onfinish = anim.oncancel = () => ghost.remove();
+    g.from = Number(stage.current.style.getPropertyValue('--p')) || 0;
     advance(dir);
-    anim.onfinish = () => { g.busy = false; setIndex((i) => i + 1); };
+    setIndex(index + 1);
   }
 
   function advance(dir) {
@@ -121,13 +138,14 @@ export function Deck({ onToast, paused }) {
     const d = model.today();
     const r = marks[slot.key];
     setMarks((m) => { const n = { ...m }; delete n[slot.key]; return n; });
+    g.committed = null;
     setIndex(slots.indexOf(slot));
     void d; void r;
   }
 
   // ------------------------------------------------------------ pointer
   function down(e) {
-    if (g.busy || atEnd || paused) return;
+    if (atEnd || paused) return;
     if (e.button != null && e.button !== 0) return;
     const t = e.target;
     if (t.closest('input, textarea, select, [data-nodrag]')) return;
@@ -178,7 +196,8 @@ export function Deck({ onToast, paused }) {
   function cancel(e) { if (g.active && e.pointerId === g.id) { g.active = false; if (g.axis) settle(); } }
 
   // ----------------------------------------------------------- keyboard
-  useEffect(() => {
+  // Layout effect: re-bound before the browser handles the next key.
+  useLayoutEffect(() => {
     function key(e) {
       if (paused || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target.closest?.('input, textarea, select')) return;
@@ -217,6 +236,7 @@ export function Deck({ onToast, paused }) {
               </div>
             </div>`)}
         ${!atEnd && !under && html`<div class="slot under" key="end-peek" style=${{ zIndex: 1 }}><div class="paper"></div></div>`}
+        <div class="ghosts" key="ghosts" ref=${ghosts}></div>
       </div>
     </div>`;
 }

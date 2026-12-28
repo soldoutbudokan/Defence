@@ -1,6 +1,6 @@
 // French in short bursts: hear it, recall it, build it. Three questions.
 
-import { html, useState, useMemo, useEffect, useRef, cx } from '../ui/h.js';
+import { html, useState, useMemo, useEffect, useLayoutEffect, useRef, cx } from '../ui/h.js';
 import { I } from '../ui/icons.js';
 import * as model from '../core/model.js';
 import * as F from '../core/french.js';
@@ -81,7 +81,7 @@ function Exercise({ ex, active, accent, onResult, advance }) {
     if (result.ok && !(check && (check.accentOnly || check.typo))) { const t = setTimeout(advance, 1500); return () => clearTimeout(t); }
     return undefined;
   }, [result]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active || ex.kind !== 'build' || result) return undefined;
     const key = (e) => { if (e.key === 'Enter') { e.preventDefault(); submitBuilt(); } else if (e.key === 'Backspace') { e.preventDefault(); setPlaced((p) => p.slice(0, -1)); } };
     window.addEventListener('keydown', key);

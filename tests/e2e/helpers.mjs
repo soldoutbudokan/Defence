@@ -41,6 +41,7 @@ export const ONBOARDED = { 'state/profile': { onboarded: true, _u: 1 } };
 export async function open(browser, { device = IPHONE, seed = {}, hash = '', clock } = {}) {
   const ctx = await browser.newContext(device);
   const page = await ctx.newPage();
+  page.setDefaultTimeout(4000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error' && !/fonts\.g|Failed to load resource/.test(m.text())) errors.push(m.text()); });
@@ -70,3 +71,36 @@ export async function swipe(page, dir, { steps = 8, ms = 12 } = {}) {
 
 export const state = (page, path) => page.evaluate((p) => window.__defenceStore.get(p), path);
 export const launch = () => chromium.launch();
+
+// A stand-in for the artifact runtime's `claude.use('db')`: enough of the
+// document-store surface for the app, with a delayed first answer.
+export const FAKE_CLAUDE = ({ delay, docs }) => {
+  const data = new Map(Object.entries(docs));
+  const subs = [];
+  const writes = [];
+  const snapOf = (col, q) => {
+    let rows = [...data].filter(([p]) => p.startsWith(col + '/')).map(([p, d]) => ({ id: p.slice(col.length + 1), data: () => Object.freeze({ ...d }) }));
+    if (q.order) rows.sort((a, b) => { const x = a.data()[q.order[0]], y = b.data()[q.order[0]]; return (x > y ? 1 : x < y ? -1 : 0) * (q.order[1] === 'desc' ? -1 : 1); });
+    if (q.order) rows = rows.filter((r) => r.data()[q.order[0]] !== undefined);
+    if (q.lim) rows = rows.slice(0, q.lim);
+    return { docs: rows, metadata: { fromCache: false, hasPendingWrites: false } };
+  };
+  const query = (col, q = {}) => ({
+    orderBy: (f, dir = 'asc') => query(col, { ...q, order: [f, dir] }),
+    limit: (n) => query(col, { ...q, lim: n }),
+    where: () => query(col, q),
+    onSnapshot(cb) { const s = { col, q, cb }; subs.push(s); setTimeout(() => cb(snapOf(col, q)), delay); return () => subs.splice(subs.indexOf(s), 1); },
+    get: async () => snapOf(col, q),
+  });
+  const notify = (col) => { for (const s of subs) if (s.col === col) s.cb(snapOf(s.col, s.q)); };
+  const db = {
+    collection: (name) => query(name),
+    doc: (path) => ({
+      async set(d) { writes.push({ path, d }); data.set(path, JSON.parse(JSON.stringify(d))); setTimeout(() => notify(path.split('/')[0]), 5); },
+      async delete() { writes.push({ path, d: null }); data.delete(path); setTimeout(() => notify(path.split('/')[0]), 5); },
+      async get() { const d = data.get(path); return { exists: !!d, data: () => d }; },
+    }),
+  };
+  window.__fakeDb = { writes, data, push(path, d) { data.set(path, d); notify(path.split('/')[0]); } };
+  window.claude = { use: (name) => new Promise((r) => setTimeout(() => r(name === 'db' ? db : null), 50)) };
+};

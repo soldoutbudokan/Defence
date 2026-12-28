@@ -21,7 +21,9 @@ let flushTimer = 0;
 let flushing = false;
 let version = 0;
 
-export const status = { mode: 'starting', sync: 'starting', error: '' };
+// `ready` turns true once there is something trustworthy to draw: the last
+// visit's copy on this device, or the store's first full answer.
+export const status = { mode: 'starting', sync: 'starting', error: '', ready: false };
 
 function ls() { try { return window.localStorage; } catch { return null; } }
 function cacheGet(path) { try { const v = ls()?.getItem(LS + path); return v ? JSON.parse(v) : undefined; } catch { return undefined; } }
@@ -118,7 +120,8 @@ function adopt(path, data) {
       if (!same(merged, data)) { pending.set(path, merged); scheduleFlush(2000); }
       return true;
     }
-    if ((mine._u || 0) > (data._u || 0)) return false;
+    // Ours is newer (edited offline, or not yet sent): keep it and send it.
+    if ((mine._u || 0) > (data._u || 0)) { if (!pending.has(path)) { pending.set(path, mine); scheduleFlush(1500); } return false; }
   }
   if (mine && same(mine, data)) return false;
   docs.set(path, data); cacheSet(path, data);
@@ -205,6 +208,7 @@ function claudeBackend(db) {
 export async function start() {
   // Instant paint from the last visit's copy.
   for (const path of cacheKeys()) { const v = cacheGet(path); if (v !== undefined) docs.set(path, v); }
+  if (docs.get('state/profile')?.onboarded) status.ready = true;
   emit();
   let db = null;
   if (window.claude?.use) {
@@ -213,6 +217,7 @@ export async function start() {
   if (db) { backend = claudeBackend(db); status.mode = 'claude'; }
   else { backend = localBackend(); status.mode = window.claude?.use ? 'claude-offline' : 'local'; }
   await backend.start();
+  status.ready = true;
   if (status.sync === 'starting') status.sync = 'ok';
   emit();
   flush();

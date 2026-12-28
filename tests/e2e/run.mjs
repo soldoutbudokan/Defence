@@ -1,0 +1,435 @@
+// End-to-end checks in a real browser. Run: npm run e2e [-- name-filter]
+// Each test opens a fresh browser context with its own storage and clock.
+import assert from 'node:assert/strict';
+import * as H from './helpers.mjs';
+
+const tests = [];
+const test = (name, fn) => tests.push({ name, fn });
+const T0 = new Date('2026-03-10T14:03:00').getTime();           // a Tuesday afternoon, local time
+const MIN = 60000;
+const plain = { onboarded: true, srs: { on: false }, french: { on: false }, count: { on: false }, games: { on: false }, _u: 1 };
+const feedOnly = (n, base = T0) => ({ 'state/profile': plain, ...H.fixtureCards(n, base) });
+
+// Simulates someone actively using the page for `min` minutes of fake time.
+async function use(page, min) {
+  for (let i = 0; i < min * 2; i++) { await page.mouse.move(40 + (i % 5), 300); await page.clock.runFor(30000); }
+}
+const ratings = (page) => page.evaluate(() => Object.fromEntries(window.__defenceStore.list('ratings').map(([k, v]) => [k, v.r])));
+const day = (page) => page.evaluate(() => { const l = window.__defenceStore.list('days'); l.sort((a, b) => (a[0] < b[0] ? 1 : -1)); return l[0]?.[1]; });
+const topTitle = (page) => page.locator('.slot.top .feed h2, .slot.top .end h2').first().textContent();
+const settle = (page, ms = 450) => page.clock.runFor(ms);
+
+test('first run: defaults get you to a working deck in one tap', async (b) => {
+  const { page, errors } = await H.open(b, { seed: H.fixtureCards(3, T0), clock: T0 });
+  await page.waitForSelector('.onb');
+  await page.getByRole('button', { name: 'Use defaults' }).click();
+  await page.waitForSelector('.frame .slot.top');
+  const p = await H.state(page, 'state/profile');
+  assert.equal(p.onboarded, true);
+  assert.equal(await page.locator('.onb').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('first run: every setup page saves what was chosen', async (b) => {
+  const { page } = await H.open(b, { seed: {}, clock: T0 });
+  await page.locator('.onb .chip, .onb .tog', { hasText: 'Security' }).first().click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.locator('.onb input').first().fill('@Some_Handle');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.locator('.onb .seg-ctl button', { hasText: 'B1' }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.locator('.onb .stepper button').nth(1).click();
+  await page.locator('.onb .seg-ctl button', { hasText: /brutal/i }).click();
+  await page.locator('#instead').fill('shipping the model');
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.waitForSelector('.frame');
+  const p = await H.state(page, 'state/profile');
+  assert.ok(p.topics.includes('security'), 'topic saved');
+  assert.ok(p.accounts.some((a) => a.handle === 'Some_Handle'), 'account saved without the @');
+  assert.equal(p.french.level, 'B1');
+  assert.equal(p.limits.harshness, 'brutal');
+  assert.ok(p.limits.visitMin > 10, 'visit limit raised');
+  assert.equal(p.instead, 'shipping the model');
+});
+
+test('swipes rate cards: right alpha, left slop, up skip', async (b) => {
+  const { page, errors } = await H.open(b, { seed: feedOnly(4) , clock: T0 });
+  const first = await topTitle(page);
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  assert.notEqual(await topTitle(page), first, 'next card is on top');
+  await H.swipe(page, 'left', { ms: 0 }); await settle(page);
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  assert.deepEqual(await ratings(page), { fx00: 'alpha', fx01: 'slop', fx02: 'skip' });
+  const d = await day(page);
+  assert.deepEqual([d.alpha, d.slop, d.skipped, d.feedSeen], [1, 1, 1, 3]);
+  assert.deepEqual(errors, []);
+});
+
+test('a short drag springs back and rates nothing', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(2), clock: T0 });
+  const box = await page.locator('.stage').boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const t = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const x0 = box.x + box.width / 2, y0 = box.y + 250;
+  await t('touchStart', x0, y0);
+  for (let i = 1; i <= 6; i++) { await t('touchMove', x0 + i * 8, y0); await page.clock.runFor(60); }
+  await page.clock.runFor(400);
+  await t('touchEnd'); await settle(page, 600);
+  assert.deepEqual(await ratings(page), {});
+  const tr = await page.locator('.slot.top').evaluate((el) => el.style.transform);
+  assert.equal(tr, '', 'the drag offset is cleared');
+  assert.match(await topTitle(page), /Small models/, 'same card still on top');
+});
+
+test('fast repeated swipes each land on a different card, none lost or doubled', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(6), clock: T0 });
+  for (let i = 0; i < 5; i++) { await H.swipe(page, i % 2 ? 'left' : 'right', { steps: 4, ms: 0 }); await page.clock.runFor(30); }
+  await settle(page);
+  assert.deepEqual(await ratings(page), { fx00: 'alpha', fx01: 'slop', fx02: 'alpha', fx03: 'slop', fx04: 'alpha' });
+  assert.equal(await page.locator('.ghosts > *').count(), 0, 'no stuck exit copies');
+});
+
+test('desktop: arrow keys rate, Z undoes, buttons work', async (b) => {
+  const { page } = await H.open(b, { device: H.DESKTOP, seed: feedOnly(4), clock: T0 });
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowLeft'); await settle(page);
+  assert.deepEqual(await ratings(page), { fx00: 'alpha', fx01: 'slop' });
+  await page.keyboard.press('z'); await settle(page);
+  assert.deepEqual(await ratings(page), { fx00: 'alpha' });
+  const d = await day(page);
+  assert.equal(d.slop, 0, 'undo takes the count back too');
+  await page.locator('.slot.top').getByRole('button', { name: 'Mark as alpha' }).click(); await settle(page);
+  assert.equal((await ratings(page)).fx01, 'alpha');
+});
+
+test('the deck ends: caught-up card, a countdown, and nothing more to swipe', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(2), clock: T0 });
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  const end = page.locator('.slot.top .end');
+  await end.waitFor();
+  assert.match(await end.locator('h2').textContent(), /caught up/i);
+  assert.match(await end.locator('.next .t').textContent(), /^\d+:\d\d$/);
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  assert.equal(await end.count(), 1, 'still the end card');
+  assert.equal(Object.keys(await ratings(page)).length, 2);
+});
+
+test('reload never shows a rated card again', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(4), clock: T0 });
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  await H.swipe(page, 'left', { ms: 0 }); await settle(page, 900);
+  await page.reload(); await page.waitForSelector('.slot.top');
+  const titles = [];
+  for (let i = 0; i < 2; i++) { titles.push(await topTitle(page)); await H.swipe(page, 'up', { ms: 0 }); await settle(page); }
+  assert.ok(!titles.some((t) => /Small models|calibration plot/.test(t)), 'rated cards came back: ' + titles.join(' | '));
+  await page.locator('.slot.top .end').waitFor();
+});
+
+test('queued cards stay hidden until their 20-minute mark, then are offered once', async (b) => {
+  const seed = feedOnly(2);
+  const at = T0 + 17 * MIN;                                      // 14:20
+  seed['cards/later1'] = { ...seed['cards/fx00'], title: 'Queued card one', url: 'https://example.org/q1', addedAt: at };
+  const { page } = await H.open(b, { seed, clock: T0 });
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page); await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  const end = page.locator('.slot.top .end');
+  await end.waitFor();
+  assert.match(await end.locator('.next').textContent(), /1 more card/);
+  assert.equal(await page.getByText('Queued card one').count(), 0);
+  await page.clock.fastForward(17 * MIN); await page.clock.runFor(2100);
+  await page.getByRole('button', { name: /Show 1 new/ }).click(); await settle(page);
+  assert.equal(await topTitle(page), 'Queued card one');
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  await page.locator('.slot.top .end').waitFor();
+  assert.equal(await page.getByRole('button', { name: /Show/ }).count(), 0, 'nothing further offered');
+});
+
+test('an empty refresh says so instead of padding', async (b) => {
+  const { page } = await H.open(b, { seed: { 'state/profile': plain, 'meta/feed': { lastRunAt: T0 - 5 * MIN, nextRunAt: T0 + 55 * MIN, lastAdded: 0, lastRejected: 7 } }, clock: T0 });
+  const end = page.locator('.slot.top .end');
+  await end.waitFor();
+  assert.match(await end.textContent(), /found nothing good enough/);
+  assert.match(await end.textContent(), /0 added, 7 rejected/);
+});
+
+test('lock in: the visit limit locks, holding buys a short extension, and it escalates', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(3), clock: T0 });
+  await use(page, 9);
+  assert.equal(await page.locator('.lock').count(), 0, 'not locked at 9 minutes');
+  await use(page, 1.5);
+  const lock = page.locator('.lock');
+  await lock.waitFor();
+  const title1 = await lock.locator('h1').textContent();
+  assert.equal(await lock.locator('#lock-phrase').count(), 0, 'no typing the first time');
+  // A tap is not enough.
+  await lock.locator('.hold').dispatchEvent('pointerdown'); await page.clock.runFor(800); await lock.locator('.hold').dispatchEvent('pointerup');
+  await page.clock.runFor(1200);
+  assert.equal(await lock.count(), 1, 'a short press does not dismiss it');
+  await lock.locator('.hold').dispatchEvent('pointerdown'); await page.clock.runFor(3300);
+  await page.locator('.lock').waitFor({ state: 'detached' });
+  assert.equal((await day(page)).ignores, 1);
+  await use(page, 2.5);                                         // grace is 2 minutes
+  await lock.waitFor();
+  assert.notEqual(await lock.locator('h1').textContent(), title1, 'the wording gets blunter');
+  await lock.locator('.hold').dispatchEvent('pointerdown'); await page.clock.runFor(5300);
+  await page.locator('.lock').waitFor({ state: 'detached' });
+  await use(page, 1.5);
+  await lock.waitFor();
+  assert.equal(await lock.locator('#lock-phrase').count(), 1, 'third time needs the phrase typed');
+  assert.ok(await lock.locator('.hold').isDisabled());
+});
+
+test('lock in: time is counted across visits and the day limit survives reloads', async (b) => {
+  const seed = { ...feedOnly(3), 'state/profile': { ...plain, limits: { visitMin: 10, dayMin: 20, harshness: 'firm' } } };
+  const { page } = await H.open(b, { seed, clock: T0 });
+  await use(page, 8);
+  // Away for 20 minutes (hidden tab), which starts a new visit.
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.clock.fastForward(20 * MIN); await page.clock.runFor(1100);
+  let d = await day(page);
+  assert.ok(Math.abs(d.activeMs - 8 * MIN) < 20000, 'time away is not counted: ' + d.activeMs);
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  d = await day(page);
+  assert.equal(d.visits, 2);
+  await use(page, 8);
+  assert.equal(await page.locator('.lock').count(), 0, '16 of 20 minutes, second visit under 10');
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.clock.fastForward(20 * MIN); await page.clock.runFor(1100);
+  await page.reload(); await page.waitForSelector('.frame');
+  await use(page, 4.5);
+  const lock = page.locator('.lock');
+  await lock.waitFor();
+  assert.match(await lock.textContent(), /tomorrow/, 'this is the day limit');
+  await page.reload();
+  await page.locator('.lock').waitFor();
+});
+
+test('lock in: idle time is not counted, and the next day starts fresh', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(3), clock: T0 });
+  await use(page, 2);
+  await page.clock.fastForward(30 * MIN); await page.clock.runFor(1100);                          // tab open, nobody touching it
+  const d = await day(page);
+  assert.ok(d.activeMs < 3.2 * MIN, 'idle minutes leaked in: ' + d.activeMs);
+  await page.clock.fastForward(24 * 60 * MIN); await page.clock.runFor(1100);
+  await page.mouse.move(50, 50); await page.clock.runFor(3000);
+  const d2 = await day(page);
+  assert.notEqual(d2.date, d.date);
+  assert.ok(d2.activeMs < 10000);
+});
+
+test('interception: the marker counts one visit, once', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(2), hash: '#from-x-home', clock: T0 });
+  await page.clock.runFor(500);
+  assert.equal((await day(page)).intercepts, 1);
+  assert.equal(new URL(page.url()).hash, '', 'marker removed from the address');
+  await page.reload(); await page.waitForSelector('.frame'); await page.clock.runFor(500);
+  assert.equal((await day(page)).intercepts, 1, 'a reload is not a second interception');
+});
+
+test('ratings steer the feed: a source marked slop again and again gets held back', async (b) => {
+  const seed = feedOnly(0);
+  const mk = (id, domain, i) => ({ title: `Card ${id}`, point: 'A point long enough to be a real point for the card body here.', why: 'A reason that is specific.', url: `https://${domain}/${id}`, domain, sourceType: 'blog', topic: 'ai', score: 0.8, addedAt: T0 - i * 1000 });
+  for (let i = 0; i < 5; i++) seed['ratings/old' + i] = { r: 'slop', at: T0 - 86400e3 - i, f: ['src:hype.example', 'topic:ai', 'type:blog'], _u: 1 };
+  for (let i = 0; i < 5; i++) seed['ratings/good' + i] = { r: 'alpha', at: T0 - 86400e3 - i, f: ['src:solid.example', 'topic:ai', 'type:blog'], _u: 1 };
+  seed['cards/h1'] = mk('h1', 'hype.example', 0);
+  seed['cards/s1'] = mk('s1', 'solid.example', 1);
+  seed['cards/n1'] = mk('n1', 'new.example', 2);
+  const { page } = await H.open(b, { seed, clock: T0 });
+  const seen = [];
+  for (let i = 0; i < 3; i++) { if (await page.locator('.slot.top .end').count()) break; seen.push(await topTitle(page)); await H.swipe(page, 'up', { ms: 0 }); await settle(page); }
+  assert.deepEqual(seen, ['Card s1', 'Card n1'], 'liked source first, slop source withheld');
+  assert.match(await page.locator('.slot.top .end').textContent(), /1 card was held back/);
+});
+
+test('muting an account removes its cards; unmuting brings them back', async (b) => {
+  const seed = feedOnly(3);
+  seed['state/profile'] = { ...plain, accounts: [{ handle: 'karpathy', muted: true }] };
+  const { page } = await H.open(b, { seed, clock: T0 });
+  const titles = [];
+  while (!(await page.locator('.slot.top .end').count())) { titles.push(await topTitle(page)); await H.swipe(page, 'up', { ms: 0 }); await settle(page); }
+  assert.equal(titles.length, 2);
+  assert.ok(!titles.some((t) => /calibration/.test(t)));
+});
+
+test('drills: wrong and right answers are scored, levels move, the drill is used up for this window', async (b) => {
+  const seed = { 'state/profile': { ...plain, games: { on: true } }, 'state/progress': { xp: 0, lastGame: 'strategy', skills: {}, _u: 1 }, ...H.fixtureCards(2, T0) };
+  const { page, errors } = await H.open(b, { seed, clock: T0 });
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page); await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  await page.locator('.slot.top .drill').waitFor();
+  assert.match(await page.locator('.slot.top .drill-head .name').textContent(), /Mental Math/);
+  // Answer every question in the round; get the first one wrong on purpose.
+  let n = 0;
+  while (await page.locator('.slot.top .numpad').count() && n < 8) {
+    const text = await page.locator('.slot.top .drill-body .big').first().textContent();
+    const m = text.replace(/\s/g, '').match(/^(-?\d+)([+\-−×x*÷/])(\d+)/);
+    assert.ok(m, 'could not read the sum: ' + text);
+    const [a, op, c] = [Number(m[1]), m[2], Number(m[3])];
+    const right = op === '+' ? a + c : /[-−]/.test(op) ? a - c : /[×x*]/.test(op) ? a * c : a / c;
+    const ans = n === 0 ? right + 1 : right;
+    await page.keyboard.type(String(ans)); await page.keyboard.press('Enter');
+    await page.clock.runFor(300);
+    const v = page.locator('.slot.top .verdict');
+    await v.waitFor();
+    assert.match(await v.getAttribute('class'), n === 0 ? /\bno\b/ : /\bok\b/);
+    if (n === 0) assert.ok((await v.textContent()).includes(String(right)), 'the right answer is shown after a miss');
+    await page.keyboard.press('Enter'); await page.clock.runFor(500);
+    n++;
+  }
+  assert.ok(n >= 2, 'a round has several questions');
+  const d = await day(page);
+  assert.equal(d.games, n); assert.equal(d.gamesRight, n - 1);
+  const sk = (await H.state(page, 'state/progress')).skills['game:math'];
+  assert.equal(sk.n, n); assert.equal(sk.right, n - 1);
+  // Finish the summary, reach the end, reload: no second drill in the same 20 minutes.
+  for (let i = 0; i < 3 && !(await page.locator('.slot.top .end').count()); i++) { await page.keyboard.press('Enter'); await page.clock.runFor(600); }
+  await page.locator('.slot.top .end').waitFor();
+  await page.reload(); await page.waitForSelector('.frame');
+  await page.locator('.slot.top .end').waitFor();
+  // ...but the next window brings one back.
+  await page.clock.fastForward(21 * MIN); await page.clock.runFor(1100);
+  await page.getByRole('button', { name: /Start drills/ }).click(); await settle(page);
+  await page.locator('.slot.top .drill').waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('quitting a drill halfway leaves it waiting, not marked done', async (b) => {
+  const seed = { 'state/profile': { ...plain, games: { on: true } }, 'state/progress': { xp: 0, lastGame: 'strategy', skills: {}, _u: 1 } };
+  const { page } = await H.open(b, { seed, clock: T0 });
+  await page.locator('.slot.top .numpad').waitFor();
+  await page.keyboard.type('1'); await page.keyboard.press('Enter'); await page.clock.runFor(400);
+  await page.reload(); await page.waitForSelector('.frame');
+  await page.locator('.slot.top .drill').waitFor();
+});
+
+test('facts: pasted cards import, come up for review, and reschedule', async (b) => {
+  const { page, errors } = await H.open(b, { device: H.DESKTOP, seed: { 'state/profile': { ...plain, srs: { on: true } } }, clock: T0 });
+  await page.getByRole('button', { name: 'Settings' }).first().click();
+  await page.locator('textarea').fill('Capital of Burkina Faso :: Ouagadougou\nHalf-life of carbon-14 >> about 5,730 years\nThe {{mitochondrion}} makes most of the cell\'s ATP');
+  await page.getByRole('button', { name: 'Add pasted cards' }).click();
+  await page.clock.runFor(800);
+  assert.equal(await page.evaluate(() => window.__defenceStore.list('srsFacts').reduce((n, [, d]) => n + Object.keys(d.facts).length, 0)), 4, '`::` makes a card in each direction, as in RemNote');
+  await page.getByRole('button', { name: 'Deck' }).first().click(); await page.clock.runFor(300);
+  await page.locator('.slot.top .drill').waitFor();
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press(' '); await page.clock.runFor(300);
+    await page.keyboard.press('3'); await page.clock.runFor(500);
+  }
+  const st = await page.evaluate(() => Object.values(window.__defenceStore.list('srsState')[0][1].st));
+  assert.equal(st.length, 4);
+  assert.ok(st.every((s) => s.due > T0 + 12 * 3600e3 && s.reps === 1), 'a "good" answer is not due again today: ' + JSON.stringify(st.map((s) => [s.reps, Math.round((s.due - T0) / 3600e3)])));
+  assert.equal((await day(page)).srs, 4);
+  assert.deepEqual(errors, []);
+});
+
+test('accounts: add, mute and remove in settings; digest lines link to posts', async (b) => {
+  const today = '2026-03-10';
+  const seed = { 'state/profile': { ...plain, accounts: [{ handle: 'alice' }, { handle: 'bob' }] },
+    ['digests/' + today]: { date: today, generatedAt: T0 - 3600e3, status: 'ok', whatsNew: 'Bob followed up on yesterday with numbers.', clusters: [{ topic: 'Both on the same benchmark result', accounts: ['alice', 'bob'] }],
+      accounts: [{ handle: 'alice', read: 9, lines: [{ text: 'Posted a worked example of the method.', url: 'https://x.com/alice/status/123', isNew: true }, { text: 'Bad link line.', url: 'javascript:alert(1)' }] }, { handle: 'bob', read: 4, lines: [] }] } };
+  const { page } = await H.open(b, { seed, clock: T0 });
+  await page.getByRole('button', { name: 'Accounts' }).first().click();
+  const v = page.locator('.view');
+  assert.match(await v.textContent(), /2 of them on the same thing/);
+  assert.match(await v.textContent(), /Nothing today/);
+  assert.equal(await v.locator('a[href="https://x.com/alice/status/123"]').count(), 1);
+  assert.equal(await v.locator('a[href^="javascript"]').count(), 0, 'unsafe links are never rendered');
+  await v.locator('input').last().fill('carol'); await page.keyboard.press('Enter');
+  await v.getByRole('button', { name: /Mute @?alice/i }).click();
+  await v.getByRole('button', { name: /Remove @?bob/i }).click();
+  const p = await H.state(page, 'state/profile');
+  assert.deepEqual(p.accounts.map((a) => [a.handle, !!a.muted]), [['alice', true], ['carol', false]]);
+});
+
+test('scoreboard adds up the week from the daily records', async (b) => {
+  const seed = { 'state/profile': plain };
+  const mk = (date, o) => ({ date, activeMs: 0, visits: 0, intercepts: 0, alpha: 0, slop: 0, skipped: 0, feedSeen: 0, srs: 0, srsRight: 0, french: 0, frenchRight: 0, count: 0, countRight: 0, games: 0, gamesRight: 0, ignores: 0, lastSeen: 0, _u: 1, ...o });
+  seed['days/2026-03-09'] = mk('2026-03-09', { activeMs: 21 * MIN, visits: 3, intercepts: 4, alpha: 5, slop: 2, srs: 10, srsRight: 9 });
+  seed['days/2026-03-08'] = mk('2026-03-08', { activeMs: 30 * MIN, intercepts: 9, alpha: 9 });    // Sunday: last week
+  const { page } = await H.open(b, { seed, clock: T0 });
+  await page.getByRole('button', { name: 'Score' }).first().click();
+  const v = page.locator('.view');
+  assert.equal((await v.locator('.hero-num .v').first().textContent()).trim(), '21');
+  const tiles = await v.locator('.tiles2 .panel').allTextContents();
+  assert.match(tiles[0], /^4\s*Twitter visits intercepted/);
+  assert.match(tiles[1], /^5\s*cards marked alpha/);
+  assert.match(tiles[2], /^10\s*facts reviewed/);
+  await v.getByRole('button', { name: 'Previous week' }).click();
+  assert.equal((await v.locator('.hero-num .v').first().textContent()).trim(), '30');
+});
+
+test('layout: nothing overflows sideways at 320, 390 and 1280 wide, in any tab', async (b) => {
+  for (const [w, h] of [[320, 568], [390, 844], [1280, 800]]) {
+    const { page, ctx } = await H.open(b, { device: { viewport: { width: w, height: h }, hasTouch: w < 900, isMobile: w < 900 }, seed: { ...feedOnly(3), 'state/profile': { ...plain, french: { on: true }, count: { on: true, unlocked: 5 }, games: { on: true } } }, clock: T0 });
+    for (const tab of ['Deck', 'Train', 'Accounts', 'Score', 'Settings']) {
+      await page.getByRole('button', { name: tab }).first().click(); await page.clock.runFor(200);
+      const over = await page.evaluate(() => { const out = []; const W = document.documentElement.clientWidth; for (const el of document.querySelectorAll('.frame *')) { if (el.closest('.ghosts, .fx')) continue; const r = el.getBoundingClientRect(); if (r.width && (r.right > W + 1 || r.left < -1)) out.push(el.className || el.tagName); } return [document.documentElement.scrollWidth - W, out.slice(0, 4)]; });
+      assert.ok(over[0] <= 0 && over[1].length === 0, `${w}px ${tab}: overflow ${JSON.stringify(over)}`);
+    }
+    // The card's action buttons must be on screen and tappable.
+    await page.getByRole('button', { name: 'Deck' }).first().click();
+    const btn = await page.locator('.slot.top').getByRole('button', { name: 'Mark as alpha' }).boundingBox();
+    assert.ok(btn && btn.y + btn.height <= h && btn.height >= 40, `${w}px: alpha button ${JSON.stringify(btn)}`);
+    await ctx.close();
+  }
+});
+
+test('hostile card text is shown as text and bad links are not links', async (b) => {
+  const seed = feedOnly(0);
+  seed['cards/evil'] = { title: '<img src=x onerror="window.__pwned=1">Title', point: '<script>window.__pwned=1</script> point text that is long enough to show.', why: '"><b>why</b>', url: 'javascript:window.__pwned=1', domain: 'evil.example', sourceType: 'blog', topic: 'ai', score: 0.9, addedAt: T0 - 1000, sure: { level: 9, note: '<i>n</i>' } };
+  const { page, errors } = await H.open(b, { seed, clock: T0 });
+  await page.locator('.slot.top .feed').waitFor();
+  assert.equal(await page.evaluate(() => window.__pwned), undefined);
+  assert.equal(await page.locator('.slot.top img, .slot.top script, .slot.top b:text-is("why")').count(), 0);
+  assert.equal(await page.locator('.slot.top a[href^="javascript"]').count(), 0);
+  assert.match(await topTitle(page), /<img src=x/);
+  assert.deepEqual(errors, []);
+});
+
+test('synced store: waits for the saved copy before writing, then round-trips', async (b) => {
+  const ctx = await b.newContext(H.IPHONE);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(4000);
+  await page.clock.install({ time: T0 });
+  await page.addInitScript(H.FAKE_CLAUDE, { delay: 1500, docs: { 'state/profile': { ...plain, instead: 'saved on another device', _u: 5 }, ...H.fixtureCards(2, T0) } });
+  await page.goto(H.URL);
+  await page.clock.runFor(300);
+  assert.equal(await page.locator('.onb').count(), 0, 'setup is not shown before the store answers');
+  assert.equal(await page.evaluate(() => window.__fakeDb.writes.length), 0);
+  await page.clock.runFor(2000);
+  await page.waitForSelector('.frame .slot.top');
+  assert.equal((await H.state(page, 'state/profile')).instead, 'saved on another device');
+  await H.swipe(page, 'right', { ms: 0 }); await page.clock.runFor(2500);
+  const w = await page.evaluate(() => window.__fakeDb.writes.map((x) => x.path));
+  assert.ok(w.includes('ratings/fx00'), 'rating reached the store: ' + w.join(','));
+  assert.ok(!w.some((p) => /^(cards|meta|digests)\//.test(p)), 'the app never writes agent-owned data');
+  // A card the agent adds while the page is open is offered at the end.
+  await H.swipe(page, 'up', { ms: 0 }); await page.clock.runFor(500);
+  await page.locator('.slot.top .end').waitFor();
+  await page.evaluate((t) => window.__fakeDb.push('cards/new1', { title: 'Arrived live', point: 'A point long enough to be shown on the card body.', why: 'Because it is new.', url: 'https://example.org/n', domain: 'example.org', sourceType: 'blog', topic: 'ai', score: 0.9, addedAt: t }), T0 + 1000);
+  await page.clock.runFor(1500);
+  await page.getByRole('button', { name: /Show 1 new/ }).click(); await page.clock.runFor(400);
+  assert.equal(await topTitle(page), 'Arrived live');
+  await ctx.close();
+});
+
+// ------------------------------------------------------------------ runner
+const filter = process.argv[2];
+const stop = await H.startServer();
+const browser = await H.launch();
+let failed = 0;
+for (const t of tests) {
+  if (filter && !t.name.includes(filter)) continue;
+  const before = new Set(browser.contexts());
+  const t0 = Date.now();
+  try { await t.fn(browser); console.log(`ok   ${t.name} (${Date.now() - t0} ms)`); }
+  catch (e) {
+    failed++; console.log(`FAIL ${t.name}\n     ${String(e.message).split('\n').join('\n     ')}`);
+    try { const c = browser.contexts().find((x) => !before.has(x)); await c?.pages()[0]?.screenshot({ path: `tests/e2e/shots/fail-${t.name.replace(/\W+/g, '-').slice(0, 40)}.png` }); } catch { /* best effort */ }
+  }
+  for (const c of browser.contexts()) if (!before.has(c)) await c.close();
+}
+await browser.close(); stop();
+console.log(failed ? `\n${failed} failed` : '\nall passed');
+process.exit(failed ? 1 : 0);

@@ -189,3 +189,23 @@ test('week helper is Monday-based', () => {
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
   assert.equal(dayKey(new Date(2026, 0, 5, 23, 59).getTime()), '2026-01-05');
 });
+
+test('prefs: your slop marks outrank the curator score, but only on narrow, repeated evidence', () => {
+  const mk = (r, f) => ({ r, f });
+  const c = (domain, score = 0.9) => ({ id: domain, url: `https://${domain}/a`, domain, topic: 'ai', sourceType: 'blog', score });
+  const five = [...Array(5)].map(() => mk('slop', ['src:hype.example', 'topic:ai', 'type:blog']));
+  const liked = [...Array(5)].map(() => mk('alpha', ['src:solid.example', 'topic:ai', 'type:blog']));
+  const m = P.buildModel([...five, ...liked]);
+  assert.equal(P.heldBack(m, c('hype.example', 0.95))?.because, 'src:hype.example', 'held even at a top score');
+  assert.equal(P.heldBack(m, c('solid.example')), null);
+  assert.equal(P.heldBack(m, c('unknown.example')), null, 'an unrated source is not punished for its topic');
+  // Three slops are not enough; one alpha in five rescues a source.
+  assert.equal(P.heldBack(P.buildModel(five.slice(0, 3)), c('hype.example')), null);
+  assert.equal(P.heldBack(P.buildModel([...five.slice(0, 4), mk('alpha', ['src:hype.example'])]), c('hype.example')), null);
+  // A whole topic needs far more evidence than a source.
+  const topicOnly = [...Array(6)].map((_, i) => mk('slop', ['src:s' + i + '.example', 'topic:ai']));
+  assert.equal(P.heldBack(P.buildModel(topicOnly), c('fresh.example')), null);
+  // Ranking: liked source above unknown above nothing.
+  const r = P.rank(m, [c('unknown.example', 0.8), c('solid.example', 0.8), c('hype.example', 0.8)]);
+  assert.deepEqual(r.shown.map((x) => x.id), ['solid.example', 'unknown.example']);
+});

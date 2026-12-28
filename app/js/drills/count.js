@@ -1,7 +1,7 @@
 // Card counting trainer: running count, true count, deck countdown, basic
 // strategy, deviations. Each stage unlocks the next once it is solid.
 
-import { html, useState, useMemo, useEffect, useRef, cx } from '../ui/h.js';
+import { html, useState, useMemo, useEffect, useLayoutEffect, useRef, cx } from '../ui/h.js';
 import { I } from '../ui/icons.js';
 import * as model from '../core/model.js';
 import * as B from '../core/blackjack.js';
@@ -108,7 +108,7 @@ function Running({ level, rng, active, onResult, advance }) {
     const t = setTimeout(() => (gi + 1 < d.groups.length ? setGi(gi + 1) : setPhase('ask')), d.msPerCard * g.length);
     return () => clearTimeout(t);
   }, [phase, gi, active]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (phase !== 'ready' || !active) return undefined;
     const key = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPhase('deal'); } };
     window.addEventListener('keydown', key);
@@ -196,7 +196,7 @@ function Speed({ rng, active, onResult, advance }) {
     sfx.deal();
     setN(n + 1);
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active || n >= d.cards.length) return undefined;
     const key = (e) => { if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); if (!e.repeat) flip(); } };
     window.addEventListener('keydown', key);

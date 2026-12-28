@@ -20,7 +20,14 @@ export function EndCard({ fresh, onReload, played, held }) {
   const drillN = d.srs + d.french + d.count + d.games;
   const drillRight = d.srsRight + d.frenchRight + d.countRight + d.gamesRight;
   const emptyRun = meta && meta.lastRunAt && meta.lastAdded === 0;
-  const stale = meta?.lastRunAt && now - meta.lastRunAt > 3 * 3600 * 1000;
+  const stale = meta?.nextRunAt ? now - meta.nextRunAt > 45 * 60000 : meta?.lastRunAt && now - meta.lastRunAt > 6 * 3600 * 1000;
+  const q = model.queued(now);
+  const soon = q.filter((t) => t === q[0]).length;
+  const nextLabel = q.length
+    ? `until ${soon} more ${soon === 1 ? 'card' : 'cards'}, at ${clockTime(next)}`
+    : meta?.nextRunAt > now
+      ? `until the feed is next checked, about ${clockTime(next)}. Nothing is waiting, so there may be nothing then either.`
+      : `until the next 20-minute mark, ${clockTime(next)}. Nothing is waiting right now.`;
 
   return html`
     <div class="end">
@@ -35,7 +42,7 @@ export function EndCard({ fresh, onReload, played, held }) {
 
       ${hasNew
         ? html`<button class="btn" onClick=${onReload}>${newFeed ? `Show ${newFeed} new` : 'Start drills'}</button>`
-        : html`<div class="next"><span class="t">${mm}:${String(ss).padStart(2, '0')}</span><span class="l">until the next refresh, about ${clockTime(next)}</span></div>`}
+        : html`<div class="next"><span class="t">${mm}:${String(ss).padStart(2, '0')}</span><span class="l">${nextLabel}</span></div>`}
 
       <div class="stats">
         <div class="stat gold"><div class="v">${d.alpha}</div><div class="k">alpha today</div></div>
