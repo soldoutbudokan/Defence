@@ -1,0 +1,55 @@
+import { html, useNow, useStore } from './h.js';
+import * as model from '../core/model.js';
+import { clockTime, ago } from '../core/dates.js';
+import { labelFeature } from '../core/prefs.js';
+import { I } from './icons.js';
+
+// The end of the deck. It says so plainly, says when the next refresh is, and
+// offers nothing else to scroll.
+export function EndCard({ fresh, onReload, played, held }) {
+  useStore();
+  const now = useNow(1000);
+  const d = model.today(now);
+  const meta = model.feedMeta();
+  const next = model.nextRefreshAt(now);
+  const left = Math.max(0, next - now);
+  const mm = Math.floor(left / 60000), ss = Math.floor((left % 60000) / 1000);
+  const hasNew = fresh && fresh.slots.length > 0;
+  const newFeed = fresh ? fresh.feedCount : 0;
+  const st = model.streakStatus();
+  const drillN = d.srs + d.french + d.count + d.games;
+  const drillRight = d.srsRight + d.frenchRight + d.countRight + d.gamesRight;
+  const emptyRun = meta && meta.lastRunAt && meta.lastAdded === 0;
+  const stale = meta?.lastRunAt && now - meta.lastRunAt > 3 * 3600 * 1000;
+
+  return html`
+    <div class="end">
+      <h2>${played ? 'You’re caught up.' : 'Nothing new.'}</h2>
+      <p class="lede">${hasNew
+        ? (newFeed ? `${newFeed} new ${newFeed === 1 ? 'card' : 'cards'} came in while you were here.` : 'A new round of drills is ready.')
+        : played
+          ? 'That was everything worth showing. Close this and go do the thing.'
+          : emptyRun
+            ? 'The last refresh found nothing good enough, so it added nothing.'
+            : 'You’ve seen everything from the last refresh.'}</p>
+
+      ${hasNew
+        ? html`<button class="btn" onClick=${onReload}>${newFeed ? `Show ${newFeed} new` : 'Start drills'}</button>`
+        : html`<div class="next"><span class="t">${mm}:${String(ss).padStart(2, '0')}</span><span class="l">until the next refresh, about ${clockTime(next)}</span></div>`}
+
+      <div class="stats">
+        <div class="stat gold"><div class="v">${d.alpha}</div><div class="k">alpha today</div></div>
+        <div class="stat"><div class="v">${d.feedSeen}</div><div class="k">cards seen today</div></div>
+        <div class="stat"><div class="v">${drillN ? Math.round((100 * drillRight) / drillN) + '%' : '–'}</div><div class="k">${drillN} drill answers</div></div>
+        <div class="stat"><div class="v">${Math.round(d.activeMs / 60000)}<small style="font-size:14px"> / ${model.profile().limits.dayMin} min</small></div><div class="k">used today</div></div>
+      </div>
+
+      ${held?.length ? html`<p class="note">${held.length} ${held.length === 1 ? 'card was' : 'cards were'} held back for matching what you mark as slop (${[...new Set(held.map((h) => labelFeature(h.because)))].slice(0, 3).join(', ')}).</p>` : null}
+      ${!played && d.checks > 1 ? html`<p class="note">You’ve opened this ${d.checks} times today with nothing new waiting. It won’t change before ${clockTime(next)}.</p>` : null}
+      <p class="note">
+        ${st.n > 0 ? html`${st.n}-day streak${st.doneToday ? ', kept for today' : ''}. ` : null}
+        ${meta?.lastRunAt ? html`Feed last refreshed ${ago(meta.lastRunAt, now)}${meta.lastAdded != null ? ` (${meta.lastAdded} added${meta.lastRejected ? `, ${meta.lastRejected} rejected` : ''})` : ''}.` : html`The feed agent hasn’t reported in yet.`}
+        ${stale ? ' That is longer than expected; the refresh schedule may be paused.' : ''}
+      </p>
+    </div>`;
+}

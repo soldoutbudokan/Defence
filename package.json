@@ -1,0 +1,14 @@
+{
+  "name": "defence",
+  "private": true,
+  "type": "module",
+  "description": "Slop defence: a finite feed with drills, run as a private Claude artifact or a static site.",
+  "scripts": {
+    "dev": "node tools/serve.mjs",
+    "test": "node --test tests/unit/*.test.mjs",
+    "e2e": "node tests/e2e/run.mjs"
+  },
+  "devDependencies": {
+    "ts-fsrs": "4.7.1"
+  }
+}

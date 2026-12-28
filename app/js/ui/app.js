@@ -1,0 +1,184 @@
+import { html, useState, useEffect, useRef, useStore, cx } from './h.js';
+import { I } from './icons.js';
+import * as store from '../core/store.js';
+import * as model from '../core/model.js';
+import { IDLE_MS } from '../core/lockin.js';
+import { configureFx, sfx } from './fx.js';
+import { Deck } from './deck.js';
+import { Lock } from './lock.js';
+import { Onboarding } from './onboarding.js';
+import { TrainView } from './train.js';
+import { AccountsView } from './accounts.js';
+import { ScoreView } from './score.js';
+import { SettingsView } from './settings.js';
+import { Aside } from './aside.js';
+
+const TABS = [
+  { id: 'deck', label: 'Deck', icon: I.deck },
+  { id: 'train', label: 'Train', icon: I.train },
+  { id: 'accounts', label: 'Accounts', icon: I.people },
+  { id: 'score', label: 'Score', icon: I.score },
+  { id: 'settings', label: 'Settings', icon: I.gear },
+];
+const INTERCEPTS = { 'from-x': 'x', 'from-x-home': 'x-home', 'from-x-explore': 'x-explore', 'from-x-notifications': 'x-notifications', 'from-ios': 'ios' };
+
+export function App() {
+  useStore();
+  const [tab, setTab] = useState('deck');
+  const [toast, setToast] = useState(null);
+  const [deckKey, setDeckKey] = useState(0);
+  const lastInput = useRef(Date.now());
+  const lastTick = useRef(Date.now());
+  const wasLocked = useRef(false);
+  const booted = store.status.mode !== 'starting';
+  const onboarded = model.isOnboarded();
+  const p = model.profile();
+  configureFx({ sound: p.sound, haptics: p.haptics });
+
+  const lock = booted && onboarded ? model.lockStatus() : null;
+  const locked = !!lock?.locked;
+
+  // An interception lands here with a marker in the hash; count it once.
+  useEffect(() => {
+    if (!booted) return;
+    const h = location.hash.replace('#', '');
+    if (INTERCEPTS[h]) {
+      try { history.replaceState(null, '', location.pathname + location.search); } catch { location.hash = ''; }
+      if (onboarded) {
+        model.logIntercept(INTERCEPTS[h]);
+        setToast({ text: 'Intercepted. You opened X and landed here.', gold: true, ms: 3800 });
+      } else { sessionStorage.setItem('pendingIntercept', INTERCEPTS[h]); }
+    }
+  }, [booted]);
+
+  // Active time: counts while visible and recently touched, never while locked.
+  useEffect(() => {
+    if (!booted || !onboarded) return undefined;
+    const touch = () => { lastInput.current = Date.now(); };
+    const evs = ['pointerdown', 'keydown', 'wheel', 'pointermove'];
+    evs.forEach((e) => window.addEventListener(e, touch, { passive: true }));
+    const arrive = () => {
+      if (document.visibilityState !== 'visible') { store.flushSoon(); return; }
+      const now = Date.now();
+      lastTick.current = now; lastInput.current = now;
+      const d = model.arrive(now);
+      const deck = model.currentDeck(now);
+      if (deck.slots.length === 0) model.bumpDay({ checks: 1 });
+      if (d.newVisit) setDeckKey((k) => k + 1);
+    };
+    arrive();
+    document.addEventListener('visibilitychange', arrive);
+    window.addEventListener('pagehide', store.flushSoon);
+    const t = setInterval(() => {
+      const now = Date.now();
+      const dt = now - lastTick.current;
+      lastTick.current = now;
+      if (document.visibilityState !== 'visible') return;
+      if (now - lastInput.current > IDLE_MS) return;
+      if (model.lockStatus().locked) return;
+      model.tick(now, dt);
+    }, 1000);
+    return () => {
+      evs.forEach((e) => window.removeEventListener(e, touch));
+      document.removeEventListener('visibilitychange', arrive);
+      window.removeEventListener('pagehide', store.flushSoon);
+      clearInterval(t);
+    };
+  }, [booted, onboarded]);
+
+  // Re-render every second so the budget ring and lock state stay current.
+  const [, force] = useState(0);
+  useEffect(() => { const t = setInterval(() => force((n) => n + 1), 1000); return () => clearInterval(t); }, []);
+
+  useEffect(() => {
+    if (locked && !wasLocked.current) { model.bumpDay({ locks: 1 }); sfx.lock(); }
+    wasLocked.current = locked;
+  }, [locked]);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const t = setTimeout(() => setToast(null), toast.ms || 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const showToast = (t) => {
+    if (t.streak) {
+      const { event, n } = t.streak;
+      const text = event === 'freeze-earned' ? `${n}-day streak. You earned a streak freeze.`
+        : event === 'frozen' ? `Streak freeze used. ${n} days and counting.`
+          : event === 'restarted' ? 'New streak started. Day 1.'
+            : `Day ${n}. Streak started.`;
+      setToast({ text, gold: true, ms: 3200 });
+    } else setToast(t);
+  };
+
+  if (!booted) return html`<div class="overlay" style="align-items:center;justify-content:center"><div class="brand"><${I.logo} />Defence</div></div>`;
+  if (!onboarded) return html`<${Onboarding} />`;
+
+  const d = model.today();
+  const st = model.streakStatus();
+  const due = model.dueFacts().length;
+  const digest = model.digests()[0];
+  const digestNew = digest && digest.date === d.date && !(d.digestSeen);
+  const nav = (cls) => TABS.map((t) => html`
+    <button key=${t.id} class="tab" aria-current=${tab === t.id ? 'page' : null} onClick=${() => { setTab(t.id); sfx.tap(); }}>
+      <${t.icon} />${t.label}${t.id === 'accounts' && digestNew ? html`<i class="dot"></i>` : null}
+    </button>`);
+
+  return html`
+    <div class="frame">
+      <header class="topbar">
+        <div class="brand"><${I.logo} />Defence</div>
+        <span class="spacer"></span>
+        <${StreakPill} st=${st} />
+        <${Budget} lock=${lock} day=${d} limits=${p.limits} />
+      </header>
+      <nav class="rail" aria-label="Sections">
+        <div class="brand"><${I.logo} />Defence</div>
+        ${nav()}
+        <div class="keys">
+          <div><kbd>→</kbd> alpha <kbd>←</kbd> slop</div>
+          <div><kbd>↑</kbd> skip <kbd>O</kbd> open</div>
+          <div><kbd>1</kbd>–<kbd>4</kbd> answer <kbd>Z</kbd> undo</div>
+        </div>
+      </nav>
+      <main class="main">
+        ${store.status.mode === 'claude-offline' && tab === 'deck' ? null : null}
+        ${tab === 'deck' && html`<${Deck} key=${deckKey} onToast=${showToast} paused=${locked} />`}
+        ${tab === 'train' && html`<${TrainView} paused=${locked} />`}
+        ${tab === 'accounts' && html`<${AccountsView} />`}
+        ${tab === 'score' && html`<${ScoreView} />`}
+        ${tab === 'settings' && html`<${SettingsView} />`}
+      </main>
+      <aside class="aside"><${Aside} lock=${lock} day=${d} st=${st} due=${due} goto=${setTab} /></aside>
+      <nav class="tabs" aria-label="Sections">${nav()}</nav>
+      ${toast && html`
+        <div class=${cx('toast', toast.gold && 'gold')} role="status">
+          ${toast.text}
+          ${toast.undo ? html`<button onClick=${() => { toast.undo(); setToast(null); }}>Undo</button>` : null}
+        </div>`}
+      ${locked && html`<${Lock} />`}
+    </div>`;
+}
+
+function StreakPill({ st }) {
+  const prev = useRef(st.n);
+  const [bump, setBump] = useState(false);
+  useEffect(() => {
+    if (st.n > prev.current) { setBump(true); setTimeout(() => setBump(false), 700); }
+    prev.current = st.n;
+  }, [st.n]);
+  return html`<span class=${cx('pill', st.doneToday ? 'hot' : 'dim')} title=${st.doneToday ? 'Streak kept today' : 'Rate a card or finish a drill to keep your streak'}>
+    <span class=${bump ? 'bump' : ''} style="display:inline-flex"><${I.flame} /></span>${st.n}${st.freezes ? html`<span title="Streak freezes" style="display:inline-flex;opacity:.7"><${I.snow} /></span>` : null}</span>`;
+}
+
+export function Budget({ lock, day, limits }) {
+  const frac = lock ? lock.dayFrac : 0;
+  const C = 2 * Math.PI * 8;
+  const state = lock?.reason === 'day' || frac >= 1 ? 'over' : lock?.warn || lock?.inGrace || lock?.reason ? 'warn' : '';
+  const visitLeft = lock ? Math.ceil(lock.visitLeftMs / 60000) : limits.visitMin;
+  const label = lock?.inGrace ? `${Math.ceil(lock.graceLeftMs / 1000)}s grace` : `${visitLeft} min left`;
+  return html`<span class=${cx('pill budget', state)} title=${`${Math.round(day.activeMs / 60000)} of ${limits.dayMin} minutes used today`}>
+    <svg class="ring" viewBox="0 0 22 22"><circle class="track" cx="11" cy="11" r="8"/><circle class="used" cx="11" cy="11" r="8" stroke-dasharray=${C} stroke-dashoffset=${C * (1 - Math.min(1, frac))}/></svg>
+    ${label}</span>`;
+}

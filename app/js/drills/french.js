@@ -1,0 +1,125 @@
+// French in short bursts: hear it, recall it, build it. Three questions.
+
+import { html, useState, useMemo, useEffect, useRef, cx } from '../ui/h.js';
+import { I } from '../ui/icons.js';
+import * as model from '../core/model.js';
+import * as F from '../core/french.js';
+import { mulberry32 } from '../core/rng.js';
+import { speakFrench, stopSpeaking, canSpeak } from '../core/env.js';
+import { Shell, Verdict, Continue, Summary, score, useOptionKeys } from './shell.js';
+import { sfx } from '../ui/fx.js';
+
+const KIND = { listen: 'Listen', recall: 'Say it in French', build: 'Build the sentence', vocab: 'Vocabulary' };
+const ACCENTS = ['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'ù', 'û', 'œ'];
+
+export function FrenchDrill({ active, next, kind: forced }) {
+  const p = model.profile();
+  const rng = useMemo(() => mulberry32((Date.now() ^ (Math.random() * 1e9)) >>> 0), []);
+  const [audio, setAudio] = useState(true);
+  useEffect(() => { canSpeak().then(setAudio); return stopSpeaking; }, []);
+  const burst = useMemo(() => {
+    const pr = model.progress();
+    const skill = model.skill('french').skill;
+    const ctx = { avoid: new Set(pr.seenFr || []), weak: pr.weakFr || {} };
+    const list = forced ? [0, 1, 2].map(() => F.makeExercise(forced, skill, rng, ctx)) : F.pickBurst(skill, rng, ctx);
+    return list;
+  }, []);
+  const [i, setI] = useState(0);
+  const [marks, setMarks] = useState([]);
+  const [xp, setXp] = useState(0);
+  const done = i >= burst.length;
+  let ex = burst[i];
+  // No speech on this device: turn listening into reading recall.
+  if (ex && ex.kind === 'listen' && !audio) ex = { ...ex, kind: 'recall', prompt: ex.item.en, answer: ex.item.fr };
+
+  useEffect(() => { if (done) model.noteSeenFrench(burst.map((e) => e.item.id)); }, [done]);
+
+  const onResult = (ok) => {
+    const res = score('french', ok);
+    model.noteWeak('weakFr', ex.item.id, ok);
+    setMarks((m) => [...m, ok ? 'ok' : 'no']);
+    setXp((x) => x + res.gained);
+    return res;
+  };
+  const advance = () => { stopSpeaking(); setI((n) => n + 1); };
+  const steps = burst.map((_, k) => marks[k] || (k === i ? 'cur' : ''));
+  const level = F.levelFromSkill(model.skill('french').skill);
+
+  return html`
+    <${Shell} kind="french" icon=${I.fr} name="French" sub=${done ? `Level ${level}` : `${KIND[ex.kind]} · ${ex.item.level}`} skillId="french" steps=${steps}
+      foot=${done ? html`<${Continue} onClick=${next} />` : null}>
+      ${done ? html`<${Summary} right=${marks.filter((m) => m === 'ok').length} total=${burst.length} xp=${xp} />`
+        : html`<${Exercise} key=${i} ex=${ex} active=${active} accent=${p.french.accent} onResult=${onResult} advance=${advance} />`}
+    <//>`;
+}
+
+function Exercise({ ex, active, accent, onResult, advance }) {
+  const [result, setResult] = useState(null);
+  const [picked, setPicked] = useState(null);
+  const [typed, setTyped] = useState('');
+  const [placed, setPlaced] = useState([]);       // indices into ex.tiles
+  const [playing, setPlaying] = useState(false);
+  const [check, setCheck] = useState(null);
+  const input = useRef(null);
+  const item = ex.item;
+  const listen = ex.kind === 'listen';
+  const typing = ex.mode === 'type';
+
+  const say = async (rate = 1) => { setPlaying(true); await speakFrench(item.fr, { rate, accent }); setPlaying(false); };
+  // Autoplay needs a prior tap; by the time a drill card is on top there has been one.
+  useEffect(() => { if (listen && active) { const t = setTimeout(() => say(1), 350); return () => clearTimeout(t); } return undefined; }, [active]);
+  useEffect(() => { if (typing && active && window.matchMedia('(pointer: fine)').matches) input.current?.focus({ preventScroll: true }); }, [active]);
+
+  const finish = (ok, c) => { setCheck(c || null); setResult({ ok, ...onResult(ok) }); if (!listen && ok) speakFrench(item.fr, { accent }); };
+  const choose = (o, k) => { if (result) return; setPicked(k); finish(o === ex.answer); };
+  const submitTyped = (e) => { e?.preventDefault(); if (result || !typed.trim()) return; const c = F.checkTyped(typed, item); finish(c.ok, c); };
+  const submitBuilt = () => { if (result || !placed.length) return; const c = F.checkBuilt(placed.map((k) => ex.tiles[k]), item); finish(typeof c === 'object' ? c.ok : !!c); };
+  useOptionKeys(ex.options?.length || 0, (k) => choose(ex.options[k], k), active && !result && !typing);
+
+  useEffect(() => {
+    if (!result) return undefined;
+    if (result.ok && !(check && (check.accentOnly || check.typo))) { const t = setTimeout(advance, 1500); return () => clearTimeout(t); }
+    return undefined;
+  }, [result]);
+  useEffect(() => {
+    if (!active || ex.kind !== 'build' || result) return undefined;
+    const key = (e) => { if (e.key === 'Enter') { e.preventDefault(); submitBuilt(); } else if (e.key === 'Backspace') { e.preventDefault(); setPlaced((p) => p.slice(0, -1)); } };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+
+  const addAccent = (ch) => { setTyped((t) => t + ch); input.current?.focus(); };
+  const frOpts = ex.kind === 'listen' || ex.kind === 'recall' || (ex.kind === 'vocab' && /^[a-zà-ÿœ' -]+$/i.test(String(ex.answer)) && ex.answer !== item.en);
+
+  return html`
+    ${listen ? html`
+      <div class="center" style="flex:none;padding:4px 0 2px">
+        <button class=${cx('speak', playing && 'playing')} onClick=${() => say(1)} aria-label="Play the sentence" data-nodrag><${I.speaker} /></button>
+        <button class="linkish" onClick=${() => say(0.72)} data-nodrag>Slower</button>
+      </div>` : html`
+      <div><div class="prompt">${ex.kind === 'vocab' ? 'What does this mean?' : ex.kind === 'build' ? 'Build this in French' : 'How do you say…'}</div>
+        <div class=${cx('read', ex.kind === 'vocab' && 'big')} style="margin-top:4px">${ex.prompt}</div></div>`}
+
+    ${ex.kind === 'build' ? html`
+      <div class="tiles answer" data-nodrag>${placed.map((k, pos) => html`<button class="tile" key=${k} disabled=${!!result} onClick=${() => { sfx.tap(); setPlaced(placed.filter((_, q) => q !== pos)); }}>${ex.tiles[k]}</button>`)}</div>
+      <div class="tiles" data-nodrag>${ex.tiles.map((t, k) => html`<button class=${cx('tile', placed.includes(k) && 'ghosted')} disabled=${!!result} onClick=${() => { sfx.tap(); setPlaced([...placed, k]); }}>${t}</button>`)}</div>
+      <div style="flex:1"></div>
+      ${!result ? html`<button class="btn" style="flex:none" disabled=${!placed.length} onClick=${submitBuilt}>Check<span class="kbd">↵</span></button><div style="height:6px"></div>` : null}`
+    : typing ? html`
+      <form onSubmit=${submitTyped} style="display:flex;flex-direction:column;gap:9px" data-nodrag>
+        <input ref=${input} id="fr-answer" class=${cx('field fr', result && (result.ok ? 'right' : 'wrong'))} value=${typed} onInput=${(e) => setTyped(e.target.value)} disabled=${!!result}
+          placeholder=${listen ? 'Type what you hear' : 'En français…'} autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck=${false} lang="fr" aria-label="Your answer in French" />
+        ${!result ? html`<div class="accents">${ACCENTS.map((a) => html`<button type="button" onClick=${() => addAccent(a)} tabindex="-1">${a}</button>`)}</div>
+        <button class="btn" style="flex:none" type="submit" disabled=${!typed.trim()}>Check<span class="kbd">↵</span></button>` : null}
+      </form>`
+    : html`<div class="opts" data-nodrag>${ex.options.map((o, k) => html`
+        <button class=${cx('opt', frOpts && 'fr', result && o === ex.answer && 'right', result && picked === k && o !== ex.answer && 'wrong')} disabled=${!!result} onClick=${() => choose(o, k)}><span class="key">${k + 1}</span>${o}</button>`)}</div>`}
+
+    ${result ? html`
+      <${Verdict} ok=${result.ok} xp=${result.gained}
+        title=${result.ok ? (check?.accentOnly ? 'Right. Mind the accents:' : check?.typo ? 'Right, with a typo:' : 'Correct.') : 'Correct answer:'}>
+        ${ex.kind === 'vocab' ? html`<span class="more fr">${item.fr} = ${item.en}</span>` : html`<span class="more fr">${item.fr}</span><span class="more">${item.en}</span>`}
+        ${item.focus && !result.ok ? html`<span class="more" style="margin-top:4px">${item.focus}</span>` : null}
+      <//>
+      ${!result.ok || check?.accentOnly || check?.typo ? html`<div class="drill-foot" style="padding:0 0 16px"><${Continue} onClick=${advance} /></div>` : html`<div style="height:6px"></div>`}` : null}`;
+}

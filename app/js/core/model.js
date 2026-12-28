@@ -1,0 +1,368 @@
+// The app's verbs. Everything the UI does to saved state goes through here.
+
+import * as store from './store.js';
+import * as lockin from './lockin.js';
+import * as adaptive from './adaptive.js';
+import * as prefs from './prefs.js';
+import * as fsrs from './fsrs.js';
+import { dayKey, addDays, weekOf } from './dates.js';
+import { buildDeck, windowId, nextWindowAt, nextGame, WINDOW_MS } from './deck.js';
+import { GAME_ORDER } from './games.js';
+import { TOPICS, DEFAULT_TOPICS, SUGGESTED_ACCOUNTS } from '../data/topics.js';
+
+export const COUNT_STAGES = [
+  { id: 'running', name: 'Running count', blurb: 'Keep the Hi-Lo count as cards go by.' },
+  { id: 'true', name: 'True count', blurb: 'Divide by the decks left in the shoe.' },
+  { id: 'speed', name: 'Deck countdown', blurb: 'A full deck against the clock.' },
+  { id: 'strategy', name: 'Basic strategy', blurb: 'The right play for every hand.' },
+  { id: 'deviations', name: 'Deviations', blurb: 'When the count changes the play.' },
+];
+
+export const DEFAULT_PROFILE = {
+  onboarded: false,
+  topics: DEFAULT_TOPICS,
+  accounts: SUGGESTED_ACCOUNTS.slice(0, 6).map((a) => ({ handle: a.handle, muted: false })),
+  limits: { ...lockin.DEFAULT_LIMITS },
+  french: { on: true, level: 'A2', accent: 'fr-CA' },
+  count: { on: true, unlocked: 1, rules: { h17: true, das: true, surrender: true }, decks: 6 },
+  games: { on: true },
+  srs: { on: true },
+  sound: true,
+  haptics: true,
+  instead: '',
+};
+
+const FRENCH_START = { A1: 1.5, A2: 3.5, B1: 6, B2: 8.5 };
+
+export function profile() {
+  const p = store.get('state/profile') || {};
+  return {
+    ...DEFAULT_PROFILE, ...p,
+    limits: { ...DEFAULT_PROFILE.limits, ...(p.limits || {}) },
+    french: { ...DEFAULT_PROFILE.french, ...(p.french || {}) },
+    count: { ...DEFAULT_PROFILE.count, ...(p.count || {}), rules: { ...DEFAULT_PROFILE.count.rules, ...(p.count?.rules || {}) } },
+    games: { ...DEFAULT_PROFILE.games, ...(p.games || {}) },
+    srs: { ...DEFAULT_PROFILE.srs, ...(p.srs || {}) },
+  };
+}
+export function saveProfile(patch) {
+  const next = { ...profile(), ...patch };
+  store.set('state/profile', next);
+  return next;
+}
+export function setFrenchLevel(level) {
+  const p = profile();
+  saveProfile({ french: { ...p.french, level } });
+  // Re-seat the adaptive skill at the chosen band; it adapts from there.
+  const pr = progress();
+  pr.skills = { ...pr.skills, french: { ...adaptive.newSkill(FRENCH_START[level] || 3.5), xp: pr.skills.french?.xp || 0, best: pr.skills.french?.best || {} } };
+  saveProgress(pr);
+}
+export const isOnboarded = () => !!store.get('state/profile')?.onboarded;
+
+// ------------------------------------------------------------------ progress
+
+export function progress() {
+  const p = store.get('state/progress') || {};
+  return { skills: {}, streak: { n: 0, last: '', best: 0, freezes: 0 }, xp: 0, lastGame: '', seenFr: [], weakFr: {}, weakBj: {}, ...p };
+}
+
+export function skill(id) {
+  const p = progress();
+  if (p.skills[id]) return p.skills[id];
+  let start = 3;
+  if (id === 'french') start = FRENCH_START[profile().french.level] || 3.5;
+  if (id.startsWith('count:')) start = 2;
+  return adaptive.newSkill(start);
+}
+
+function saveProgress(p) { store.set('state/progress', p); }
+
+// Records one answered drill item. Returns what the UI needs to celebrate.
+export function answer(skillId, correct, extra = {}) {
+  const p = progress();
+  const before = skill(skillId);
+  const res = adaptive.update(before, correct);
+  p.skills = { ...p.skills, [skillId]: res.state };
+  p.xp += res.gained;
+  const streakEvent = touchStreak(p);
+  saveProgress(p);
+  const kind = skillId.split(':')[0];
+  const dayField = { french: 'french', count: 'count', game: 'games', srs: 'srs' }[kind];
+  if (dayField) bumpDay({ [dayField]: 1, [dayField + 'Right']: correct ? 1 : 0, xp: res.gained });
+  return { ...res, streakEvent, extra };
+}
+
+export function best(skillId, key, value, lowerIsBetter = false) {
+  const p = progress();
+  const s = { ...skill(skillId) };
+  const r = adaptive.recordBest(s, key, value, lowerIsBetter);
+  if (r) { p.skills = { ...p.skills, [skillId]: s }; saveProgress(p); }
+  return r;
+}
+
+// Items answered wrong come back sooner; getting them right lets them fade.
+export function noteWeak(field, key, ok) {
+  const p = progress();
+  const w = { ...(p[field] || {}) };
+  if (!ok) w[key] = Math.min(5, (w[key] || 1) + 1.5);
+  else if (w[key]) { w[key] *= 0.55; if (w[key] < 1.2) delete w[key]; }
+  p[field] = w;
+  saveProgress(p);
+}
+export function noteSeenFrench(ids) {
+  const p = progress();
+  p.seenFr = [...(p.seenFr || []), ...ids].slice(-70);
+  saveProgress(p);
+}
+
+// The daily streak: any rated card or finished drill keeps it. A freeze is
+// earned every 7 days (two at most) and is spent automatically on a miss.
+function touchStreak(p) {
+  const today = dayKey(Date.now());
+  const s = { ...p.streak };
+  if (s.last === today) return null;
+  let event = 'kept';
+  if (!s.last) { s.n = 1; event = 'started'; }
+  else {
+    let gap = 0, d = s.last;
+    while (d !== today && gap < 400) { d = addDays(d, 1); gap++; }
+    const missed = gap - 1;
+    if (missed <= 0) s.n += 1;
+    else if (missed <= s.freezes) { s.freezes -= missed; s.n += 1; event = 'frozen'; }
+    else { s.n = 1; event = s.n ? 'restarted' : 'started'; }
+  }
+  if (s.n > 0 && s.n % 7 === 0 && s.freezes < 2) { s.freezes += 1; event = 'freeze-earned'; }
+  s.last = today;
+  s.best = Math.max(s.best || 0, s.n);
+  p.streak = s;
+  return { event, n: s.n };
+}
+
+export function streakStatus() {
+  const s = progress().streak;
+  const today = dayKey(Date.now());
+  const alive = s.last === today || s.last === addDays(today, -1) || (s.last && s.freezes > 0 && s.last === addDays(today, -2));
+  return { n: alive ? s.n : 0, doneToday: s.last === today, freezes: s.freezes, best: s.best || 0 };
+}
+
+// ----------------------------------------------------------------------- day
+
+export function today(now = Date.now()) {
+  const key = dayKey(now);
+  return lockin.ensureDay(store.get('days/' + key), now);
+}
+let lastDayWrite = 0;
+export function saveDay(day, opts = {}) {
+  const now = Date.now();
+  const { newVisit, ...clean } = day;
+  // Time ticks are frequent; write them through at most every 20 s.
+  const urgent = opts.urgent || now - lastDayWrite > 20000;
+  if (urgent) lastDayWrite = now;
+  store.set('days/' + clean.date, clean, { silent: opts.silent, delay: urgent ? 300 : 20000 });
+}
+export function bumpDay(patch, opts = { urgent: true }) {
+  const d = today();
+  for (const [k, v] of Object.entries(patch)) d[k] = (d[k] || 0) + v;
+  saveDay(d, opts);
+  return d;
+}
+export const lockStatus = () => lockin.status(today(), profile().limits);
+export const lockCopy = () => lockin.lockCopy(today(), profile().limits);
+export function ignoreLock() { const d = lockin.ignore(today(), profile().limits); saveDay(d, { urgent: true }); return d; }
+export function arrive(now = Date.now()) { const d = lockin.arrive(today(now), now); saveDay(d, { urgent: true }); return d; }
+export function tick(now, dt) { const d = lockin.tick(today(now), now, dt); saveDay(d, { silent: true }); return d; }
+
+export function logIntercept(from) {
+  const d = today();
+  d.intercepts += 1;
+  d.interceptFrom = { ...(d.interceptFrom || {}), [from]: ((d.interceptFrom || {})[from] || 0) + 1 };
+  saveDay(d, { urgent: true });
+}
+
+// ---------------------------------------------------------------------- feed
+
+export function allCards() { return store.list('cards').map(([id, c]) => ({ id, ...c })); }
+export function ratings() { return store.list('ratings').map(([id, r]) => ({ id, ...r })); }
+export function prefModel() { return prefs.buildModel(ratings()); }
+
+export const MAX_AGE_MS = 4 * 24 * 3600 * 1000;   // stale news is not shown late
+
+export function unseenFeed(now = Date.now()) {
+  const rated = new Set(store.list('ratings').map(([id]) => id));
+  const muted = new Set(profile().accounts.filter((a) => a.muted).map((a) => a.handle.toLowerCase()));
+  const fresh = allCards().filter((c) => !rated.has(c.id)
+    && (now - (c.addedAt || 0)) < MAX_AGE_MS
+    && !(c.account && muted.has(String(c.account).toLowerCase().replace(/^@/, ''))));
+  return prefs.rank(prefModel(), fresh);
+}
+
+export function rateCard(card, r, opened = false) {
+  if (store.get('ratings/' + card.id)) return;
+  store.set('ratings/' + card.id, { r, at: Date.now(), f: prefs.featuresOf(card), opened, title: card.title, url: card.url });
+  const p = progress(); const ev = touchStreak(p); if (ev) saveProgress(p);
+  bumpDay({ feedSeen: 1, [r === 'skip' ? 'skipped' : r]: 1 });
+  return ev;
+}
+export function unrate(cardId) {
+  const r = store.get('ratings/' + cardId);
+  if (!r) return;
+  store.remove('ratings/' + cardId);
+  bumpDay({ feedSeen: -1, [r.r === 'skip' ? 'skipped' : r.r]: -1 });
+}
+export function noteOpened() { bumpDay({ opened: 1 }); }
+
+export function feedMeta() { return store.get('meta/feed') || null; }
+
+// When the next batch is expected: the agent's own word if it gave one and it
+// is still in the future, otherwise the next 20-minute mark.
+export function nextRefreshAt(now = Date.now()) {
+  const m = feedMeta();
+  if (m?.nextRunAt && m.nextRunAt > now) return m.nextRunAt;
+  return nextWindowAt(now);
+}
+
+export function currentDeck(now = Date.now()) {
+  const p = profile();
+  const { shown, held } = unseenFeed(now);
+  const d = today(now);
+  const w = String(windowId(now));
+  const done = d.drillSlots?.[w] || {};
+  const pr = progress();
+  const deck = buildDeck({
+    feed: shown, now, done,
+    drills: { srs: p.srs.on, french: p.french.on, count: p.count.on, game: p.games.on },
+    srsDue: dueFacts(now).length,
+    gameId: nextGame(GAME_ORDER, pr.lastGame),
+  });
+  return { ...deck, held, window: w };
+}
+
+export function markDrillDone(kind, gameId) {
+  const d = today();
+  const w = String(windowId(Date.now()));
+  // Keep only this window and the previous one.
+  const keep = {};
+  for (const k of Object.keys(d.drillSlots || {})) if (Number(k) >= Number(w) - 1) keep[k] = d.drillSlots[k];
+  keep[w] = { ...(keep[w] || {}), [kind]: 1 };
+  d.drillSlots = keep;
+  saveDay(d, { urgent: true });
+  if (kind === 'game' && gameId) { const p = progress(); p.lastGame = gameId; saveProgress(p); }
+}
+
+// ----------------------------------------------------------------------- srs
+
+const CHUNK = 120;
+
+export function facts() {
+  const out = [];
+  const st = {};
+  for (const [, doc] of store.list('srsState')) Object.assign(st, doc.st || {});
+  for (const [chunk, doc] of store.list('srsFacts')) {
+    for (const [id, f] of Object.entries(doc.facts || {})) out.push({ id, chunk, ...f, srs: st[id] || fsrs.newCard() });
+  }
+  return out;
+}
+export function factCount() { let n = 0; for (const [, doc] of store.list('srsFacts')) n += Object.keys(doc.facts || {}).length; return n; }
+
+export const NEW_PER_DAY = 10;
+
+export function dueFacts(now = Date.now()) {
+  const all = facts();
+  const due = all.filter((f) => f.srs.reps > 0 && fsrs.isDue(f.srs, now)).sort((a, b) => a.srs.due - b.srs.due);
+  const d = today(now);
+  const newLeft = Math.max(0, NEW_PER_DAY - (d.srsNew || 0));
+  const fresh = all.filter((f) => !f.srs.reps).slice(0, newLeft);
+  return [...due, ...fresh];
+}
+
+export function reviewFact(fact, rating, now = Date.now()) {
+  const next = fsrs.review(fact.srs, rating, now);
+  const path = 'srsState/' + fact.chunk;
+  const doc = store.get(path) || { st: {} };
+  store.set(path, { st: { ...doc.st, [fact.id]: next } });
+  if (!fact.srs.reps) bumpDay({ srsNew: 1 });
+  const p = progress();
+  const before = skill('srs');
+  const res = adaptive.update(before, rating > 1);
+  p.skills = { ...p.skills, [`srs`]: res.state };
+  p.xp += res.gained;
+  const streakEvent = touchStreak(p);
+  saveProgress(p);
+  bumpDay({ srs: 1, srsRight: rating > 1 ? 1 : 0, xp: res.gained });
+  return { next, gained: res.gained, streakEvent, state: res.state };
+}
+
+// Imports facts (from RemNote or pasted text). Existing ids keep their
+// schedule, so importing the same export twice changes nothing.
+export function importFacts(cards) {
+  const have = new Set(facts().map((f) => f.id));
+  const fresh = cards.filter((c) => !have.has(c.id));
+  let chunks = store.list('srsFacts').map(([id, doc]) => ({ id, n: Object.keys(doc.facts || {}).length }));
+  let i = 0;
+  while (i < fresh.length) {
+    let target = chunks.find((c) => c.n < CHUNK);
+    if (!target) { target = { id: 'c' + String(chunks.length).padStart(3, '0'), n: 0 }; chunks.push(target); }
+    const take = fresh.slice(i, i + (CHUNK - target.n));
+    const fdoc = store.get('srsFacts/' + target.id) || { facts: {} };
+    const sdoc = store.get('srsState/' + target.id) || { st: {} };
+    const f2 = { ...fdoc.facts }, s2 = { ...sdoc.st };
+    for (const c of take) {
+      f2[c.id] = { f: c.front, b: c.back, k: c.kind, c: c.context || '' };
+      if (c.srs && c.srs.reps) s2[c.id] = c.srs;
+    }
+    store.set('srsFacts/' + target.id, { facts: f2 });
+    store.set('srsState/' + target.id, { st: s2 });
+    target.n += take.length;
+    i += take.length;
+  }
+  return { added: fresh.length, skipped: cards.length - fresh.length };
+}
+
+export function deleteAllFacts() {
+  for (const [id] of store.list('srsFacts')) store.remove('srsFacts/' + id);
+  for (const [id] of store.list('srsState')) store.remove('srsState/' + id);
+}
+
+// ------------------------------------------------------------------ accounts
+
+export function accountRows() {
+  const stats = prefs.accountStats(ratings());
+  return profile().accounts.map((a) => ({ ...a, stats: stats[a.handle.toLowerCase()] || { shown: 0, alpha: 0, slop: 0, rate: null } }));
+}
+export const cleanHandle = (h) => String(h).trim().replace(/^https?:\/\/(www\.)?(x|twitter)\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '');
+export const validHandle = (h) => /^[A-Za-z0-9_]{1,15}$/.test(h);
+export function addAccount(raw) {
+  const handle = cleanHandle(raw);
+  if (!validHandle(handle)) return { error: 'That doesn\u2019t look like an X handle.' };
+  const p = profile();
+  if (p.accounts.some((a) => a.handle.toLowerCase() === handle.toLowerCase())) return { error: 'Already on your list.' };
+  if (p.accounts.length >= 12) return { error: 'Twelve is the cap. Remove one first.' };
+  saveProfile({ accounts: [...p.accounts, { handle, muted: false }] });
+  return { ok: true };
+}
+export function removeAccount(handle) { saveProfile({ accounts: profile().accounts.filter((a) => a.handle !== handle) }); }
+export function toggleMute(handle) { saveProfile({ accounts: profile().accounts.map((a) => (a.handle === handle ? { ...a, muted: !a.muted } : a)) }); }
+
+export function digests() { return store.list('digests').map(([id, d]) => ({ id, ...d })).sort((a, b) => (a.date < b.date ? 1 : -1)); }
+
+// ---------------------------------------------------------------- scoreboard
+
+export function week(offset = 0, now = Date.now()) {
+  const keys = weekOf(addDays(dayKey(now), offset * 7));
+  const days = keys.map((k) => ({ key: k, ...(store.get('days/' + k) || lockin.newDay(k)) }));
+  const sum = (f) => days.reduce((a, d) => a + (d[f] || 0), 0);
+  return {
+    keys, days,
+    minutes: sum('activeMs') / 60000,
+    intercepts: sum('intercepts'), visits: sum('visits'), ignores: sum('ignores'),
+    feedSeen: sum('feedSeen'), alpha: sum('alpha'), slop: sum('slop'), skipped: sum('skipped'),
+    srs: sum('srs'), srsRight: sum('srsRight'),
+    french: sum('french'), frenchRight: sum('frenchRight'),
+    count: sum('count'), countRight: sum('countRight'),
+    games: sum('games'), gamesRight: sum('gamesRight'),
+    xp: sum('xp'), activeDays: days.filter((d) => d.activeMs > 0).length,
+  };
+}
+
+export { TOPICS, WINDOW_MS, adaptive };

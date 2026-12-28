@@ -1,0 +1,59 @@
+// Spaced repetition: a few due facts per window, graded Again/Hard/Good/Easy.
+
+import { html, useState, useMemo, useEffect, cx } from '../ui/h.js';
+import { I } from '../ui/icons.js';
+import * as model from '../core/model.js';
+import * as fsrs from '../core/fsrs.js';
+import { Shell, Continue, Summary, useEnter } from './shell.js';
+import { sfx, buzz } from '../ui/fx.js';
+
+const PER_CARD = 4;
+const GRADES = [[1, 'Again'], [2, 'Hard'], [3, 'Good'], [4, 'Easy']];
+
+export function SrsDrill({ active, next, count = PER_CARD }) {
+  const batch = useMemo(() => model.dueFacts().slice(0, count), []);
+  const [i, setI] = useState(0);
+  const [shown, setShown] = useState(false);
+  const [marks, setMarks] = useState([]);
+  const [xp, setXp] = useState(0);
+  const fact = batch[i];
+  const done = i >= batch.length;
+
+  const reveal = () => { if (!shown && !done) { setShown(true); sfx.tap(); } };
+  const grade = (r) => {
+    if (!shown || done) return;
+    const res = model.reviewFact(fact, r);
+    if (r > 1) { sfx.right(); buzz(8); } else { sfx.wrong(); }
+    setXp((x) => x + res.gained);
+    setMarks((m) => [...m, r > 1 ? 'ok' : 'no']);
+    setShown(false);
+    setI(i + 1);
+  };
+  useEnter(() => (done ? next() : reveal()), active && !shown);
+  useEffect(() => {
+    if (!active || !shown) return undefined;
+    const key = (e) => { const n = Number(e.key); if (n >= 1 && n <= 4) { e.preventDefault(); grade(n); } else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); grade(3); } };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+
+  const steps = batch.map((_, k) => marks[k] || (k === i ? 'cur' : ''));
+  const prev = fact && shown ? fsrs.preview(fact.srs, Date.now()) : null;
+  const left = model.dueFacts().length;
+
+  return html`
+    <${Shell} kind="srs" icon=${I.bulb} name="Your facts" sub=${done ? 'Reviewed' : fact?.srs.reps ? 'Due for review' : 'New fact'} skillId=${null} steps=${steps}
+      foot=${done ? html`<${Continue} onClick=${next} />` : shown
+        ? html`<div class="grades" data-nodrag>${GRADES.map(([r, label]) => html`<button class=${'grade g' + r} onClick=${() => grade(r)}>${label}<small>${fsrs.fmtInterval(prev[r])}</small></button>`)}</div>`
+        : html`<button class="btn" onClick=${reveal}>Show answer<span class="kbd">space</span></button>`}>
+      ${done ? html`
+        <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${batch.length} xp=${xp}>
+          <p class="note">${left > 0 ? `${left} more due. They’ll come round in later sets.` : 'Nothing else is due right now.'}</p>
+        <//>` : html`
+        <div class="fact" data-scroll>
+          ${fact.c ? html`<div class="ctx">${fact.c}</div>` : null}
+          <div class="q">${fact.f}</div>
+          ${shown ? html`<hr /><div class="a">${fact.b}</div>` : null}
+        </div>`}
+    <//>`;
+}

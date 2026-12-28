@@ -1,0 +1,118 @@
+// What the alpha/slop ratings do.
+//
+// Each card carries features (topic, source domain, source type, X account).
+// Every feature keeps Beta counts of alpha vs slop. A card's predicted alpha
+// probability blends the curator's own quality score with those counts. The
+// feed is sorted by it, cards that match a strong slop pattern are held back,
+// and the same summary is handed to the feed agent so it picks differently.
+
+export function domainOf(url) {
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
+}
+
+export function featuresOf(card) {
+  const f = [];
+  if (card.topic) f.push('topic:' + card.topic);
+  const dom = card.domain || domainOf(card.url);
+  if (dom) f.push('src:' + dom);
+  if (card.sourceType) f.push('type:' + card.sourceType);
+  if (card.account) f.push('acct:' + String(card.account).toLowerCase().replace(/^@/, ''));
+  return f;
+}
+
+const SKIP_WEIGHT = 0.3;   // a skip is weak evidence of slop
+
+// ratings: [{id, r:'alpha'|'slop'|'skip', f:[features], at}]
+export function buildModel(ratings) {
+  const feats = {};
+  let alpha = 0, slop = 0;
+  for (const r of ratings) {
+    const a = r.r === 'alpha' ? 1 : 0;
+    const s = r.r === 'slop' ? 1 : r.r === 'skip' ? SKIP_WEIGHT : 0;
+    alpha += a; slop += s;
+    for (const f of r.f || []) {
+      const e = feats[f] || (feats[f] = { a: 0, s: 0, n: 0 });
+      e.a += a; e.s += s; e.n += 1;
+    }
+  }
+  return { feats, alpha, slop, n: ratings.length };
+}
+
+const logit = (p) => Math.log(p / (1 - p));
+const sigmoid = (x) => 1 / (1 + Math.exp(-x));
+
+// Shrunk log-odds for one feature: zero with no evidence, bounded with lots.
+export function featureWeight(model, f) {
+  const e = model.feats[f];
+  if (!e) return 0;
+  const base = (model.alpha + 1) / (model.alpha + model.slop + 2);
+  const k = 2;                                    // prior strength
+  const p = (e.a + k * base) / (e.a + e.s + k);
+  return Math.max(-2, Math.min(2, logit(p) - logit(base)));
+}
+
+export function predict(model, card) {
+  const base = typeof card.score === 'number' ? Math.min(0.95, Math.max(0.05, card.score)) : 0.6;
+  let x = logit(base);
+  for (const f of featuresOf(card)) x += 0.6 * featureWeight(model, f);
+  return sigmoid(x);
+}
+
+// A card is held back only on real evidence: some feature has at least
+// 4 ratings and the prediction is clearly bad.
+export function heldBack(model, card) {
+  const p = predict(model, card);
+  if (p >= 0.25) return null;
+  const strong = featuresOf(card)
+    .map((f) => ({ f, e: model.feats[f], w: featureWeight(model, f) }))
+    .filter((x) => x.e && x.e.n >= 4 && x.w < -0.5)
+    .sort((a, b) => a.w - b.w)[0];
+  return strong ? { p, because: strong.f } : null;
+}
+
+export function rank(model, cards) {
+  const shown = [], held = [];
+  for (const c of cards) {
+    const h = heldBack(model, c);
+    if (h) held.push({ card: c, ...h });
+    else shown.push({ card: c, p: predict(model, c) });
+  }
+  // Stable: prediction first, then newest.
+  shown.sort((a, b) => (b.p - a.p) || ((b.card.addedAt || 0) - (a.card.addedAt || 0)));
+  return { shown: shown.map((x) => x.card), held };
+}
+
+export function labelFeature(f) {
+  const [k, v] = [f.slice(0, f.indexOf(':')), f.slice(f.indexOf(':') + 1)];
+  if (k === 'acct') return '@' + v;
+  if (k === 'type') return v + ' posts';
+  return v;
+}
+
+// Short lists for the settings screen and for the feed agent's brief.
+export function summarize(model, min = 3) {
+  const rows = Object.entries(model.feats)
+    .filter(([, e]) => e.n >= min)
+    .map(([f, e]) => ({ f, label: labelFeature(f), n: e.n, alpha: e.a, slop: Math.round(e.s * 10) / 10, w: featureWeight(model, f) }));
+  return {
+    likes: rows.filter((r) => r.w > 0.3).sort((a, b) => b.w - a.w).slice(0, 8),
+    dislikes: rows.filter((r) => r.w < -0.3).sort((a, b) => a.w - b.w).slice(0, 8),
+    total: model.n,
+  };
+}
+
+// Per X account: how often its cards get marked alpha.
+export function accountStats(ratings) {
+  const out = {};
+  for (const r of ratings) {
+    const f = (r.f || []).find((x) => x.startsWith('acct:'));
+    if (!f) continue;
+    const h = f.slice(5);
+    const e = out[h] || (out[h] = { shown: 0, alpha: 0, slop: 0 });
+    e.shown += 1;
+    if (r.r === 'alpha') e.alpha += 1;
+    if (r.r === 'slop') e.slop += 1;
+  }
+  for (const e of Object.values(out)) e.rate = e.shown ? e.alpha / e.shown : null;
+  return out;
+}
