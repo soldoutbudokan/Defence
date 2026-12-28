@@ -153,7 +153,7 @@ function localBackend() {
   return {
     remote: false,
     async start() {
-      const seed = window.__DEFENCE_SEED__ || await fetch('./data/seed.json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const seed = window.__DEFENCE_SEED__ || null;
       if (seed) for (const [path, data] of Object.entries(seed)) if (!docs.has(path)) { docs.set(path, data); }
       for (const c of COLLECTIONS) loaded.add(c);
     },

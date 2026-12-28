@@ -605,3 +605,7 @@ textarea.field { height: auto; padding: 12px 16px; resize: none; line-height: 1.
 .preview p { margin: 0; display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; font-family: var(--font-read); font-size: 15px; color: var(--ink-2); }
 .preview p i { font-style: normal; color: var(--ink-3); }
 .preview small { color: var(--ink-3); }
+
+/* scroll areas keep their scrolling but not the chrome */
+.onb .page, .view, [data-scroll] { scrollbar-width: none; }
+.onb .page::-webkit-scrollbar, .view::-webkit-scrollbar, [data-scroll]::-webkit-scrollbar { display: none; }
