@@ -374,7 +374,7 @@ function githubBackend(cfg) {
       if (waiting) await first;
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - lastPull > 15000) this_.pull(); });
       window.addEventListener('online', () => this_.pull());
-      setInterval(() => { if (document.visibilityState === 'visible') this_.pull(false); }, 4 * 60000);
+      setInterval(() => { if (document.visibilityState === 'visible') this_.pull(); }, 4 * 60000);
     },
   };
   return this_;

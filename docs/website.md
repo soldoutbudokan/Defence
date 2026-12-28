@@ -43,6 +43,10 @@ also install it from the address bar.
 | `app/ratings.json` | the app | alpha, slop and skip |
 | `app/srsFacts.json`, `app/srsState.json` | the app | your facts and their schedule |
 
+The app saves within about 25 seconds of a change, and at once when you leave it. It picks
+up what other devices saved when you open it, come back to it, and every four minutes
+while it is open. Settings lists the connected devices.
+
 Each save is a commit, so the repository's history is also a backup.
 
 ## Good to know
