@@ -2,11 +2,12 @@
   "name": "defence",
   "private": true,
   "type": "module",
-  "description": "Slop defence: a finite feed with drills, run as a private Claude artifact or a static site.",
+  "description": "Slop defence: a finite feed with drills, run as a website or a private Claude artifact.",
   "scripts": {
     "dev": "node tools/serve.mjs",
     "test": "node --test tests/unit/*.test.mjs",
     "e2e": "node tests/e2e/run.mjs",
+    "e2e:site": "node tools/build-site.mjs dist && node tests/e2e/site.mjs",
     "build": "node tools/build-site.mjs"
   },
   "devDependencies": {

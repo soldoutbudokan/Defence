@@ -34,20 +34,22 @@ docs/        setup guides
 tests/       unit tests (node --test) and browser tests (Playwright)
 ```
 
-The app is a static page. It runs in two ways:
+The app is a static page. It runs in two ways, from the same files:
 
-1. **As a private Claude artifact** (how it is meant to be used). The artifact's
-   private database holds everything personal: settings, account list, ratings,
-   progress, time totals and facts. It syncs between phone and desktop. The feed agent
-   is a scheduled Claude session that reads the web, writes cards into that database
-   and reads the ratings back.
-   The artifact is the contents of `app/`, published as files by a Claude session
-   that has the artifact tools (ask it to "republish `app/` to my Defence artifact"
-   after changing the code). It declares three capabilities: a private database with
-   owner-only rules for every collection, text-to-speech for French, and the full
-   viewport.
-2. **Standalone**, from any static file server, storing everything in the browser.
-   Useful for trying it and for development: `npm run dev`.
+1. **As a website** on GitHub Pages, installable on a phone's home screen and usable
+   offline. The site is public and holds only code. Everything personal is kept in a
+   private repository of your own (`defence-data`), which the app reads and writes with
+   a GitHub key you paste once per device. `docs/website.md` has the steps. Every push
+   to `main` tests, builds (`npm run build`) and publishes it.
+2. **As a private Claude artifact**, where the artifact's own private database does that
+   job and no key is needed. A Claude session with the artifact tools publishes `app/`
+   to it.
+
+The two keep separate stores. Until a key is pasted, the website keeps everything in
+the browser and shows drills only, because the cards arrive through the private repository.
+
+The feed agent is a scheduled Claude session that reads the web, writes cards into the
+store and reads your ratings back.
 
 **Nothing personal is in this repository.** It holds code and generic defaults only.
 Topics, accounts, ratings, statistics and facts live in the private store; X cookies
@@ -96,7 +98,7 @@ A run that finds nothing good stores nothing, and the app says so.
 
 | Step | Guide |
 | --- | --- |
-| Use the app | open your private artifact link; the first run takes two minutes |
+| Put the website on your phone | `docs/website.md` |
 | Import RemNote cards | `docs/remnote.md` |
 | Browser extension | `docs/extension.md` |
 | iPhone Shortcut | `docs/iphone-shortcut.md` |
@@ -108,6 +110,7 @@ A run that finds nothing good stores nothing, and the app says so.
 ```
 npm install        # only a dev dependency used by one test
 npm run dev        # http://localhost:5173
+npm run build      # the publishable site, in dist/
 npm test           # unit tests
 npm run e2e        # browser tests (needs Playwright's Chromium)
 ```

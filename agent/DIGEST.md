@@ -26,7 +26,9 @@ nobody watching. Do the steps in order, ask nothing, and end with the report in 
 
 - From the private data repository: `scans/latest.json` and, if present,
   `scans/previous.json`.
-- From the feed database (the artifact named in the run prompt): `state/profile`
+- From the feed's store, as `agent/REFRESH.md` step 1 describes (with a private data
+  repository, `pipeline/datarepo.mjs read` writes these files, and yesterday's digest is
+  in `feed/feed.json`): `state/profile`
   (`accounts`: `{handle, muted}`; `topics`), `meta/seen`, `meta/feed`, the newest ~300
   `ratings`, future-dated `cards`, and yesterday's `digests/<date>` if it exists.
 
@@ -126,9 +128,10 @@ zero or one card.
 `--scan` (first command) and `--candidates` (second) are mandatory. This job harvests
 nothing, so `candidates.json` is a file containing `[]`; a card's link must then be a
 post or a cleanly fetched link in the scan, or a page in your `opened.json`.
+Open linked pages the way `agent/REFRESH.md` step 4 says.
 (Build `brief.json` with `pipeline/brief.mjs` as in `agent/REFRESH.md` Step 1. Skip
-the second command when there are no cards.) Apply the printed ops to the feed
-database exactly. Lines, accounts, clusters and notes the digest validator drops stay
+the second command when there are no cards.) Apply the printed ops to the feed's
+store exactly, as `agent/REFRESH.md` step 6 describes. Lines, accounts, clusters and notes the digest validator drops stay
 dropped; it lists each one and why on stderr, and the count goes in your report.
 
 Then make `accounts.json` in the private data repository equal to the unmuted handles

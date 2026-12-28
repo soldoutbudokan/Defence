@@ -431,7 +431,8 @@ export async function start() {
   status.ready = true;
   if (status.sync === 'starting' && !backend.batch) status.sync = 'ok';
   emit();
-  if (!backend.batch) flush();
+  // Anything left over from last time goes now, not with the next batch.
+  if (!backend.batch || pending.size) flush();
 }
 
 // One id per browser profile; tabs of the same browser share it (and share

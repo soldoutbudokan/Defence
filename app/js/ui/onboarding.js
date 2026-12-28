@@ -64,9 +64,9 @@ export function Onboarding() {
 // the home screen with its own storage.
 export function Caught({ onSetup }) {
   return html`
-    <div class="overlay onb"><div class="page">
+    <div class="overlay onb caught"><div class="page">
       <h1>Caught you opening X.</h1>
-      <p class="lede">Go to your home screen and open Defence instead. If nothing new is waiting there, nothing on X is either.</p>
+      <p class="lede">Go to your home screen and open Defence from its icon.</p>
       <p class="lede">To land straight in your feed from here next time, connect this browser as well.</p>
     </div>
     <div class="foot"><button class="btn quiet" onClick=${onSetup}>Set up in this browser</button></div></div>`;

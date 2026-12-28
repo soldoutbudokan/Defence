@@ -19,7 +19,7 @@ export function EndCard({ fresh, onReload, played, held, goto }) {
   const newFeed = fresh ? fresh.feedCount : 0;
   const hasNew = newFeed > 0;
   const over = model.heldOver(now);
-  const alone = store.status.mode === 'local' && !model.allCards().length;
+  const alone = store.status.mode === 'local' && !model.allCards().length && !meta?.lastRunAt;
   const trouble = store.status.mode === 'github' && store.status.sync === 'error';
   // When the countdown runs out, look for what the agent has written since.
   useEffect(() => { const t = setTimeout(() => store.refresh(), Math.max(0, next - Date.now()) + 1500); return () => clearTimeout(t); }, [next]);

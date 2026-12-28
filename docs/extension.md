@@ -67,7 +67,8 @@ touched. `x.com.` with a trailing dot is treated as `x.com`.
 1. Download this repository (Code → Download ZIP) and unzip it, or clone it.
 2. Go to `chrome://extensions`, turn on **Developer mode** (top right).
 3. **Load unpacked** → choose the `extension` folder.
-4. The options page opens. Paste your Defence address and press Save.
+4. The options page opens. Paste your Defence address
+   (`https://<you>.github.io/Defence/`) and press Save.
 5. Open `x.com`. You should land in Defence.
 
 Needs Chrome 101 or later. Chrome shows a "developer mode extensions" reminder now and
