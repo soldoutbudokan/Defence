@@ -7,7 +7,8 @@ private. The app refuses to connect to a repository that is not.
 ## Once, on GitHub
 
 1. **Switch the site on.** In this repository: Settings → Pages → Build and deployment →
-   Source → **GitHub Actions**. Then Actions → **Pages** → Run workflow (or push to
+   Source → **GitHub Actions**. (With “Deploy from a branch” the address shows this
+   repository's README instead of the app.) Then Actions → **Pages** → Run workflow (or push to
    `main`). The address is `https://<you>.github.io/Defence/`.
 2. **Create the private repository**, named `defence-data`, and leave it empty.
 3. **Make a key.** The app's "Make a key" link opens GitHub's form filled in. Choose
