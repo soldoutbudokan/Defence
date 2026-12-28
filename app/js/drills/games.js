@@ -79,7 +79,7 @@ function Timer({ ms, running, onOut }) {
 function Choices({ options, answer, result, picked, onPick, active, render = fmt, two = true }) {
   useOptionKeys(options.length, (k) => onPick(options[k], k), active && !result);
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  return html`<div class=${cx('opts', two && 'two')} data-nodrag>${options.map((o, k) => html`
+  return html`<div class=${cx('opts', two && 'two')}>${options.map((o, k) => html`
     <button class=${cx('opt', result && same(o, answer) && 'right', result && picked === k && !same(o, answer) && 'wrong')} disabled=${!!result} onClick=${() => onPick(o, k)}><span class="key">${k + 1}</span>${render(o, k)}</button>`)}</div>`;
 }
 

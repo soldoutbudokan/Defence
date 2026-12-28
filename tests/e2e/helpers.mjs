@@ -4,14 +4,14 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 
-export const PORT = 5199;
+export const PORT = Number(process.env.E2E_PORT || 5199);
 export const URL = `http://localhost:${PORT}/index.html`;
 export const IPHONE = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true };
 export const DESKTOP = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 };
 
 export async function startServer() {
   const child = spawn(process.execPath, ['tools/serve.mjs', String(PORT)], { stdio: 'pipe' });
-  await new Promise((r) => child.stdout.once('data', r));
+  await new Promise((resolve, reject) => { child.stdout.once('data', resolve); child.once('exit', () => reject(new Error(`test server did not start on port ${PORT} (already in use?)`))); });
   return () => child.kill();
 }
 

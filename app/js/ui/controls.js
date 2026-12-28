@@ -49,7 +49,7 @@ export function AccountEditor({ withStats }) {
         <div class="row" key=${a.handle} style=${{ opacity: a.muted ? 0.5 : 1 }}>
           <div class="grow">
             <div class="t">@${a.handle}${a.muted ? html` <small class="d">muted</small>` : null}</div>
-            ${withStats ? html`<div class="d">${a.stats.shown ? `${a.stats.alpha} alpha of ${a.stats.shown} cards (${Math.round(a.stats.rate * 100)}%)` : 'No cards rated yet'}</div>
+            ${withStats ? html`<div class="d">${a.stats.shown ? `${a.stats.alpha} alpha of ${a.stats.shown} ${a.stats.shown === 1 ? "card" : "cards"} (${Math.round(a.stats.rate * 100)}%)` : 'No cards rated yet'}</div>
               ${a.stats.shown ? html`<div class="meter" style="margin-top:5px"><i style=${{ width: Math.round(a.stats.rate * 100) + '%' }}></i></div>` : null}` : null}
           </div>
           <button class=${cx('icon-btn', a.muted && 'on')} onClick=${() => model.toggleMute(a.handle)} aria-label=${a.muted ? `Unmute @${a.handle}` : `Mute @${a.handle}`} title=${a.muted ? 'Unmute' : 'Mute'}><${I.mute} /></button>
