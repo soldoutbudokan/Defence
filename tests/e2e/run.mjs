@@ -116,7 +116,7 @@ test('looking at another tab does not lose your place, and a skip is not a day k
 });
 
 test('a card caught on its way back carries on from where it is', async (b) => {
-  const { page } = await H.open(b, { seed: feedOnly(3) });
+  const { page } = await H.open(b, { seed: { ...feedOnly(3), ...H.fixtureCards(3) } });
   const cdp = await page.context().newCDPSession(page);
   const t = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   const x = () => page.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('.slot.top')).transform).m41);
@@ -501,7 +501,7 @@ test('reflexes: the time shown is the time taken', async (b) => {
   const { page } = await train(b, 'Reflex', { 'state/progress': { xp: 0, skills: {}, _u: 1 } });
   const pad = page.locator('.reflex');
   if (!/green/.test(await pad.textContent())) return;            // the other kind of round
-  await pad.dispatchEvent('pointerdown');
+  await pad.click();
   let taps = 0;
   for (let i = 0; i < 600 && !/median|Target/.test(await page.locator('.session').textContent()); i++) {
     if (await page.locator('.reflex.go').count()) { await page.clock.runFor(300); await pad.dispatchEvent('pointerdown'); taps++; }

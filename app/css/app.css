@@ -248,8 +248,8 @@ h1, h2, h3 { text-wrap: balance; font-family: var(--font-display); }
 .steps i { flex: 1; height: 8px; border-radius: 5px; background: color-mix(in srgb, var(--tone-on) 22%, transparent); position: relative; overflow: hidden; }
 .steps i::before { content: ""; position: absolute; inset: 0; border-radius: 5px; background: var(--sg, transparent); transform: scaleX(0); transform-origin: left; transition: transform .45s var(--ease-out); }
 /* On the drill's colour: white for right, dark for wrong. */
-.steps i.ok { --sg: #fff; } .steps i.no { --sg: var(--tone-on); }
-.steps i.no::before { opacity: .72; }
+.steps i.ok { --sg: #fff; } .steps i.no { --sg: var(--tone-no); }
+.steps i.no::before { opacity: .85; }
 .steps i.ok::before , .steps i.no::before { transform: scaleX(1); }
 .steps i.cur { background: color-mix(in srgb, var(--tone-on) 42%, transparent); }
 .drill-body .steps { width: 100%; }
@@ -701,7 +701,7 @@ button.train-tile:active:not(:disabled) { transform: translateY(4px); box-shadow
 .hold i { position: absolute; inset: 0; background: color-mix(in srgb, var(--lon) 28%, transparent); transform-origin: left; transform: scaleX(0); }
 .hold span { position: relative; }
 .lock :focus-visible { outline-color: var(--lon); }
-.lock:focus { outline: none; }
+.lock:focus { outline: none; border-radius: 0; }
 .lock .input { background: color-mix(in srgb, var(--lon) 12%, transparent); border-color: var(--lon); color: var(--lon); width: 100%; flex: none; text-align: center; }
 .lock p.quiet-note { font-size: 14.5px; }
 .lock .phrase { font-size: 15px; font-weight: 600; }

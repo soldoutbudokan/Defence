@@ -22,7 +22,7 @@ export const TONE = {
   reflex: ['#ff4b6b', '#cc2847', '#33000a'],
   strategy: ['#26334d', '#121a2b', '#ffffff'],
 };
-export const toneVars = (k) => { const [t, l, o] = TONE[k] || TONE.game; return { '--tone': t, '--tone-lip': l, '--tone-on': o }; };
+export const toneVars = (k) => { const [t, l, o] = TONE[k] || TONE.game; return { '--tone': t, '--tone-lip': l, '--tone-on': o, '--tone-no': o === '#ffffff' ? '#ff7468' : o }; };
 
 export function Shell({ kind, tone, icon, name, sub, skillId, steps, children, foot }) {
   const s = skillId ? model.skill(skillId) : null;

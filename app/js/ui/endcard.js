@@ -3,7 +3,7 @@ import * as store from '../core/store.js';
 import * as model from '../core/model.js';
 import { clockTime, ago, dayKey, DOW } from '../core/dates.js';
 import { Shield } from './mascot.js';
-import { burst, sfx } from './fx.js';
+import { burstFrom, sfx } from './fx.js';
 import { labelFeature } from '../core/prefs.js';
 import { I } from './icons.js';
 import { safeUrl } from './feedcard.js';
@@ -65,7 +65,7 @@ export function EndCard({ fresh, trail = [], onReload, played, held, goto }) {
   const sound = !!played && !hasNew;
   useEffect(() => {
     if (!sound) return undefined;
-    const t = setTimeout(() => { sfx.best(); burst(window.innerWidth / 2, window.innerHeight * 0.36, 34); }, 320);
+    const t = setTimeout(() => { sfx.best(); burstFrom(document.querySelector('.slot.top .end .shield'), 34); }, 320);
     return () => clearTimeout(t);
   }, []);
   const mood = trouble ? 'cross' : hasNew ? 'side' : played ? 'happy' : d.checks > 2 && !never && !alone ? 'flat' : never || alone ? 'calm' : 'sleep';
