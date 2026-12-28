@@ -38,6 +38,7 @@ also install it from the address bar.
 | File in `defence-data` | Written by | Holds |
 | --- | --- | --- |
 | `feed/feed.json` | the feed agent | cards, digests, what was already shown |
+| `feed/people.json`, `feed/candidates.json` | the gather job | what followed people wrote on other sites, and new links from your topics' sources |
 | `app/state.json` | the app | topics, accounts, limits, levels |
 | `app/days.json` | the app | minutes and counts per day |
 | `app/ratings.json` | the app | alpha, slop and skip |

@@ -154,3 +154,19 @@ well-formed, sober-sounding, wrong card. What stands against that is the agent
 following `agent/REFRESH.md`, and you: the alpha and slop ratings are the last line of
 defence, and a source marked slop four times in a row with no alpha is held back
 whatever score the agent gives it.
+
+## The gather job
+
+A Claude session's network refuses many sites. `pipeline/x/data-repo/gather.yml` runs in the
+private repository instead, on GitHub's machines, shortly before each refresh. It needs no
+login and writes two files the agent reads:
+
+- `feed/candidates.json`: new links from the sources of your topics;
+- `feed/people.json`: what the people you follow on X wrote on Hacker News, LessWrong and
+  Reddit in the last two weeks. `PEOPLE` in `pipeline/people.mjs` says who has which names
+  elsewhere; someone counts as followed while their X handle is on your list and not muted.
+  Reddit often refuses automated readers, and then that part is simply empty.
+
+To install it, copy the file to `.github/workflows/gather.yml` there and set `CODE_REPO` and
+`CODE_SHA`. The scheduled Claude task must have the private repository among its
+repositories, or it cannot write the feed the website reads.
