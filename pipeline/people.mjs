@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// node pipeline/people.mjs --state app/state.json --out feed/people.json [--hours 96]
+// node pipeline/people.mjs --state app/state.json --out feed/people.json [--hours 336]
 //
 // What the people the reader follows wrote away from X: Hacker News, LessWrong and Reddit posts
 // and comments, with their full text, from each site's own public API or feed. No login, no key.
@@ -15,7 +15,7 @@ import { accountsFromApp } from './x/scan.mjs';
 
 /** X handle (lower case) -> the same person's names elsewhere. */
 export const PEOPLE = {
-  gwern: { name: 'Gwern', hn: 'gwern', lesswrong: 'gwern', reddit: 'gwern' },
+  gwern: { name: 'Gwern', hn: 'gwern', lesswrong: 'gwern', reddit: 'gwern', subreddits: ['mlscaling', 'gwern'] },
 };
 export const USER_AGENT = 'defence-feed/1.0 (personal feed reader)';
 const TEXT_MAX = 6000;
@@ -65,6 +65,12 @@ export function fromReddit(xml) {
   });
 }
 
+/** A Reddit feed with only the entries written by one user. */
+export function onlyBy(xml, user) {
+  const by = new RegExp(`<name>\\s*/u/${user}\\s*</name>`, 'i');
+  return String(xml).replace(/<entry(?:\s[^>]*)?>[\s\S]*?<\/entry\s*>/gi, (e) => (by.test(e) ? e : ''));
+}
+
 const LW = 'https://www.lesswrong.com/graphql';
 const lwAsk = (query, o) => getText(LW, { ...o, init: { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) } }).then(JSON.parse);
 
@@ -79,11 +85,18 @@ const READERS = {
       comments(selector: { allRecentComments: { userId: "${id}", sortBy: "new" } }, limit: ${PER_SITE}) { results { postedAt baseScore pageUrl post { title } contents { markdown } } }
     }`, o));
   },
-  reddit: async (id, o) => fromReddit(await getText(`https://www.reddit.com/user/${id}/.rss?limit=${PER_SITE}`, o)),
+  // A profile can be hidden (404) while the person still posts: then look for their name in the
+  // public feeds of the communities they post to. Anything but a 404 is a refusal, and stands.
+  reddit: async (id, o, who) => {
+    try { return fromReddit(await getText(`https://www.reddit.com/user/${id}/.rss?limit=${PER_SITE}`, o)); } catch (e) { if (e.message !== 'http 404' || !who.subreddits?.length) throw e; }
+    const out = [];
+    for (const sub of who.subreddits) out.push(...fromReddit(onlyBy(await getText(`https://www.reddit.com/r/${sub}/new/.rss?limit=100`, o), id)));
+    return out;
+  },
 };
 
 /** @param {{handles:string[], now?:number, hours?:number, fetchImpl?:Function, timeoutMs?:number}} opts */
-export async function readPeople({ handles, now = Date.now(), hours = 96, fetchImpl = globalThis.fetch, timeoutMs = 15000 }) {
+export async function readPeople({ handles, now = Date.now(), hours = 336, fetchImpl = globalThis.fetch, timeoutMs = 15000 }) {
   const since = now - hours * 3600000;
   const items = []; const sources = [];
   for (const handle of [...new Set(handles.map((h) => h.toLowerCase()))].filter((h) => Object.hasOwn(PEOPLE, h))) {
@@ -92,8 +105,8 @@ export async function readPeople({ handles, now = Date.now(), hours = 96, fetchI
       const src = { who: who.name, site, ok: false, count: 0 };
       sources.push(src);
       try {
-        const got = await READERS[site](who[site], { fetchImpl, timeoutMs });
-        src.ok = true; src.count = got.length;
+        const got = await READERS[site](who[site], { fetchImpl, timeoutMs }, who);
+        src.ok = true; src.count = got.length; src.latest = Math.max(0, ...got.map((g) => g.publishedAt || 0)) || null;
         for (const g of got) {
           const url = canonicalUrl(g.url || '');
           if (!url || !g.publishedAt || g.publishedAt < since || g.publishedAt > now + 3600000) continue;
@@ -119,10 +132,10 @@ async function main() {
   const a = {};
   const argv = process.argv.slice(2);
   for (let i = 0; i < argv.length; i += 2) a[argv[i].replace(/^--/, '')] = argv[i + 1];
-  if (!a.state || !a.out) { process.stderr.write('usage: node pipeline/people.mjs --state app/state.json --out feed/people.json [--hours 96]\n'); process.exitCode = 2; return; }
+  if (!a.state || !a.out) { process.stderr.write('usage: node pipeline/people.mjs --state app/state.json --out feed/people.json [--hours 336]\n'); process.exitCode = 2; return; }
   let accounts;
   try { accounts = accountsFromApp(JSON.parse(readFileSync(a.state, 'utf8'))) || []; } catch { process.stderr.write('people: cannot read the app settings\n'); process.exitCode = 2; return; }
-  const out = await readPeople({ handles: accounts.map((x) => String(x.handle || '')), hours: Number(a.hours) || 96 });
+  const out = await readPeople({ handles: accounts.map((x) => String(x.handle || '')), hours: Number(a.hours) || 336 });
   mkdirSync(dirname(a.out), { recursive: true });
   writeFileSync(a.out + '.tmp', JSON.stringify(out, null, 1) + '\n'); renameSync(a.out + '.tmp', a.out);
   // The log says only which sites answered, never what was read.

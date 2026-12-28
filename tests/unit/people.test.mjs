@@ -43,6 +43,12 @@ test('a site that refuses is reported and does not stop the others', async () =>
   assert.deepEqual(r.items.map((i) => i.site), ['hn']);
 });
 
+test('a hidden Reddit profile: their own posts are found in the communities, nobody else’s', async () => {
+  const e = (who, n) => `<entry><author><name>/u/${who}</name></author><title>Post ${n}</title><link href="https://www.reddit.com/r/mlscaling/comments/${n}/x/"/><updated>${new Date(NOW - 1000).toISOString()}</updated><content type="html">${long}</content></entry>`;
+  const r = await readPeople({ handles: ['gwern'], now: NOW, fetchImpl: web({ 'www.reddit.com': (u) => (u.pathname.startsWith('/user/') ? reply('gone', 404) : reply(`<feed>${u.pathname.includes('/mlscaling/') ? e('gwern', 'aaa1') + e('gwern_fan', 'bbb2') : ''}</feed>`)) }) });
+  assert.deepEqual(r.items.filter((i) => i.site === 'reddit').map((i) => i.on), ['Post aaa1']);
+});
+
 test('nobody is read who is not on the list', async () => {
   const r = await readPeople({ handles: ['someone', 'constructor'], now: NOW, fetchImpl: () => assert.fail('no request') });
   assert.deepEqual(r.items, []); assert.ok(PEOPLE.gwern);
