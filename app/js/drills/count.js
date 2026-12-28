@@ -17,7 +17,7 @@ const ACTION = { H: 'Hit', S: 'Stand', D: 'Double', P: 'Split', R: 'Surrender', 
 const rank = (r) => (r === 'T' ? '10' : r);
 const FRAC = { 0.25: '¼', 0.5: '½', 0.75: '¾' };
 const frac = (n) => (n % 1 ? `${Math.floor(n) || ''}${FRAC[Math.round((n % 1) * 100) / 100] || (n % 1).toFixed(2).slice(1)}` : String(n));
-const signed = (n) => (n > 0 ? '+' + n : String(n));
+const signed = (n) => (n > 0 ? '+' + n : String(n).replace('-', '\u2212'));
 
 export function PlayingCard({ card, size = '', deal }) {
   if (!card) return html`<div class=${cx('pc back', size)}></div>`;
@@ -76,7 +76,7 @@ export function CountDrill({ active, next, stage: forced }) {
   const level = model.skill(skillId).skill;
 
   return html`
-    <${Shell} kind="count" icon=${I.cards} name=${info.name} sub=${info.blurb} skillId=${skillId} steps=${steps}
+    <${Shell} kind="count" icon=${I.cards} name=${info.name} sub=${info.short} skillId=${skillId} steps=${steps}
       foot=${done ? html`<${Continue} onClick=${next} />` : null}>
       ${done ? html`
         <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${total} xp=${xp} best=${bestNote}>
@@ -256,7 +256,7 @@ function Table({ player, up, tc }) {
     <div class="felt" style="flex-direction:column;gap:14px">
       <span class="tag">Dealer</span>
       ${tc != null ? html`<span class="tag r" style="font-size:13px;color:#fff">True count ${signed(tc)}</span>` : null}
-      <div class="hand"><${PlayingCard} card=${up} deal /><${PlayingCard} /></div>
+      <div class="hand dealer"><${PlayingCard} /><${PlayingCard} card=${up} deal /></div>
       ${player ? html`<div class="hand">${player.map((c) => html`<${PlayingCard} card=${c} deal />`)}</div>` : null}
     </div>`;
 }

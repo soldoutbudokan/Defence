@@ -12,7 +12,11 @@ import { sfx } from '../ui/fx.js';
 const KIND = { listen: 'Listen', recall: 'Say it in French', build: 'Build the sentence', vocab: 'Vocabulary' };
 const ACCENTS = ['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'ù', 'û', 'œ'];
 
+// Shown with a typographic apostrophe; answers are compared as stored.
+const ty = (s) => String(s).replace(/'/g, '\u2019');
+
 let knownAudio = null;
+canSpeak().then((v) => { knownAudio = v; });
 
 export function FrenchDrill({ active, next, kind: forced }) {
   const p = model.profile();
@@ -108,14 +112,14 @@ function Exercise({ ex, active, accent, onResult, onOverrule, advance }) {
       <div class="center" style="flex:none;padding:4px 0 2px">
         <button class=${cx('speak', playing && 'playing')} onClick=${() => say(1)} aria-label="Play the sentence" data-nodrag><${I.speaker} /></button>
         <button class="linkish" onClick=${() => say(0.72)} data-nodrag>Slower</button>
-        ${silent ? html`<p class="note" style="text-align:center">No sound came out on this device. Read it instead:<br/><span class="fr" style="font-size:18px;color:var(--ink)">${item.fr}</span></p>` : null}
+        ${silent ? html`<p class="note" style="text-align:center">No sound came out on this device. Read it instead:<br/><span class="fr" style="font-size:18px;color:var(--ink)">${ty(item.fr)}</span></p>` : null}
       </div>` : html`
-      <div><div class="prompt">${ex.kind === 'vocab' ? 'What does this mean?' : ex.kind === 'build' ? 'Build this in French' : 'How do you say…'}</div>
-        <div class=${cx('read', ex.kind === 'vocab' && 'big')} style="margin-top:4px">${ex.prompt}</div></div>`}
+      <div class=${cx('ask-q', !typing && ex.kind !== 'build' && 'mid')}><div class="prompt">${ex.kind === 'vocab' ? 'What does this mean?' : ex.kind === 'build' ? 'Build this in French' : 'How do you say…'}</div>
+        <div class=${cx('read', ex.kind === 'vocab' && 'big')} style="margin-top:4px">${ty(ex.prompt)}</div></div>`}
 
     ${ex.kind === 'build' ? html`
-      <div class="tiles answer" data-nodrag>${placed.map((k, pos) => html`<button class="tile" key=${k} disabled=${!!result} onClick=${() => { sfx.tap(); setPlaced(placed.filter((_, q) => q !== pos)); }}>${ex.tiles[k]}</button>`)}</div>
-      <div class="tiles" data-nodrag>${ex.tiles.map((t, k) => html`<button class=${cx('tile', placed.includes(k) && 'ghosted')} disabled=${!!result} onClick=${() => { sfx.tap(); setPlaced([...placed, k]); }}>${t}</button>`)}</div>
+      <div class="tiles answer" data-nodrag>${placed.map((k, pos) => html`<button class="tile" key=${k} disabled=${!!result} onClick=${() => { sfx.tap(); setPlaced(placed.filter((_, q) => q !== pos)); }}>${ty(ex.tiles[k])}</button>`)}</div>
+      <div class="tiles" data-nodrag>${ex.tiles.map((t, k) => html`<button class=${cx('tile', placed.includes(k) && 'ghosted')} disabled=${!!result} onClick=${() => { sfx.tap(); setPlaced([...placed, k]); }}>${ty(t)}</button>`)}</div>
       <div style="flex:1"></div>
       ${!result ? html`<button class="btn" style="flex:none" disabled=${!placed.length} onClick=${submitBuilt}>Check<span class="kbd">↵</span></button><div style="height:6px"></div>` : null}`
     : typing ? html`
@@ -126,13 +130,13 @@ function Exercise({ ex, active, accent, onResult, onOverrule, advance }) {
         <button class="btn" style="flex:none" type="submit" disabled=${!typed.trim()}>Check<span class="kbd">↵</span></button>` : null}
       </form>`
     : html`<div class="opts" data-nodrag>${ex.options.map((o, k) => html`
-        <button class=${cx('opt', frOpts && 'fr', result && o === ex.answer && 'right', result && picked === k && o !== ex.answer && 'wrong')} disabled=${!!result} onClick=${() => choose(o, k)}><span class="key">${k + 1}</span>${o}</button>`)}</div>`}
+        <button class=${cx('opt', frOpts && 'fr', result && o === ex.answer && 'right', result && picked === k && o !== ex.answer && 'wrong')} disabled=${!!result} onClick=${() => choose(o, k)}><span class="key">${k + 1}</span>${ty(o)}</button>`)}</div>`}
 
     ${result ? html`
       <${Verdict} ok=${result.ok} xp=${result.gained}
         title=${result.ok ? (check?.accentOnly ? 'Right. Mind the accents:' : check?.typo ? 'Right, with a typo:' : 'Correct.') : 'Correct answer:'}>
-        ${ex.kind === 'vocab' ? html`<span class="more fr">${item.fr} = ${item.en}</span>` : html`<span class="more fr">${item.fr}</span><span class="more">${item.en}</span>`}
-        ${item.focus && !result.ok && !overruled ? html`<span class="more" style="margin-top:4px">${item.focus}</span>` : null}
+        ${ex.kind === 'vocab' ? html`<span class="more fr">${ty(item.fr)} = ${ty(item.en)}</span>` : html`<span class="more fr">${ty(item.fr)}</span><span class="more">${ty(item.en)}</span>`}
+        ${item.focus && !result.ok && !overruled ? html`<span class="more" style="margin-top:4px">${ty(item.focus)}</span>` : null}
         ${overruled ? html`<span class="more" style="margin-top:4px">Counted as right.</span>` : null}
       <//>
       ${typing && !listen && !result.ok && !overruled ? html`<button class="linkish" style="align-self:center" data-nodrag onClick=${() => { setOverruled(true); onOverrule(result); }}>My answer was also right</button>` : null}

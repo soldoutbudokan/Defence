@@ -3,3 +3,4 @@ private/
 *.local.json
 .DS_Store
 tests/e2e/shots/
+dist/

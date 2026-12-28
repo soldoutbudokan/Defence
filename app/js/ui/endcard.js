@@ -1,4 +1,5 @@
-import { html, useNow, useStore } from './h.js';
+import { html, useEffect, useNow, useStore } from './h.js';
+import * as store from '../core/store.js';
 import * as model from '../core/model.js';
 import { clockTime, ago } from '../core/dates.js';
 import { labelFeature } from '../core/prefs.js';
@@ -7,7 +8,7 @@ import { safeUrl } from './feedcard.js';
 
 // The end of the deck. It says so plainly, says when the next refresh is, and
 // offers nothing else to scroll.
-export function EndCard({ fresh, onReload, played, held }) {
+export function EndCard({ fresh, onReload, played, held, goto }) {
   useStore();
   const now = useNow(1000);
   const d = model.today(now);
@@ -18,6 +19,10 @@ export function EndCard({ fresh, onReload, played, held }) {
   const newFeed = fresh ? fresh.feedCount : 0;
   const hasNew = newFeed > 0;
   const over = model.heldOver(now);
+  const alone = store.status.mode === 'local' && !model.allCards().length;
+  const trouble = store.status.mode === 'github' && store.status.sync === 'error';
+  // When the countdown runs out, look for what the agent has written since.
+  useEffect(() => { const t = setTimeout(() => store.refresh(), Math.max(0, next - Date.now()) + 1500); return () => clearTimeout(t); }, [next]);
   const st = model.streakStatus();
   const drillN = d.srs + d.french + d.count + d.games;
   const drillRight = d.srsRight + d.frenchRight + d.countRight + d.gamesRight;
@@ -40,13 +45,15 @@ export function EndCard({ fresh, onReload, played, held }) {
 
   return html`
     <div class="end" data-scroll>
-      <h2>${over ? 'That’s this round.' : played ? 'You’re caught up.' : never ? 'No feed yet.' : 'Nothing new.'}</h2>
+      <h2>${alone && !played ? 'No feed on this device yet.' : over ? 'That’s this round.' : played ? 'You’re caught up.' : never ? 'No feed yet.' : 'Nothing new.'}</h2>
       <p class="lede">${hasNew
         ? `${newFeed} ${newFeed === 1 ? 'card is' : 'cards are'} ready.`
         : over
           ? 'Ten cards a round is the cap. Close it; the rest will keep.'
         : played
-          ? 'That was everything worth showing. Close this and go do the thing.'
+          ? alone ? 'That was the warm-up. Cards arrive once this device is connected to your feed.' : 'That was everything worth showing. Close this and go do the thing.'
+          : alone
+            ? 'Connect it once and your cards, ratings and progress follow you here. Drills work without it, under Train.'
           : never
             ? 'The feed agent hasn’t run yet, so there are no cards. Drills are under Train.'
           : emptyRun
@@ -55,6 +62,8 @@ export function EndCard({ fresh, onReload, played, held }) {
 
       ${hasNew
         ? html`<button class="btn" onClick=${onReload}>Show ${newFeed}</button>`
+        : alone
+          ? html`<button class="btn" onClick=${() => goto?.('settings')}>Connect your feed</button>`
         : nextLabel
           ? html`<div class="next"><span class="t">${mm}:${String(ss).padStart(2, '0')}</span><span class="l">${nextLabel}</span></div>`
           : html`<div class="next"><span class="l">Nothing is waiting. New cards only appear when the feed agent finds something worth showing.</span></div>`}
@@ -74,11 +83,12 @@ export function EndCard({ fresh, onReload, played, held }) {
             : html`<span>${r.title}</span>`; })}
         </div>` : null}
 
+      ${trouble ? html`<div class="banner">Not syncing: ${store.status.error} <button class="link" onClick=${() => goto?.('settings')}>Fix it in Settings</button></div>` : null}
       ${held?.length ? html`<p class="note">${held.length} ${held.length === 1 ? 'card was' : 'cards were'} held back for matching what you mark as slop (${[...new Set(held.map((h) => labelFeature(h.because)))].slice(0, 3).join(', ')}).</p>` : null}
       ${!played && d.checks > 1 ? html`<p class="note">You’ve opened this ${d.checks} times today with nothing new waiting. ${q.length || over ? `It won’t change before ${clockTime(next)}.` : 'Checking again won’t change that.'}</p>` : null}
       <p class="note">
         ${st.n > 0 ? html`${st.n}-day streak${st.doneToday ? ', kept for today' : ''}. ` : null}
-        ${meta?.lastRunAt ? html`Feed last refreshed ${ago(meta.lastRunAt, now)}${meta.lastAdded != null ? ` (${meta.lastAdded} added${meta.lastRejected ? `, ${meta.lastRejected} rejected` : ''})` : ''}.` : html`The feed agent hasn’t reported in yet.`}
+        ${meta?.lastRunAt ? html`Feed last refreshed ${ago(meta.lastRunAt, now)}${meta.lastAdded != null ? ` (${meta.lastAdded} added${meta.lastRejected ? `, ${meta.lastRejected} rejected` : ''})` : ''}.` : alone ? null : html`The feed agent hasn’t reported in yet.`}
         ${stale ? ' That is longer than expected; the refresh schedule may be paused.' : ''}
       </p>
     </div>`;

@@ -18,7 +18,7 @@ import { GameDrill } from '../drills/games.js';
 const DRILLS = { srs: SrsDrill, french: FrenchDrill, count: CountDrill, game: GameDrill };
 const SLOP_PX = 9;
 
-export function Deck({ onToast, paused }) {
+export function Deck({ onToast, paused, goto }) {
   useStore();
   const [queue, setQueue] = useState(() => model.currentDeck());
   const [index, setIndex] = useState(0);
@@ -247,7 +247,7 @@ export function Deck({ onToast, paused }) {
       </div>
       <div class="stage" ref=${stage} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${cancel}>
         ${atEnd
-          ? html`<div class="slot top" key="end"><div class="paper"><${EndCard} fresh=${fresh} onReload=${reload} played=${slots.length} held=${queue.held} /></div></div>`
+          ? html`<div class="slot top" key="end"><div class="paper"><${EndCard} fresh=${fresh} onReload=${reload} played=${slots.length} held=${queue.held} goto=${goto} /></div></div>`
           : [top, under].filter(Boolean).map((s, i) => html`
             <div class=${cx('slot', i === 0 ? 'top' : 'under')} key=${s.key} style=${{ zIndex: 2 - i }}>
               <div class="paper">

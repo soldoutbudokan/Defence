@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node tools/serve.mjs",
     "test": "node --test tests/unit/*.test.mjs",
-    "e2e": "node tests/e2e/run.mjs"
+    "e2e": "node tests/e2e/run.mjs",
+    "build": "node tools/build-site.mjs"
   },
   "devDependencies": {
     "ts-fsrs": "4.7.1"

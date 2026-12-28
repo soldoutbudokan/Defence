@@ -6,7 +6,8 @@ import { IDLE_MS, VISIT_GAP_MS } from '../core/lockin.js';
 import { configureFx, sfx } from './fx.js';
 import { Deck } from './deck.js';
 import { Lock } from './lock.js';
-import { Onboarding } from './onboarding.js';
+import { Onboarding, Caught } from './onboarding.js';
+import { needsHomeScreen } from './connect.js';
 import { TrainView } from './train.js';
 import { AccountsView } from './accounts.js';
 import { ScoreView } from './score.js';
@@ -27,6 +28,7 @@ export function App() {
   const [tab, setTab] = useState('deck');
   const [toast, setToast] = useState(null);
   const [deckKey, setDeckKey] = useState(0);
+  const [caught, setCaught] = useState(false);
   const lastInput = useRef(Date.now());
   const lastTick = useRef(Date.now());
   const wasLocked = useRef(false);
@@ -50,7 +52,8 @@ export function App() {
       if (model.isOnboarded()) {
         model.logIntercept(INTERCEPTS[h]);
         setToast({ text: 'Intercepted. You opened X and landed here.', gold: true, ms: 3800 });
-      } else { try { sessionStorage.setItem('pendingIntercept', INTERCEPTS[h]); } catch { /* fine */ } }
+      } else if (needsHomeScreen()) setCaught(true);
+      else { try { sessionStorage.setItem('pendingIntercept', INTERCEPTS[h]); } catch { /* fine */ } }
     };
     read();
     window.addEventListener('hashchange', read);
@@ -130,6 +133,7 @@ export function App() {
   };
 
   if (!booted) return html`<div class="overlay" style="align-items:center;justify-content:center"><div class="brand"><${I.logo} />Defence</div></div>`;
+  if (!onboarded && caught) return html`<${Caught} onSetup=${() => setCaught(false)} />`;
   if (!onboarded) return html`<${Onboarding} />`;
 
   const d = model.today();
@@ -139,7 +143,7 @@ export function App() {
   const digestNew = digest && digest.date === d.date && !(d.digestSeen);
   const nav = (cls) => TABS.map((t) => html`
     <button key=${t.id} class="tab" aria-current=${tab === t.id ? 'page' : null} onClick=${(e) => { setTab(t.id); sfx.tap(); e.currentTarget.blur(); }}>
-      <${t.icon} />${t.label}${t.id === 'accounts' && digestNew ? html`<i class="dot"></i>` : null}
+      <${t.icon} />${t.label}${t.id === 'accounts' && digestNew ? html`<i class="dot"></i>` : null}${t.id === 'settings' && store.status.mode === 'github' && store.status.sync === 'error' ? html`<i class="dot bad"></i>` : null}
     </button>`);
 
   return html`
@@ -161,7 +165,7 @@ export function App() {
         </div>
       </nav>
       <main class="main">
-        ${tab === 'deck' && html`<${Deck} key=${deckKey} onToast=${showToast} paused=${locked} />`}
+        ${tab === 'deck' && html`<${Deck} key=${deckKey} onToast=${showToast} paused=${locked} goto=${setTab} />`}
         ${tab === 'train' && html`<${TrainView} paused=${locked} />`}
         ${tab === 'accounts' && html`<${AccountsView} />`}
         ${tab === 'score' && html`<${ScoreView} />`}

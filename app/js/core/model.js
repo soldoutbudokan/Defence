@@ -11,11 +11,11 @@ import { GAME_ORDER } from './games.js';
 import { TOPICS, DEFAULT_TOPICS, SUGGESTED_ACCOUNTS } from '../data/topics.js';
 
 export const COUNT_STAGES = [
-  { id: 'running', name: 'Running count', blurb: 'Keep the Hi-Lo count as cards go by.' },
-  { id: 'true', name: 'True count', blurb: 'Divide by the decks left in the shoe.' },
-  { id: 'speed', name: 'Deck countdown', blurb: 'A full deck against the clock.' },
-  { id: 'strategy', name: 'Basic strategy', blurb: 'The right play for every hand.' },
-  { id: 'deviations', name: 'Deviations', blurb: 'When the count changes the play.' },
+  { id: 'running', name: 'Running count', blurb: 'Keep the Hi-Lo count as cards go by.', short: 'Hi-Lo, card by card' },
+  { id: 'true', name: 'True count', blurb: 'Divide by the decks left in the shoe.', short: 'Count ÷ decks left' },
+  { id: 'speed', name: 'Deck countdown', blurb: 'A full deck against the clock.', short: 'Against the clock' },
+  { id: 'strategy', name: 'Basic strategy', blurb: 'The right play for every hand.', short: 'The right play' },
+  { id: 'deviations', name: 'Deviations', blurb: 'When the count changes the play.', short: 'The count decides' },
 ];
 
 export const DEFAULT_PROFILE = {
@@ -55,7 +55,7 @@ export function setFrenchLevel(level) {
   saveProfile({ french: { ...p.french, level } });
   // Re-seat the adaptive skill at the chosen band; it adapts from there.
   const pr = progress();
-  pr.skills = { ...pr.skills, french: { ...adaptive.newSkill(FRENCH_START[level] || 3.5), xp: pr.skills.french?.xp || 0, best: pr.skills.french?.best || {} } };
+  pr.skills = { ...pr.skills, french: { ...adaptive.newSkill(FRENCH_START[level] || 3.5), xp: pr.skills.french?.xp || 0, best: pr.skills.french?.best || {}, at: Date.now() } };
   saveProgress(pr);
 }
 export const isOnboarded = () => !!store.get('state/profile')?.onboarded;
@@ -83,7 +83,7 @@ export function answer(skillId, correct, extra = {}) {
   const p = progress();
   const before = skill(skillId);
   const res = adaptive.update(before, correct);
-  p.skills = { ...p.skills, [skillId]: res.state };
+  p.skills = { ...p.skills, [skillId]: { ...res.state, at: Date.now() } };
   p.xp += res.gained;
   const streakEvent = touchStreak(p);
   saveProgress(p);
@@ -99,7 +99,7 @@ export function overrule(skillId, before) {
   const p = progress();
   const wrong = adaptive.update(before, false);
   const right = adaptive.update(before, true);
-  p.skills = { ...p.skills, [skillId]: right.state };
+  p.skills = { ...p.skills, [skillId]: { ...right.state, at: Date.now() } };
   p.xp += right.gained - wrong.gained;
   saveProgress(p);
   const kind = skillId.split(':')[0];
@@ -112,7 +112,7 @@ export function best(skillId, key, value, lowerIsBetter = false) {
   const p = progress();
   const s = { ...skill(skillId) };
   const r = adaptive.recordBest(s, key, value, lowerIsBetter);
-  if (r) { p.skills = { ...p.skills, [skillId]: s }; saveProgress(p); }
+  if (r) { p.skills = { ...p.skills, [skillId]: { ...s, at: Date.now() } }; saveProgress(p); }
   return r;
 }
 
@@ -376,7 +376,7 @@ export function reviewFact(fact, rating, now = Date.now()) {
   const p = progress();
   const before = skill('srs');
   const res = adaptive.update(before, rating > 1);
-  p.skills = { ...p.skills, [`srs`]: res.state };
+  p.skills = { ...p.skills, srs: { ...res.state, at: Date.now() } };
   p.xp += res.gained;
   const streakEvent = touchStreak(p);
   saveProgress(p);

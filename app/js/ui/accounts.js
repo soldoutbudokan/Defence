@@ -3,7 +3,7 @@
 import { html, useEffect, useStore } from './h.js';
 import * as model from '../core/model.js';
 import { safeUrl } from './feedcard.js';
-import { ago, dayKey } from '../core/dates.js';
+import { ago, dayKey, monthDay } from '../core/dates.js';
 import { AccountEditor } from './controls.js';
 
 export function AccountsView() {
@@ -17,7 +17,7 @@ export function AccountsView() {
   return html`
     <div class="view"><div class="col">
       <h1>What your accounts saw</h1>
-      <p class="sub">${d ? `${d.date === today ? 'Today' : d.date}${d.generatedAt ? `, read ${ago(d.generatedAt, now)}` : ''}` : 'Read in depth twice a day'}</p>
+      <p class="sub">${d ? `${d.date === today ? 'Today' : monthDay(d.date)}${d.generatedAt ? `, read ${ago(d.generatedAt, now)}` : ''}` : 'Read in depth twice a day'}</p>
 
       ${!d ? html`<div class="panel"><div class="empty">No digest yet. Once the X reader is connected, this fills in twice a day with one or two lines per account.<br /><br />Setup steps are in the repo under <b>docs/x-reader.md</b>.</div></div>` : html`
         ${d.status && d.status !== 'ok' ? html`<div class="banner">${d.statusNote || 'The X reader had trouble on its last run. Showing what it got.'}</div>` : null}
@@ -38,6 +38,6 @@ export function AccountsView() {
         <p class="hint">The alpha rate is the share of an account’s cards you marked alpha. Muted accounts are still listed but not read.</p>
         <${AccountEditor} withStats />
       </div>
-      ${all.length > 1 ? html`<p class="note" style="padding:0 4px">Earlier digests kept: ${all.slice(1, 6).map((x) => x.date).join(', ')}.</p>` : null}
+      ${all.length > 1 ? html`<p class="note" style="padding:0 4px">Earlier digests kept: ${all.slice(1, 6).map((x) => monthDay(x.date)).join(', ')}.</p>` : null}
     </div></div>`;
 }

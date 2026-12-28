@@ -29,7 +29,7 @@ export async function canSpeak() {
     await new Promise((resolve) => {
       const done = () => { synth.removeEventListener?.('voiceschanged', done); resolve(); };
       synth.addEventListener?.('voiceschanged', done);
-      setTimeout(done, 1200);
+      setTimeout(done, 700);
     });
   }
   return !!browserVoice('fr-CA');

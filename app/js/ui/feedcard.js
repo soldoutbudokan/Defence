@@ -12,7 +12,7 @@ export const TONES = {
 
 const TYPE = { paper: 'Paper', blog: 'Blog', news: 'News', hn: 'Hacker News', x: 'X post', release: 'Release', data: 'Data', video: 'Talk', thread: 'Thread' };
 const OPEN = { paper: 'Read the paper', blog: 'Read the post', news: 'Read the article', hn: 'Open the discussion', x: 'Open the post', release: 'Read the release notes', data: 'See the data', video: 'Watch the talk', thread: 'Open the thread' };
-export const SURE = [null, 'Early signal', 'Contested', 'Probably right', 'Well established'];
+export const SURE = [null, 'Unverified', 'Early', 'Probably right', 'Well established'];
 
 // Only https links are ever made clickable; everything from the feed agent is
 // rendered as text.
@@ -73,8 +73,8 @@ export function FeedCard({ card, onRate, onOpen }) {
         </a>` : html`<div class="source"><span class="dom">${card.sourceName || 'No link'}<small>Source link missing</small></span></div>`}
     </article>
     <div class="actions">
-      <button class="act slop" onClick=${() => onRate('slop')} aria-label="Mark as slop"><${I.left} />Slop<span class="kbd">←</span></button>
+      <button class="act slop" onClick=${() => onRate('slop')} aria-label="Mark as slop"><${I.left} />Slop</button>
       <button class="act skip" onClick=${() => onRate('skip')} aria-label="Skip"><${I.up} /></button>
-      <button class="act alpha" onClick=${() => onRate('alpha')} aria-label="Mark as alpha"><span class="kbd">→</span>Alpha<${I.right} /></button>
+      <button class="act alpha" onClick=${() => onRate('alpha')} aria-label="Mark as alpha">Alpha<${I.right} /></button>
     </div>`;
 }

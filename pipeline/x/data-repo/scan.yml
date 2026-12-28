@@ -17,7 +17,7 @@
 #   If pipeline/x/scan.mjs at that commit names a different PLAYWRIGHT_VERSION, change it here too.
 #
 # The actions themselves (actions/checkout, actions/setup-node) are referenced by major version tag.
-# For the strictest setup replace each `@v4` with that release's commit SHA from its releases page.
+# For the strictest setup replace each `@vN` with that release's commit SHA from its releases page.
 #
 # The log of this workflow contains only counts and status words, never handles, post text or cookies.
 name: scan
@@ -65,10 +65,10 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Check out the data repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Check out the code at the pinned commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ${{ env.CODE_REPO }}
           ref: ${{ steps.pin.outputs.sha }}
@@ -76,7 +76,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
 

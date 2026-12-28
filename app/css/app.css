@@ -1,5 +1,8 @@
 /* Defence. Layout idea: a dark slate desk with one paper card on it at a time;
    everything else (time left, streak, progress) lives on the desk, small. */
+@font-face { font-family: "Bricolage Grotesque"; font-style: normal; font-weight: 200 800; font-display: swap; src: url(../fonts/bricolage-latin.woff2) format("woff2"); }
+@font-face { font-family: "Newsreader"; font-style: normal; font-weight: 200 800; font-display: swap; src: url(../fonts/newsreader-latin.woff2) format("woff2"); }
+
 :root {
   --desk: #e6eaf0;
   --desk-2: #d9dfe8;
@@ -21,6 +24,7 @@
   --bad: #b3261e;
   --bad-wash: #fbe2df;
   --felt: #17624f;
+  --undo: #f0b33c;
   --shadow: 0 1px 2px rgba(19, 28, 40, .08), 0 12px 32px -8px rgba(19, 28, 40, .22);
   --font-display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
   --font-read: "Newsreader", "Iowan Old Style", Georgia, serif;
@@ -37,7 +41,7 @@
     --alpha: #f3bd52; --alpha-fill: #f0b33c; --alpha-wash: #3a2d10;
     --slop: #f08aa5; --slop-fill: #d9577a; --slop-wash: #3b1622;
     --link: #8fb0ff; --good: #5fd39a; --good-wash: #12362a; --bad: #ff8a80; --bad-wash: #40191a;
-    --felt: #1c7a62;
+    --felt: #17624f; --undo: #8a5a00;
     --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 16px 40px -10px rgba(0, 0, 0, .7);
     color-scheme: dark;
   }
@@ -48,7 +52,7 @@
   --alpha: #f3bd52; --alpha-fill: #f0b33c; --alpha-wash: #3a2d10;
   --slop: #f08aa5; --slop-fill: #d9577a; --slop-wash: #3b1622;
   --link: #8fb0ff; --good: #5fd39a; --good-wash: #12362a; --bad: #ff8a80; --bad-wash: #40191a;
-  --felt: #1c7a62;
+  --felt: #17624f; --undo: #8a5a00;
   --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 16px 40px -10px rgba(0, 0, 0, .7);
   color-scheme: dark;
 }
@@ -115,6 +119,7 @@ h1, h2, h3 { text-wrap: balance; }
 .tab[aria-current="page"] svg { transform: translateY(-1px) scale(1.06); }
 .tab:active svg { transform: scale(.9); }
 .tab .dot { position: absolute; top: 5px; left: calc(50% + 9px); width: 8px; height: 8px; border-radius: 50%; background: var(--alpha-fill); box-shadow: 0 0 0 2px var(--desk); }
+.tab .dot.bad { background: var(--bad); }
 .rail, .aside { display: none; }
 
 /* ------------------------------------------------------------------ deck */
@@ -383,8 +388,8 @@ textarea.field { height: auto; padding: 12px 16px; resize: none; line-height: 1.
 .grid button.picked { background: var(--ink-2); }
 .grid button.right { background: var(--good); }
 .grid button.wrong { background: var(--bad); }
-.seq { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-.seq span { min-width: 50px; height: 54px; padding: 0 10px; border-radius: 13px; background: var(--card-2); display: grid; place-items: center; font-size: 22px; font-weight: 800; }
+.seq { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+.seq span { min-width: 46px; height: 54px; padding: 0 8px; border-radius: 13px; background: var(--card-2); display: grid; place-items: center; font-size: 22px; font-weight: 800; }
 .seq span.q { background: none; border: 2px dashed var(--ink-3); color: var(--ink-3); }
 .premises { display: grid; gap: 7px; width: 100%; }
 .premises p { background: var(--card-2); border-radius: 12px; padding: 9px 13px; font-size: 16px; font-weight: 600; text-align: left; }
@@ -441,8 +446,15 @@ textarea.field { height: auto; padding: 12px 16px; resize: none; line-height: 1.
 .togs { display: flex; flex-wrap: wrap; gap: 8px; }
 .tog { padding: 8px 13px; border-radius: 20px; border: 2px solid var(--line); font-weight: 700; font-size: 14.5px; color: var(--ink-2); transition: all .15s; }
 .tog[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--card); }
-.input { height: 44px; border-radius: 12px; border: 2px solid var(--line); background: var(--card); padding: 0 12px; font-weight: 600; font-size: 15.5px; min-width: 0; flex: 1; outline: none; }
+.input { height: 44px; border-radius: 12px; border: 2px solid var(--line); background: var(--card); padding: 0 12px; font-weight: 600; font-size: 16px; min-width: 0; flex: 1; outline: none; }
 .input:focus { border-color: var(--ink-2); }
+button.link { background: none; border: 0; padding: 6px 4px; color: var(--link); font-weight: 700; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.banner button.link { padding: 0; font-size: inherit; color: inherit; }
+.connect ol { margin: 0; padding-left: 22px; display: grid; gap: 8px; font-size: 14.5px; font-weight: 500; line-height: 1.4; color: var(--ink-2); }
+.connect ol a { color: var(--link); font-weight: 700; }
+.connect .ask { display: grid; gap: 5px; }
+.connect .ask .input { width: 100%; flex: none; }
+.connect .btn { flex: none; }
 .err { color: var(--bad); font-size: 13.5px; font-weight: 700; }
 .okmsg { color: var(--good); font-size: 13.5px; font-weight: 700; }
 .icon-btn { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; color: var(--ink-3); flex: none; }
@@ -525,8 +537,9 @@ textarea.field { height: auto; padding: 12px 16px; resize: none; line-height: 1.
 .onb .choices { display: grid; gap: 9px; }
 
 .toast { position: fixed; left: 50%; top: calc(8px + env(safe-area-inset-top)); pointer-events: none; translate: -50% 0; z-index: 60; background: var(--ink); color: var(--card); padding: 10px 16px; border-radius: 22px; font-weight: 700; font-size: 14.5px; box-shadow: var(--shadow); display: flex; gap: 10px; align-items: center; animation: toast .3s var(--ease-spring); white-space: nowrap; max-width: calc(100vw - 32px); }
-.toast button { color: var(--alpha-fill); font-weight: 800; pointer-events: auto; padding: 4px 2px; }
+.toast button { color: var(--undo); font-weight: 800; pointer-events: auto; padding: 4px 2px; }
 .toast.gold { background: var(--alpha-fill); color: #2a1c00; }
+.toast.gold button { color: #2a1c00; text-decoration: underline; }
 .banner { margin: 0 14px 6px; padding: 9px 13px; border-radius: 13px; background: var(--alpha-wash); color: var(--alpha); font-size: 13.5px; font-weight: 700; display: flex; gap: 8px; align-items: center; }
 .fxlayer { position: fixed; inset: 0; pointer-events: none; z-index: 70; overflow: hidden; }
 .fxlayer i { position: absolute; width: 8px; height: 8px; border-radius: 2px; will-change: transform, opacity; }
@@ -666,6 +679,15 @@ textarea.field { height: auto; padding: 12px 16px; resize: none; line-height: 1.
 .kept a:hover { color: var(--link); }
 .preview-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 @media (max-height: 620px) { .lock { gap: 12px; padding: 18px 20px; } .lock h1 { font-size: clamp(32px, 11vw, 44px); } .lock p { font-size: 17px; } }
+/* On a phone the toast sits over the wordmark, clear of the streak and the clock. */
+@media (max-width: 760px) { .toast { left: 12px; translate: none; padding: 7px 14px; max-width: calc(100vw - 24px); } }
+@media (min-width: 761px) { .toast { left: auto; right: 28px; top: auto; bottom: 28px; translate: none; } }
+.ask-q.mid { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 0 6px; }
+.ask-q.mid .read { font-size: clamp(22px, 6.4vw, 27px); line-height: 1.28; text-wrap: balance; }
+.ask-q.mid .read.big { font-size: clamp(30px, 9vw, 38px); }
+.ask-big { font-family: var(--font-display); font-weight: 800; font-size: clamp(21px, 6vw, 25px); line-height: 1.25; letter-spacing: -.015em; text-wrap: balance; }
+.dots.small { width: min(100%, 210px, 24dvh); }
+@media (max-height: 800px) { .drill-body:has(.dots) { gap: 9px; } .drill-body:has(.dots) .numpad { gap: 5px; } .drill-body:has(.dots) .numpad button { height: 42px; } .drill-body:has(.dots) .readout { height: 48px; } }
 /* tap targets */
 .stepper button, .seg-ctl button, .tog { min-height: 44px; }
 .stepper button { min-width: 44px; }

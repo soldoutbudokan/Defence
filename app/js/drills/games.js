@@ -106,7 +106,7 @@ function OddsView({ round, active, onResult, advance }) {
   const show = (n) => (round.unit === 'odds' ? (n > 0 ? '+' + n : String(n)) : round.unit === '$' ? '$' + fmt(n) : fmt(n) + (round.unit || ''));
   useAfter(result, advance, 1400);
   return html`
-    <div class="center" style="flex:none;padding:4px 0"><div class="read" style="font-family:var(--font-display);font-weight:700">${round.text}</div></div>
+    <div class="center" style=${round.options ? '' : 'flex:none;padding:4px 0'}><div class="read ask-big">${round.text}</div></div>
     ${round.options ? html`<${Choices} options=${round.options} answer=${round.answer} result=${result} picked=${picked} active=${active} render=${show}
         onPick=${(o, k) => { if (result) return; setPicked(k); setResult(onResult(o)); }} />`
       : html`<${NumPad} value=${val} onChange=${setVal} onSubmit=${() => setResult(onResult(Number(val)))} unit=${unit} allowNeg=${round.unit === 'odds' || round.answer < 0} allowDot=${round.unit !== 'odds'} active=${active && !result} state=${result ? (result.ok ? 'right' : 'wrong') : ''} />`}
@@ -128,12 +128,12 @@ function EstimateView({ round, active, onResult, advance }) {
   const off = result ? Math.round((Math.abs(result.said - round.answer) / round.answer) * 100) : 0;
   return html`
     <div class="center" style="flex:none">
-      ${round.mode === 'dots' ? html`<div class="dots" style="max-width:210px">${hidden && !result ? html`<div class="center" style="height:100%"><span class="prompt">How many dots?</span></div>` : round.dots.map((p) => html`<i style=${{ left: p.x * 100 + '%', top: p.y * 100 + '%' }}></i>`)}</div>` : null}
+      ${round.mode === 'dots' ? html`<div class="dots small">${hidden && !result ? html`<div class="center" style="height:100%"><span class="prompt">How many dots?</span></div>` : round.dots.map((p) => html`<i style=${{ left: p.x * 100 + '%', top: p.y * 100 + '%' }}></i>`)}</div>` : null}
       ${round.mode === 'bar' ? html`<div class="prompt">How full is the bar, in percent?</div><div class="barest"><i style=${{ width: round.fraction * 100 + '%' }}></i></div>` : null}
-      ${round.mode === 'calc' ? html`<div class="prompt">Estimate, within ${round.tolerancePct}%</div><div class="big">${round.text}</div>` : null}
+      ${round.mode === 'calc' ? html`<div class="prompt">Estimate, within ${Math.round(round.tolerancePct)}%</div><div class="big">${round.text}</div>` : null}
     </div>
     <${NumPad} value=${val} onChange=${setVal} onSubmit=${submit} unit=${round.mode === 'bar' ? '%' : ''} active=${active && !result} state=${result ? (result.ok ? 'right' : 'wrong') : ''} />
-    <${After} result=${result} advance=${advance} title=${`It was ${fmt(round.answer)}${round.mode === 'bar' ? '%' : ''}.`}>You were ${off}% off; the bar here is ${round.tolerancePct}%.<//>`;
+    <${After} result=${result} advance=${advance} title=${`It was ${fmt(round.answer)}${round.mode === 'bar' ? '%' : ''}.`}>You were ${off}% off; this level allows ${Math.round(round.tolerancePct)}%.<//>`;
 }
 
 // ------------------------------------------------------------------- memory
@@ -189,7 +189,7 @@ function LogicView({ round, active, onResult, advance }) {
   useAfter(result, advance, 1100);
   const pick = (o, k) => { if (result) return; setPicked(k); setResult(onResult(o)); };
   return html`
-    <div class="center" style="justify-content:flex-start;padding-top:6px">
+    <div class="center">
       ${round.mode === 'sequence' ? html`<div class="prompt">What comes next?</div><div class="seq">${round.seq.map((n) => html`<span>${n}</span>`)}<span class="q">?</span></div>`
         : html`<div class="premises">${round.premises.map((p) => html`<p>${p}</p>`)}</div><div class="read" style="font-family:var(--font-display);font-weight:800;font-size:19px">${round.question}</div>`}
     </div>
@@ -280,10 +280,10 @@ function StrategyView({ round, active, onResult, advance }) {
   const names = 'ABCD';
   const pick = (o, k) => { if (result) return; setPicked(k); setResult(onResult(nim ? o : k)); };
   return html`
-    <div class="center" style="justify-content:flex-start;padding-top:4px">
+    <div class="center">
       ${nim ? html`<div class="prompt">Nim. Take any number from one pile; whoever takes the last one wins. Your move.</div>
         <div class="piles">${round.piles.map((n, p) => html`<div class="pile"><small>${names[p]}</small>${Array.from({ length: n }, () => html`<i></i>`)}</div>`)}</div>`
-        : html`<div class="read" style="font-family:var(--font-display);font-weight:800;font-size:20px">${round.text}</div>`}
+        : html`<div class="read ask-big">${round.text}</div>`}
     </div>
     <${Choices} two=${nim} options=${round.options} answer=${nim ? round.answer : round.options[round.answer]} result=${result} picked=${picked} active=${active} onPick=${pick}
       render=${(o) => (nim ? `${o.take} from ${names[o.pile]}` : o.label)} />

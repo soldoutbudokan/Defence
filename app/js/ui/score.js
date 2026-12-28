@@ -3,7 +3,7 @@
 import { html, useState, useStore, cx } from './h.js';
 import { I } from './icons.js';
 import * as model from '../core/model.js';
-import { DOW, dayKey } from '../core/dates.js';
+import { DOW, dayKey, monthDay } from '../core/dates.js';
 import { levelOf, levelProgress, accuracy, playerLevel } from '../core/adaptive.js';
 import { levelFromSkill } from '../core/french.js';
 import { summarize } from '../core/prefs.js';
@@ -40,15 +40,15 @@ export function ScoreView() {
   const wk = off === 0 ? 'this week' : 'that week';
   return html`
     <div class="view"><div class="col">
-      <h1>${off === 0 ? 'This week' : off === -1 ? 'Last week' : `${w.keys[0]} week`}</h1>
+      <h1>${off === 0 ? 'This week' : off === -1 ? 'Last week' : `Week of ${monthDay(w.keys[0])}`}</h1>
       <div class="row" style="padding:0 4px;min-height:0;margin-top:-8px">
-        <span class="sub grow" style="margin:0;padding:0">${w.keys[0].slice(5)} to ${w.keys[6].slice(5)}</span>
+        <span class="sub grow" style="margin:0;padding:0">${monthDay(w.keys[0])} to ${monthDay(w.keys[6])}</span>
         <button class="btn small quiet" onClick=${() => setOff(off - 1)} aria-label="Previous week"><${I.left} /></button>
         <button class="btn small quiet" disabled=${off === 0} onClick=${() => setOff(off + 1)} aria-label="Next week"><${I.right} /></button>
       </div>
 
       <div class="panel">
-        <div class="hero-num"><span class="v">${w.days.reduce((n, d) => n + Math.round(d.activeMs / 60000), 0)}</span><span class="u">minutes here</span><span style="flex:1"></span><${Delta} now=${w.minutes} prev=${prev.minutes} lowerBetter unit=" min" /></div>
+        <div class="hero-num"><span class="v">${w.days.reduce((n, d) => n + Math.round(d.activeMs / 60000), 0)}</span><span class="u">${Math.round(w.minutes) === 1 ? 'minute' : 'minutes'} here</span><span style="flex:1"></span>${prev.visits ? html`<${Delta} now=${w.minutes} prev=${prev.minutes} lowerBetter unit=" min" />` : null}</div>
         <div class="bars">
           <div class="limit" style=${{ bottom: `calc(${(limit / maxMin) * 100}% * 0.72 + 22px)` }}><span>${limit} min limit</span></div>
           ${w.days.map((d, i) => { const m = d.activeMs / 60000; return html`
@@ -60,7 +60,7 @@ export function ScoreView() {
 
       <div class="tiles2">
         <div class="panel"><div class="hero-num"><span class="v">${w.intercepts}</span></div><h3>Twitter visits intercepted</h3><${Delta} now=${w.intercepts} prev=${prev.intercepts} neutral /></div>
-        <div class="panel"><div class="hero-num"><span class="v" style="color:var(--alpha)">${w.alpha}</span></div><h3>cards marked alpha</h3><p class="hint">${rated ? `of ${rated} seen (${pct(w.alpha, rated)}); ${w.slop} slop` : 'none rated yet'}</p></div>
+        <div class="panel"><div class="hero-num"><span class="v" style="color:var(--alpha)">${w.alpha}</span></div><h3>cards marked alpha</h3><p class="hint">${rated ? `${pct(w.alpha, rated)} of ${rated} seen, ${w.slop} slop` : 'none rated yet'}</p></div>
         <div class="panel"><div class="hero-num"><span class="v">${w.srs}</span></div><h3>facts reviewed</h3><p class="hint">${w.srs ? `${pct(w.srsRight, w.srs)} remembered` : `${model.factCount()} facts stored`}</p></div>
         <div class="panel"><div class="hero-num"><span class="v">${st.n}</span><span class="u">day streak</span></div><h3>Level ${lvl.level}</h3><div class="meter plain"><i style=${{ width: lvl.frac * 100 + '%' }}></i></div><p class="hint">${lvl.need - lvl.into} xp to level ${lvl.level + 1}. Best streak ${st.best}.</p></div>
       </div>

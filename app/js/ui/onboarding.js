@@ -3,11 +3,14 @@
 import { html, useState, useStore } from './h.js';
 import { I } from './icons.js';
 import * as model from '../core/model.js';
+import * as store from '../core/store.js';
+import { ConnectPanel, needsHomeScreen } from './connect.js';
 import { TopicPicker, AccountEditor, LimitsEditor, FrenchLevel, CountLevel, ImportFacts, Switch } from './controls.js';
 
 export function Onboarding() {
   useStore();
   const [step, setStep] = useState(0);
+  const [joining, setJoining] = useState(false);
   const p = model.profile();
   const finish = () => {
     model.saveProfile({ onboarded: true });
@@ -18,6 +21,7 @@ export function Onboarding() {
     html`<h1>The feed that ends.</h1>
       <p class="lede">A few cards worth your time, a few short drills, then it tells you to leave. Rate each card alpha or slop and the picks get sharper.</p>
       <p class="lede">Setup takes two minutes. Everything is pre-filled, so you can also just start.</p>
+      ${needsHomeScreen() ? html`<div class="panel"><h3>Put it on your home screen first</h3><p class="hint">Tap Share, then Add to Home Screen, and do this setup in the app you get. The app and Safari keep separate storage, so setup done here would not carry over.</p></div>` : null}
       <div class="panel"><h3>What do you want cards about?</h3><${TopicPicker} /></div>`,
     html`<h1>Whose posts matter?</h1>
       <p class="lede">Up to twelve X accounts to read in depth each day: threads, replies, quotes and the links they share. You get a short digest and the best of it as cards.</p>
@@ -43,6 +47,7 @@ export function Onboarding() {
       <p class="lede">Your RemNote flashcards come in once and get reviewed between cards. You can skip this and do it later in Settings.</p>
       <div class="panel"><${ImportFacts} /></div>`,
   ];
+  if (store.status.mode === 'local') pages[0] = html`${pages[0]}${joining ? html`<${ConnectPanel} />` : html`<button class="link" onClick=${() => setJoining(true)}>Already have a private feed repository? Connect it now</button>`}`;
   const last = step === pages.length - 1;
   return html`
     <div class="overlay onb">
@@ -53,4 +58,16 @@ export function Onboarding() {
         <button class="btn" onClick=${() => (last ? finish() : setStep(step + 1))}>${last ? 'Start' : 'Next'}</button>
       </div>
     </div>`;
+}
+
+// Shown when the iPhone automation opens Safari, but the app itself lives on
+// the home screen with its own storage.
+export function Caught({ onSetup }) {
+  return html`
+    <div class="overlay onb"><div class="page">
+      <h1>Caught you opening X.</h1>
+      <p class="lede">Go to your home screen and open Defence instead. If nothing new is waiting there, nothing on X is either.</p>
+      <p class="lede">To land straight in your feed from here next time, connect this browser as well.</p>
+    </div>
+    <div class="foot"><button class="btn quiet" onClick=${onSetup}>Set up in this browser</button></div></div>`;
 }

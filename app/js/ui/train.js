@@ -56,8 +56,8 @@ export function TrainView({ paused }) {
 
       <div class="panel"><h3>Card counting</h3>
         <div class="train-grid">${model.COUNT_STAGES.map((st, k) => tile('count', I.cards, st.name, k === 2 && pb ? `Best deck: ${pb.toFixed(1)} s` : st.blurb, 'count:' + st.id, () => start('count', { stage: st.id }), k + 1 > p.count.unlocked))}</div>
-        <div class="row" style="flex-wrap:wrap;border:0;padding:0"><div class="grow"><div class="t">Table rules</div><div class="d">6 decks, double after split, late surrender.</div></div>
-          <${Seg} value=${p.count.rules.h17 ? 'h17' : 's17'} label="Dealer rule" options=${[['h17', 'Dealer hits soft 17'], ['s17', 'Stands']]} onChange=${(v) => model.saveProfile({ count: { ...p.count, rules: { ...p.count.rules, h17: v === 'h17' } } })} /></div>
+        <div class="row" style="flex-wrap:wrap;border:0;padding:0"><div class="grow" style="flex-basis:100%"><div class="t">Table rules</div><div class="d">6 decks, double after split, late surrender.</div></div>
+          <${Seg} value=${p.count.rules.h17 ? 'h17' : 's17'} label="Dealer rule" options=${[['h17', 'Dealer hits soft 17'], ['s17', 'Dealer stands']]} onChange=${(v) => model.saveProfile({ count: { ...p.count, rules: { ...p.count.rules, h17: v === 'h17' } } })} /></div>
         <button class="btn small quiet" onClick=${() => setChartOpen(!chartOpen)}>${chartOpen ? 'Hide' : 'Show'} the strategy chart</button>
         ${chartOpen ? html`<${Chart} rules=${p.count.rules} />` : null}
       </div>

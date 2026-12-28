@@ -1,6 +1,7 @@
 import { html, useState, useStore } from './h.js';
 import * as model from '../core/model.js';
 import * as store from '../core/store.js';
+import { ConnectPanel } from './connect.js';
 import { TopicPicker, LimitsEditor, FrenchLevel, CountLevel, ImportFacts, Switch, Seg } from './controls.js';
 
 export function SettingsView() {
@@ -10,11 +11,13 @@ export function SettingsView() {
   const sync = store.status;
   const where = sync.mode === 'claude' ? (sync.sync === 'ok' ? 'Saved to your private Claude store and synced across your devices.' : sync.sync === 'offline' ? 'Can’t reach your private store right now. Changes are kept on this device and sent when it answers.' : `Sync problem (${sync.error}). Changes are kept on this device.`)
     : sync.mode === 'claude-offline' ? 'Not connected to your private store, so nothing syncs and the feed can’t refresh. Open this from claude.ai while signed in.'
-      : 'Running as a standalone page: everything is saved in this browser only.';
+      : sync.mode === 'github' ? (sync.sync === 'ok' ? 'Saved to your private repository and synced across your devices.' : sync.sync === 'error' ? `Not syncing: ${sync.error} Changes are kept on this device.` : sync.sync === 'offline' ? 'Offline. Changes are kept on this device and sent when it is back.' : 'Checking your private repository…')
+      : 'Everything is saved in this browser only, and there is no feed until you connect it.';
   return html`
     <div class="view"><div class="col">
       <h1>Settings</h1>
-      <div class="panel"><h3>Topics</h3><p class="hint">The feed agent only looks for these. Hover or long-press a topic to see what it looks for.</p><${TopicPicker} /></div>
+      ${sync.mode === 'local' || (sync.mode === 'github' && sync.sync === 'error') ? html`<${ConnectPanel} />` : null}
+      <div class="panel"><h3>Topics</h3><p class="hint">The feed agent only looks for these.</p><${TopicPicker} /></div>
       <div class="panel"><h3>Lock in mode</h3><${LimitsEditor} />
         <div class="row" style="flex-wrap:wrap"><div class="grow"><div class="t">Instead, I should be</div><div class="d">Shown on the lock screen.</div></div>
           <input class="input" id="set-instead" maxlength="80" value=${p.instead} placeholder="e.g. finishing the model" onInput=${(e) => model.saveProfile({ instead: e.target.value })} /></div></div>
@@ -36,6 +39,7 @@ export function SettingsView() {
         <p class="hint">Stored: settings, account list, ratings, drill progress, daily time totals and your facts. Nothing is written to the public code repository.</p>
         <div class="row" style="flex-wrap:wrap;border:0;padding:0"><input class="input" id="wipe-confirm" placeholder="Type DELETE to erase everything" value=${confirm} onInput=${(e) => setConfirm(e.target.value)} autocomplete="off" />
           <button class="btn small quiet" disabled=${confirm !== 'DELETE'} onClick=${async () => { await store.wipe(); setConfirm(''); }}>Erase</button></div>
+        ${sync.mode === 'github' ? html`<div class="row"><div class="grow"><div class="t">${store.connection()?.repo}</div><div class="d">Private repository this device syncs with.</div></div><button class="btn small quiet" onClick=${() => store.disconnect()}>Disconnect</button></div>` : null}
         <button class="btn small quiet" onClick=${() => model.saveProfile({ onboarded: false })}>Run setup again</button>
       </div>
     </div></div>`;
