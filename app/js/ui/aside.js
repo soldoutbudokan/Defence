@@ -9,14 +9,15 @@ import { I } from './icons.js';
 export function Aside({ lock, day, st, due, goto }) {
   const now = useNow(1000);
   const p = model.profile();
-  const next = model.nextRefreshAt(now);
+  const up = model.nextUp(now);
+  const next = !up || up.at <= now ? '' : up.kind === 'cards' ? ` More cards at ${clockTime(up.at)}.` : ` Next look for cards about ${clockTime(up.at)}.`;
   const digest = model.digests()[0];
   const mins = Math.round(day.activeMs / 60000);
   return html`
     <div class="panel">
       <div class="row" style="min-height:0"><h3 class="grow">Today</h3><${Budget} lock=${lock} day=${day} limits=${p.limits} /></div>
       <div class="meter plain"><i style=${{ width: Math.min(100, (mins / p.limits.dayMin) * 100) + '%' }}></i></div>
-      <p class="hint">${mins} of ${p.limits.dayMin} minutes, ${day.visits} ${day.visits === 1 ? 'visit' : 'visits'}. Next refresh about ${clockTime(next)}.</p>
+      <p class="hint">${mins} of ${p.limits.dayMin} minutes, ${day.visits} ${day.visits === 1 ? 'visit' : 'visits'}.${next}</p>
     </div>
     <div class="panel">
       <div class="row" style="min-height:0"><h3 class="grow">${st.n ? `${st.n}-day streak` : 'No streak yet'}</h3><span class=${st.doneToday ? 'pill hot' : 'pill dim'}><${I.flame} />${st.doneToday ? 'kept' : 'open'}</span></div>

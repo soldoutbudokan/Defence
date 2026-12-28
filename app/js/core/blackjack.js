@@ -480,6 +480,16 @@ function hardHand(rng, total) {
   return shuffle(rng, [cardOfRank(rng, rankOfValue(a)), cardOfRank(rng, rankOfValue(b))]);
 }
 
+/** The same total in three cards, none an ace: too late to double or surrender. */
+function hardHand3(rng, total) {
+  const comps = [];
+  for (let a = 2; a <= 10; a++) for (let b = a; b <= 10; b++) {
+    const x = total - a - b;
+    if (x >= b && x <= 10) comps.push([a, b, x]);
+  }
+  return shuffle(rng, pick(rng, comps).map((v) => cardOfRank(rng, rankOfValue(v))));
+}
+
 /**
  * Running-count drill. Level 1: 4 cards at 1400 ms each … level 10: 26 cards at
  * 350 ms. From level 5 the cards are shown two at a time.
@@ -716,8 +726,9 @@ export function deviationPool(level, rules) {
  * → {dev, player: [card, card] | null (insurance), up: card, tc, index, answer,
  *    basic, isDeviation, surrenderAllowed, level}
  * `basic` is the basic-strategy play for the hand; `isDeviation` is true when the
- * count makes the right play differ from it. Illustrious 18 hands are posed with
- * surrender unavailable (`surrenderAllowed: false`); Fab 4 hands with it available.
+ * count makes the right play differ from it. The Illustrious 18 stand-or-hit plays
+ * assume surrender is gone. Where the table offers it and the two-card hand would
+ * use it, the hand is dealt as three cards, so the question and the table agree.
  */
 export function drillDeviation(level, rng, rules) {
   const L = clampLevel(level);
@@ -729,12 +740,12 @@ export function drillDeviation(level, rng, rules) {
   const answer = deviationPlay(d, tc, r);
   let player = null;
   let basic = 'N';
-  const surrenderAllowed = d.set === 'Fab4';
   if (d.player.kind === 'pair') {
     player = [cardOfRank(rng, d.player.rank), cardOfRank(rng, d.player.rank)];
   } else if (d.player.kind === 'hard') {
     player = hardHand(rng, d.player.total);
+    if (d.set === 'I18' && basicStrategy(player, up, r).action === 'R') player = hardHand3(rng, d.player.total);
   }
-  if (player) basic = basicStrategy(player, up, { ...r, surrender: surrenderAllowed }).action;
-  return { dev: d, player, up, tc, index, answer, basic, isDeviation: answer !== basic, surrenderAllowed, level: L };
+  if (player) basic = basicStrategy(player, up, r).action;
+  return { dev: d, player, up, tc, index, answer, basic, isDeviation: answer !== basic, surrenderAllowed: r.surrender && player?.length === 2, level: L };
 }

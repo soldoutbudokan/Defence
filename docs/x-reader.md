@@ -23,15 +23,11 @@ four to six minutes, twice a day.
 
 ## 1. Create the private data repository
 
-Create a new repository, **Private**, named for example `defence-data`. Add two files:
+This is the same private repository the website uses (`docs/website.md`), so it may
+already exist. The accounts come from the app's own settings, which it saves there in
+`app/state.json`.
 
-`accounts.json` (the handles, without `@`; after the first digest the app's list takes over, see the end of this page):
-
-```json
-["handle_one", "handle_two"]
-```
-
-`.github/workflows/scan.yml`: copy it from `pipeline/x/data-repo/scan.yml` in this
+Add one file, `.github/workflows/scan.yml`: copy it from `pipeline/x/data-repo/scan.yml` in this
 repository, then set the two values at the top of the copy, under `env:`:
 
 - `CODE_REPO`: where the code lives, as `owner/name`. The file ships with the
@@ -81,7 +77,8 @@ private repository. After that it runs by itself at about 11:23 and 23:23 UTC.
 
 ## 4. Let the digest session read it
 
-The digest is written by a scheduled Claude session (see `docs/feed-agent.md`), which
+The digest is written by the scheduled feed session: when it finds a scan newer than
+the last digest, it follows `agent/DIGEST.md` as well (see `docs/feed-agent.md`). It
 needs to be able to read the private data repository. Add that repository to the Claude
 environment the schedule runs in. The session reads `scans/latest.json` and
 `scans/previous.json`, runs `pipeline/x/brief.mjs` to line up what is new and which
@@ -103,7 +100,5 @@ suspended. That is why this uses a burner and why the volume is kept low.
 
 ## Changing the list
 
-Add, remove or mute accounts in the app. After each digest the Claude session copies
-the app's list (without muted accounts) into `accounts.json` in the private repository,
-so the next scan follows it. A change therefore takes effect one scan later; edit
-`accounts.json` by hand if you want it sooner.
+Add, remove or mute accounts in the app. The next scan reads the list the app saved.
+Until the two secrets exist, the workflow stops at its first step and does nothing.

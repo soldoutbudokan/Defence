@@ -19,7 +19,7 @@ export function AccountsView() {
       <h1>What your accounts saw</h1>
       <p class="sub">${d ? `${d.date === today ? 'Today' : monthDay(d.date)}${d.generatedAt ? `, read ${ago(d.generatedAt, now)}` : ''}` : 'Read in depth twice a day'}</p>
 
-      ${!d ? html`<div class="panel"><div class="empty">No digest yet. Once the X reader is connected, this fills in twice a day with one or two lines per account.<br /><br />Setup steps are in the repo under <b>docs/x-reader.md</b>.</div></div>` : html`
+      ${!d ? html`<div class="panel"><div class="empty">No digest yet. It needs your burner’s login once: add its two cookies to your private repository, and this fills in twice a day with a line or two per account.<br /><br /><a href="https://github.com/soldoutbudokan/Defence/blob/main/docs/x-reader.md" target="_blank" rel="noopener noreferrer">How to connect the X reader</a></div></div>` : html`
         ${d.status && d.status !== 'ok' ? html`<div class="banner">${d.statusNote || 'The X reader had trouble on its last run. Showing what it got.'}</div>` : null}
         ${(d.clusters || []).map((c) => html`
           <div class="cluster"><span class="label">${c.accounts.length} of them on the same thing</span>

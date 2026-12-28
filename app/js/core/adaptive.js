@@ -12,18 +12,33 @@ export function newSkill(start = 3) {
   return { skill: start, n: 0, right: 0, streak: 0, bestStreak: 0, recent: [], xp: 0, best: {} };
 }
 
-// Step size shrinks as evidence accumulates, so early answers place the
-// player quickly and later ones only nudge.
+// Finding the level: until the first miss each right answer moves up in big
+// steps, so someone good is not kept on easy questions for weeks. The first
+// miss undoes a step and a half; from there the staircase takes over, with
+// steps that shrink as evidence accumulates.
+const PLACING = 0.5;
 export function stepSize(n) {
-  return Math.max(0.07, 0.22 / Math.sqrt(n / 4 + 1));
+  return Math.max(0.07, 0.15 / Math.sqrt(n / 6 + 1));
+}
+const clamp = (x) => Math.min(MAX_SKILL, Math.max(MIN_SKILL, x));
+function walk(skill, n, right, correct, target) {
+  if (n === right) return clamp(skill + (correct ? PLACING : -1.5 * PLACING));
+  const d = stepSize(n);
+  return clamp(skill + (correct ? d : -d * (target / (1 - target))));
 }
 
-export function update(state, correct, target = TARGET) {
+// `part` names the kind of question when one skill covers unlike ones (typing
+// French and picking it from four, say). Each part finds its own level and the
+// skill shown is their average.
+export function update(state, correct, target = TARGET, part = '') {
   const s = { ...state, recent: state.recent.slice(-19), best: { ...state.best } };
-  const d = stepSize(s.n);
   const before = s.skill;
-  s.skill += correct ? d : -d * (target / (1 - target));
-  s.skill = Math.min(MAX_SKILL, Math.max(MIN_SKILL, s.skill));
+  if (part) {
+    const p = s.parts?.[part] || { skill: s.skill, n: 0, right: 0 };
+    s.parts = { ...s.parts, [part]: { skill: walk(p.skill, p.n, p.right, correct, target), n: p.n + 1, right: p.right + (correct ? 1 : 0) } };
+    const all = Object.values(s.parts);
+    s.skill = all.reduce((a, x) => a + x.skill, 0) / all.length;
+  } else s.skill = walk(s.skill, s.n, s.right, correct, target);
   s.n += 1;
   if (correct) {
     s.right += 1;
@@ -44,6 +59,9 @@ export function accuracy(state, window = 20) {
   if (!r.length) return null;
   return r.reduce((a, b) => a + b, 0) / r.length;
 }
+
+// The level to ask this kind of question at.
+export const partSkill = (state, part) => state.parts?.[part]?.skill ?? state.skill;
 
 export const levelOf = (state) => Math.floor(state.skill);
 export const levelProgress = (state) => state.skill - Math.floor(state.skill);

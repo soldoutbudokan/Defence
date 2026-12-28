@@ -1,7 +1,7 @@
 import { html, useState, useStore } from './h.js';
 import * as model from '../core/model.js';
 import * as store from '../core/store.js';
-import { ConnectPanel } from './connect.js';
+import { ConnectPanel, ConnectionPanel } from './connect.js';
 import { TopicPicker, LimitsEditor, FrenchLevel, CountLevel, ImportFacts, Switch, Seg } from './controls.js';
 
 export function SettingsView() {
@@ -16,7 +16,7 @@ export function SettingsView() {
   return html`
     <div class="view"><div class="col">
       <h1>Settings</h1>
-      ${sync.mode === 'local' || (sync.mode === 'github' && sync.sync === 'error') ? html`<${ConnectPanel} />` : null}
+      ${sync.mode === 'local' || (sync.mode === 'github' && sync.sync === 'error') ? html`<${ConnectPanel} />` : sync.mode === 'github' ? html`<${ConnectionPanel} />` : null}
       <div class="panel"><h3>Topics</h3><p class="hint">The feed agent only looks for these.</p><${TopicPicker} /></div>
       <div class="panel"><h3>Lock in mode</h3><${LimitsEditor} />
         <div class="row" style="flex-wrap:wrap"><div class="grow"><div class="t">Instead, I should be</div><div class="d">Shown on the lock screen.</div></div>
@@ -31,7 +31,8 @@ export function SettingsView() {
         <div class="row"><div class="grow"><div class="t">Brain games</div></div><${Switch} on=${p.games.on} label="Games in the deck" onChange=${(v) => model.saveProfile({ games: { on: v } })} /></div>
       </div>
       <div class="panel"><h3>Import facts from RemNote</h3><${ImportFacts} /></div>
-      <div class="panel"><h3>Feel</h3>
+      <div class="panel"><h3>Look and feel</h3>
+        <div class="row" style="flex-wrap:wrap"><div class="grow"><div class="t">Colours</div></div><${Seg} value=${p.look} label="Colours" options=${[['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match device']]} onChange=${(v) => model.saveProfile({ look: v })} /></div>
         <div class="row"><div class="grow"><div class="t">Sounds</div></div><${Switch} on=${p.sound} label="Sounds" onChange=${(v) => model.saveProfile({ sound: v })} /></div>
         <div class="row"><div class="grow"><div class="t">Vibration</div><div class="d">Android only; iPhone browsers don’t allow it.</div></div><${Switch} on=${p.haptics} label="Vibration" onChange=${(v) => model.saveProfile({ haptics: v })} /></div>
       </div>
@@ -39,7 +40,7 @@ export function SettingsView() {
         <p class="hint">Stored: settings, account list, ratings, drill progress, daily time totals and your facts. Nothing is written to the public code repository.</p>
         <div class="row" style="flex-wrap:wrap;border:0;padding:0"><input class="input" id="wipe-confirm" placeholder="Type DELETE to erase everything" value=${confirm} onInput=${(e) => setConfirm(e.target.value)} autocomplete="off" />
           <button class="btn small quiet" disabled=${confirm !== 'DELETE'} onClick=${async () => { await store.wipe(); setConfirm(''); }}>Erase</button></div>
-        ${sync.mode === 'github' ? html`<div class="row"><div class="grow"><div class="t">${store.connection()?.repo}</div><div class="d">Private repository this device syncs with.</div></div><button class="btn small quiet" onClick=${() => store.disconnect()}>Disconnect</button></div>` : null}
+        ${sync.mode === 'github' && sync.sync === 'error' ? html`<div class="row"><div class="grow"><div class="t">${store.connection()?.repo}</div></div><button class="btn small quiet" onClick=${() => store.disconnect()}>Disconnect</button></div>` : null}
         <button class="btn small quiet" onClick=${() => model.saveProfile({ onboarded: false })}>Run setup again</button>
       </div>
     </div></div>`;

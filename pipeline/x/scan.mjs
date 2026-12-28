@@ -39,6 +39,12 @@ export const PLAYWRIGHT_VERSION = '1.49.1';
 
 // ───────────────────────── pure helpers (unit-tested without a browser) ─────────────────────────
 
+/** The unmuted accounts in the app's own settings file (app/state.json of the private repository), or null. */
+export function accountsFromApp(state) {
+  const a = state?.docs?.['state/profile']?.accounts;
+  return Array.isArray(a) ? a.filter((x) => x && !x.muted) : null;
+}
+
 /** Valid, de-duplicated handles (no @), at most `max`. Also returns how many entries were dropped. */
 export function validHandles(list, max = 12) {
   const raw = Array.isArray(list) ? list : list && Array.isArray(list.accounts) ? list.accounts : [];
@@ -572,7 +578,7 @@ async function main() {
     delete process.env.X_AUTH_TOKEN; delete process.env.X_CT0; // the browser process must not inherit them
     let list;
     try { list = JSON.parse(readFileSync(args.accounts, 'utf8')); } catch { throw new Error('cannot read the accounts file as JSON'); }
-    ({ handles, dropped } = validHandles(list, Number.parseInt(args['max-accounts'] ?? '12', 10)));
+    ({ handles, dropped } = validHandles(accountsFromApp(list) ?? list, Number.parseInt(args['max-accounts'] ?? '12', 10)));
     if (!handles.length) throw new Error('the accounts file has no valid handles');
   } catch (e) {
     process.stderr.write(`scan: ${e.message}\n`);

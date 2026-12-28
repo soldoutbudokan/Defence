@@ -34,11 +34,28 @@ export function Shell({ kind, icon, name, sub, skillId, steps, children, foot })
 }
 
 // Records an answer and plays the feedback. Returns the model's result.
-export function score(skillId, ok, el) {
-  const res = model.answer(skillId, ok);
+export function score(skillId, ok, part = '') {
+  const res = model.answer(skillId, ok, part);
   if (ok) { sfx.right(); buzz(10); } else { sfx.wrong(); buzz([20, 40, 20]); }
-  if (res.leveledUp) { setTimeout(() => { sfx.level(); burstFrom(el || document.querySelector('.slot.top .lv'), 26); }, 180); }
+  if (res.leveledUp) { setTimeout(() => { sfx.level(); burstFrom(document.querySelector('.slot.top .lv, .session .lv'), 26); }, 180); }
   return res;
+}
+
+// After a right answer the round moves on by itself, once there has been time
+// to read what the verdict says. A tap on it, or Enter, moves on at once.
+export const readingMs = (text, least = 950) => (text.length <= 32 ? least : Math.min(6500, Math.max(least, 700 + text.length * 27)));
+export function useAfter(result, advance, least = 950) {
+  useEffect(() => {
+    if (!result?.ok) return undefined;
+    const box = document.querySelector('.slot.top .verdict, .session .verdict');
+    let gone = false;
+    const go = () => { if (!gone) { gone = true; advance(); } };
+    const key = (e) => { if (e.key === 'Enter' && !e.repeat) { e.preventDefault(); e.stopPropagation(); go(); } };
+    const t = setTimeout(go, readingMs(box?.textContent || '', least));
+    // Not the same press that gave the answer.
+    const arm = setTimeout(() => { box?.addEventListener('click', go); window.addEventListener('keydown', key, true); }, 250);
+    return () => { clearTimeout(t); clearTimeout(arm); box?.removeEventListener('click', go); window.removeEventListener('keydown', key, true); };
+  }, [result]);
 }
 
 export function Verdict({ ok, title, children, xp }) {
@@ -68,6 +85,7 @@ export function Continue({ onClick, label = 'Continue', auto }) {
 }
 
 // On-screen number pad (phones) that also listens to the keyboard (desktop).
+// After a wrong answer the keys go, so the question and the answer fit together.
 export function NumPad({ value, onChange, onSubmit, allowNeg, allowDot, unit, state, active = true, max = 7 }) {
   const press = (k) => {
     if (state) return;
@@ -94,11 +112,11 @@ export function NumPad({ value, onChange, onSubmit, allowNeg, allowDot, unit, st
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', allowNeg ? '-' : allowDot ? '.' : '', '0', 'del'];
   return html`
     <div class=${cx('readout', !value && 'empty', state)} aria-live="polite">${value || '?'}${unit ? html`<span class="unit">${unit}</span>` : null}</div>
-    <div class="numpad" data-nodrag>
+    ${state === 'wrong' ? null : html`<div class="numpad" data-nodrag>
       ${keys.map((k) => (k === '' ? html`<span></span>` : html`<button onClick=${() => press(k)} aria-label=${k === 'del' ? 'Delete' : k === '-' ? 'Plus or minus' : k}>${k === 'del' ? '⌫' : k === '-' ? '±' : k}</button>`))}
-    </div>
-    ${allowNeg && allowDot ? html`<button class="linkish" onClick=${() => press('.')}>decimal point</button>` : null}
-    <button class="btn go" disabled=${value === '' || value === '-' || !!state} onClick=${onSubmit}>Check<span class="kbd">↵</span></button>`;
+    </div>`}
+    ${allowNeg && allowDot && state !== 'wrong' ? html`<button class="linkish" onClick=${() => press('.')}>decimal point</button>` : null}
+    ${state === 'wrong' ? null : html`<button class="btn go" disabled=${value === '' || value === '-' || !!state} onClick=${onSubmit}>Check<span class="kbd">↵</span></button>`}`;
 }
 
 // Number keys 1-9 pick an option; used by multiple-choice drills.

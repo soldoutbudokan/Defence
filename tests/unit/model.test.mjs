@@ -116,6 +116,110 @@ test('time: two devices add up; the same device does not count twice', () => {
   assert.equal(L.tick(old, new Date(2026, 2, 11, 12).getTime(), 5000, 'phone').activeMs, 65000);
 });
 
+test('counts from two devices add up, by kind, and hearing a copy twice adds nothing', () => {
+  reset();
+  const key = model.today().date;
+  for (let i = 0; i < 3; i++) model.logIntercept('ios');
+  model.answer('french', true);
+  const phone = JSON.parse(JSON.stringify(store.get('days/' + key)));
+  // The laptop's record of the same day, made without having seen the phone's.
+  let lap = L.newDay(key);
+  const step = (patch) => { lap = L.countByDevice(lap, { ...lap, ...patch }, 'laptop'); };
+  step({ intercepts: 1, interceptFrom: { 'x-home': 1 } });
+  step({ intercepts: 2, interceptFrom: { 'x-home': 2 }, french: 2, frenchRight: 1 });
+  const hear = (d) => listeners.forEach((fn) => fn({ key: 'defence:v1:days/' + key, newValue: JSON.stringify(d) }));
+  hear(lap); hear(lap); hear(phone);
+  const d = store.get('days/' + key);
+  assert.equal(d.intercepts, 5);
+  assert.deepEqual(d.interceptFrom, { ios: 3, 'x-home': 2 });
+  assert.equal(d.french, 3); assert.equal(d.frenchRight, 2);
+  model.logIntercept('ios');
+  assert.equal(model.today().intercepts, 6, 'and it keeps counting from there');
+  hear(lap);
+  assert.equal(model.today().intercepts, 6);
+});
+
+test('topics decide what is shown; an account you follow is shown whatever it is about', () => {
+  reset();
+  model.saveProfile({ topics: ['science'] });
+  put(card('off', { topic: 'markets' })); put(card('on', { topic: 'science' })); put(card('acc', { topic: 'markets', account: 'someone' }));
+  assert.deepEqual(shownIds().sort(), ['acc', 'on']);
+  model.saveProfile({ topics: ['science', 'markets'] });
+  assert.ok(shownIds().includes('off'));
+  model.saveProfile({ topics: ['ai'] });
+});
+
+test('what comes next is said only when it is known', () => {
+  reset();
+  assert.equal(model.nextUp(), null);
+  const m = (o) => store.set('meta/feed', { lastRunAt: NOW - 3600e3, ...o }, { force: true });
+  m({ nextRunAt: NOW + 72 * 60000 });
+  assert.deepEqual(model.nextUp(NOW), { at: NOW + 72 * 60000, kind: 'look' });
+  assert.equal(model.nextRefreshAt(NOW), NOW + 72 * 60000, 'the agent\'s own time, not the next 20-minute mark');
+  m({ nextRunAt: NOW - 5 * 60000 });
+  assert.equal(model.nextUp(NOW).kind, 'looking');
+  m({ nextRunAt: NOW - 50 * 60000 });
+  assert.equal(model.nextUp(NOW).kind, 'late');
+});
+
+test('counting: a solid stage opens the next one, a shaky one does not', () => {
+  reset();
+  model.saveProfile({ count: { on: true, unlocked: 1 } });
+  for (let i = 0; i < 11; i++) { model.answer('count:running', true); assert.equal(model.unlockNextStage('running'), null, `${i + 1} answers are not enough`); }
+  model.answer('count:running', true);
+  assert.equal(model.unlockNextStage('running').id, 'true');
+  assert.equal(model.profile().count.unlocked, 2);
+  assert.equal(model.unlockNextStage('running'), null, 'only the newest stage opens another');
+  for (let i = 0; i < 20; i++) model.answer('count:true', i % 2 === 0);
+  assert.equal(model.unlockNextStage('true'), null);
+});
+
+test('streak: a freeze covers one missed day, and two missed days break it', () => {
+  reset();
+  const real = Date.now; const day = (n) => { Date.now = () => new Date(2027, 0, n, 12).getTime(); };
+  try {
+    for (let n = 1; n <= 7; n++) { day(n); model.answer('french', true); }
+    assert.deepEqual([model.streakStatus().n, model.streakStatus().freezes], [7, 1]);
+    day(9);
+    assert.equal(model.answer('french', true).streakEvent.event, 'frozen');
+    assert.deepEqual([model.streakStatus().n, model.streakStatus().freezes], [8, 0]);
+    day(11);
+    assert.equal(model.answer('french', true).streakEvent.event, 'restarted');
+    assert.equal(model.streakStatus().n, 1);
+  } finally { Date.now = real; }
+});
+
+test('a fact graded Again comes back sooner than one graded Good', () => {
+  reset();
+  model.importFacts([{ id: 'f1', front: 'a', back: 'b', kind: 'basic' }, { id: 'f2', front: 'c', back: 'd', kind: 'basic' }]);
+  const get = (id) => model.facts().find((f) => f.id === id);
+  model.reviewFact(get('f1'), 1); model.reviewFact(get('f2'), 3);
+  assert.ok(get('f1').srs.due < get('f2').srs.due);
+  assert.equal(model.today().srsRight, 1);
+  model.deleteAllFacts();
+});
+
+test('a missed strategy hand is dealt more often until it is known', async () => {
+  reset();
+  const B = await import('../../app/js/core/blackjack.js'); const { mulberry32 } = await import('../../app/js/core/rng.js');
+  const share = () => { let n = 0; const rng = mulberry32(3); for (let i = 0; i < 4000; i++) n += B.drillStrategy(3, rng, {}, model.progress().weakBj).key === 'H12v4'; return n; };
+  const before = share();
+  model.noteWeak('weakBj', 'H12v4', false); model.noteWeak('weakBj', 'H12v4', false);
+  assert.ok(share() > 2 * before);
+  for (let i = 0; i < 4; i++) model.noteWeak('weakBj', 'H12v4', true);
+  assert.equal(model.progress().weakBj.H12v4, undefined);
+});
+
+test('the voice follows the Québec or France setting', async () => {
+  const said = [];
+  globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
+  globalThis.window.speechSynthesis = { getVoices: () => [{ lang: 'en-US' }, { lang: 'fr-FR' }, { lang: 'fr-CA' }], cancel() {}, speak(u) { said.push(u.lang); u.onend(); } };
+  const env = await import('../../app/js/core/env.js');
+  await env.speakFrench('oui', { accent: 'fr-CA' }); await env.speakFrench('oui', { accent: 'fr-FR' });
+  assert.deepEqual(said, ['fr-CA', 'fr-FR']);
+  delete globalThis.window.speechSynthesis;
+});
+
 test('another tab\'s rating reaches this tab', () => {
   reset();
   put(card('t1'));

@@ -88,7 +88,7 @@ export function Deck({ onToast, paused, goto }) {
 
   // Throws the top card away in `dir`. The real card is replaced at once by
   // the next one; what flies off is a copy, so nothing blocks on the animation.
-  function commit(dir, velocity = 0) {
+  function commit(dir, velocity = 0, finished = false) {
     if (atEnd || g.committed === top.key) return;
     const el = topEl(); if (!el) return;
     g.committed = top.key;
@@ -108,11 +108,11 @@ export function Deck({ onToast, paused, goto }) {
     const anim = ghost.animate([{ transform: cur }, { transform: to }], { duration: dur, easing: 'cubic-bezier(.3,0,.7,.6)', fill: 'forwards' });
     anim.onfinish = anim.oncancel = () => ghost.remove();
     g.from = Number(stage.current.style.getPropertyValue('--p')) || 0;
-    advance(dir);
+    advance(dir, finished);
     setIndex(index + 1);
   }
 
-  function advance(dir) {
+  function advance(dir, finished) {
     const slot = top;
     if (slot.type === 'feed') {
       const r = dir === 'alpha' ? 'alpha' : dir === 'slop' ? 'slop' : 'skip';
@@ -129,7 +129,8 @@ export function Deck({ onToast, paused, goto }) {
       if (ev && ev.event !== 'kept') onToast?.({ streak: ev, undo: () => undo(slot) });
       else onToast?.({ text: r === 'alpha' ? 'Marked alpha' : r === 'slop' ? 'Marked slop' : 'Skipped', undo: () => undo(slot) });
     } else {
-      model.markDrillDone(slot.type, slot.game);
+      model.markDrillDone(slot.type, slot.game, !finished);
+      if (!finished) onToast?.({ text: 'Drill skipped', undo: () => { model.unmarkDrill(slot.type); reopen(slot); } });
       setMarks((m) => ({ ...m, [slot.key]: 'done' }));
       sfx.skip();
     }
@@ -137,12 +138,12 @@ export function Deck({ onToast, paused, goto }) {
 
   function undo(slot) {
     model.unrate(slot.card.id);
-    const d = model.today();
-    const r = marks[slot.key];
+    reopen(slot);
+  }
+  function reopen(slot) {
     setMarks((m) => { const n = { ...m }; delete n[slot.key]; return n; });
     g.committed = null;
     setIndex(slots.indexOf(slot));
-    void d; void r;
   }
 
   // ------------------------------------------------------------ pointer
@@ -253,7 +254,7 @@ export function Deck({ onToast, paused, goto }) {
               <div class="paper">
                 ${s.type === 'feed'
                   ? html`<${FeedCard} card=${s.card} active=${i === 0} onRate=${(r) => commit(r)} onOpen=${() => { g.opened = { ...(g.opened || {}), [s.card.id]: 1 }; model.noteOpened(); }} />`
-                  : html`<${DRILLS[s.type]} slot=${s} active=${i === 0 && !paused} next=${() => commit('skip')} />`}
+                  : html`<${DRILLS[s.type]} slot=${s} active=${i === 0 && !paused} next=${() => commit('skip', 0, true)} />`}
               </div>
             </div>`)}
         ${!atEnd && !under && html`<div class="slot under" key="end-peek" style=${{ zIndex: 1 }}><div class="paper"></div></div>`}

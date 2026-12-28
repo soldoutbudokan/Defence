@@ -25,12 +25,45 @@ test('staircase settles near the target accuracy', () => {
 });
 
 test('staircase step sizes: one miss undoes about five hits', () => {
-  const s0 = { ...A.newSkill(5), n: 400 };
+  const s0 = { ...A.newSkill(5), n: 400, right: 330 };
   const up = A.update(s0, true).state.skill - 5;
   const down = 5 - A.update(s0, false).state.skill;
   assert.ok(Math.abs(down / up - A.TARGET / (1 - A.TARGET)) < 1e-9);
   assert.equal(A.update({ ...A.newSkill(10) }, true).state.skill, 10);
   assert.equal(A.update({ ...A.newSkill(1) }, false).state.skill, 1);
+});
+
+test('a strong player gets to their level quickly, and is not left on easy questions', () => {
+  for (const [ability, within, most] of [[5, 12, 0.92], [8, 22, 0.95]]) {
+    let reach = 0, next = 0; const R = 200;
+    for (let r = 0; r < R; r++) {
+      const rng = mulberry32(r * 31 + ability); let s = A.newSkill(3), hit = 0;
+      for (let i = 0; i < 80; i++) {
+        const ok = rng() < 1 / (1 + Math.exp(1.6 * (s.skill - ability - 1)));
+        s = A.update(s, ok).state;
+        if (!hit && s.skill >= ability - 0.8) hit = i + 1;
+        if (i >= 20) next += ok;
+      }
+      reach += hit || 80;
+    }
+    assert.ok(reach / R < within, `ability ${ability}: ${reach / R} answers to get there`);
+    assert.ok(next / R / 60 > 0.78 && next / R / 60 < most, `ability ${ability}: ${next / R / 60}`);
+  }
+  assert.ok(3 - A.update(A.newSkill(3), false).state.skill <= 0.75 + 1e-9, 'one early miss is not two levels');
+});
+
+test('unlike kinds of question under one skill each find their own level', () => {
+  // Good at picking an answer, poor at typing one: both should end near the target.
+  const able = { pick: 8, type: 3 }, tally = { pick: [0, 0], type: [0, 0] };
+  const rng = mulberry32(9); let s = A.newSkill(4);
+  for (let i = 0; i < 3000; i++) {
+    const part = i % 2 ? 'pick' : 'type';
+    const ok = rng() < 1 / (1 + Math.exp(1.6 * (A.partSkill(s, part) - able[part])));
+    s = A.update(s, ok, undefined, part).state;
+    if (i > 600) { tally[part][0] += ok; tally[part][1] += 1; }
+  }
+  for (const [k, [r, n]] of Object.entries(tally)) assert.ok(r / n > 0.78 && r / n < 0.88, `${k}: ${r / n}`);
+  assert.ok(Math.abs(s.skill - (s.parts.pick.skill + s.parts.type.skill) / 2) < 1e-9, 'the level shown is their average');
 });
 
 test('streaks, personal bests, player level', () => {

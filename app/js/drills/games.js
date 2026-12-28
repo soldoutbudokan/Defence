@@ -5,13 +5,22 @@ import { html, useState, useMemo, useEffect, useLayoutEffect, useRef, cx } from 
 import { I } from '../ui/icons.js';
 import * as model from '../core/model.js';
 import { GAMES, describeLevel } from '../core/games.js';
+import { partSkill } from '../core/adaptive.js';
 import { mulberry32 } from '../core/rng.js';
-import { Shell, Verdict, Continue, NumPad, Summary, score, useOptionKeys } from './shell.js';
+import { Shell, Verdict, Continue, NumPad, Summary, score, useOptionKeys, useAfter } from './shell.js';
 import { sfx, buzz } from '../ui/fx.js';
 
 const ROUNDS = { math: 4, odds: 3, estimate: 3, memory: 2, logic: 3, reflex: 1, strategy: 2 };
 const INK = { red: '#d9433b', blue: '#2f6fe0', green: '#1f9d5a', yellow: '#c99700', purple: '#8a4fd0', orange: '#e07a1f' };
 const fmt = (n) => (typeof n === 'number' ? (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100)) : String(n));
+
+// Some games mix unlike rounds (Nim and weighing bets). Pick the kind first,
+// then ask it at that kind's own level.
+export function roundFor(game, state, rng) {
+  const { mode } = game.generate(state.skill, rng);
+  if (!mode || !state.parts?.[mode]) return game.generate(state.skill, rng, mode ? { mode } : undefined);
+  return game.generate(partSkill(state, mode), rng, { mode });
+}
 
 export function GameDrill({ slot, active, next, game: forced }) {
   const id = forced || slot?.game || 'math';
@@ -25,11 +34,11 @@ export function GameDrill({ slot, active, next, game: forced }) {
   const [bestNote, setBestNote] = useState('');
   const done = i >= total;
   const level = model.skill(skillId).skill;
-  const round = useMemo(() => (done ? null : game.generate(level, rng)), [i]);
+  const round = useMemo(() => (done ? null : roundFor(game, model.skill(skillId), rng)), [i]);
 
   const onResult = (input, extra) => {
     const v = game.check(round, input);
-    const res = score(skillId, v.ok);
+    const res = score(skillId, v.ok, round.mode);
     setMarks((m) => [...m, v.ok ? 'ok' : 'no']);
     setXp((x) => x + res.gained);
     if (v.ok && extra?.best) {
@@ -48,14 +57,6 @@ export function GameDrill({ slot, active, next, game: forced }) {
       ${done ? html`<${Summary} right=${marks.filter((m) => m === 'ok').length} total=${total} xp=${xp} best=${bestNote} />`
         : html`<${View} key=${i} round=${round} active=${active} onResult=${onResult} advance=${advance} />`}
     <//>`;
-}
-
-function useAfter(result, advance, ms = 950) {
-  useEffect(() => {
-    if (!result || !result.ok) return undefined;
-    const t = setTimeout(advance, ms);
-    return () => clearTimeout(t);
-  }, [result]);
 }
 
 function After({ result, advance, title, children }) {
@@ -109,7 +110,7 @@ function OddsView({ round, active, onResult, advance }) {
     <div class="center" style=${round.options ? '' : 'flex:none;padding:4px 0'}><div class="read ask-big">${round.text}</div></div>
     ${round.options ? html`<${Choices} options=${round.options} answer=${round.answer} result=${result} picked=${picked} active=${active} render=${show}
         onPick=${(o, k) => { if (result) return; setPicked(k); setResult(onResult(o)); }} />`
-      : html`<${NumPad} value=${val} onChange=${setVal} onSubmit=${() => setResult(onResult(Number(val)))} unit=${unit} allowNeg=${round.unit === 'odds' || round.answer < 0} allowDot=${round.unit !== 'odds'} active=${active && !result} state=${result ? (result.ok ? 'right' : 'wrong') : ''} />`}
+      : html`<${NumPad} value=${val} onChange=${setVal} onSubmit=${() => setResult(onResult(Number(val)))} unit=${unit} allowNeg=${round.unit === 'odds' || round.unit === '$'} allowDot=${round.unit !== 'odds'} active=${active && !result} state=${result ? (result.ok ? 'right' : 'wrong') : ''} />`}
     <${After} result=${result} advance=${advance} title=${result?.ok ? `Right: ${show(round.answer)}` : `Answer: ${show(round.answer)}`}>${round.explain}<//>`;
 }
 

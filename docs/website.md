@@ -15,8 +15,8 @@ private. The app refuses to connect to a repository that is not.
    *Only select repositories*, pick `defence-data`, and generate it. The key can read
    and write the contents of that one repository and nothing else.
 
-Keep the key somewhere safe, such as your password manager, until every device has it.
-GitHub shows it once.
+GitHub shows the key once, so save it in your password manager. A connected device can
+also hand it on: Settings → **Copy key**.
 
 ## On the iPhone
 

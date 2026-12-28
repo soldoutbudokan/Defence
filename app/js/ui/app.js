@@ -7,7 +7,7 @@ import { configureFx, sfx } from './fx.js';
 import { Deck } from './deck.js';
 import { Lock } from './lock.js';
 import { Onboarding, Caught } from './onboarding.js';
-import { needsHomeScreen } from './connect.js';
+import { needsHomeScreen, ConnectStrip } from './connect.js';
 import { TrainView } from './train.js';
 import { AccountsView } from './accounts.js';
 import { ScoreView } from './score.js';
@@ -36,6 +36,17 @@ export function App() {
   const onboarded = model.isOnboarded();
   const p = model.profile();
   configureFx({ sound: p.sound, haptics: p.haptics });
+  useEffect(() => {
+    if (!booted) return undefined;
+    // Also kept where look.js can read it before the first paint.
+    try { localStorage.setItem('defence:look', p.look); } catch { /* fine */ }
+    document.documentElement.dataset.look = p.look;
+    const paint = () => document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--desk').trim());
+    paint();
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener('change', paint);
+    return () => mq.removeEventListener('change', paint);
+  }, [booted, p.look]);
 
   const lock = booted && onboarded ? model.lockStatus() : null;
   const locked = !!lock?.locked;
@@ -165,6 +176,7 @@ export function App() {
         </div>
       </nav>
       <main class="main">
+        ${tab !== 'settings' && html`<${ConnectStrip} goto=${setTab} />`}
         ${tab === 'deck' && html`<${Deck} key=${deckKey} onToast=${showToast} paused=${locked} goto=${setTab} />`}
         ${tab === 'train' && html`<${TrainView} paused=${locked} />`}
         ${tab === 'accounts' && html`<${AccountsView} />`}

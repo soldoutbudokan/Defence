@@ -1,7 +1,9 @@
 # The feed agent and its schedule
 
-Two scheduled Claude sessions keep the feed alive. Each starts fresh, reads its brief
-from this repository, does one bounded job and stops.
+One scheduled Claude session keeps the feed alive. It starts fresh each time, reads its
+brief from this repository, does its job and stops. When the X reader has left a new
+scan, the same run writes the digest too; the second row below is that extra step, and
+can be its own schedule if you prefer.
 
 | Job | Brief | Suggested schedule | What it writes |
 | --- | --- | --- | --- |

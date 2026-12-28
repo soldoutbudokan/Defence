@@ -31,6 +31,42 @@ export function newDay(key) {
   };
 }
 
+// Everything that is simply counted. Each device keeps its own count, and the
+// total is their sum: with one shared number, two devices merging would have to
+// guess, and three interceptions here and two there came out as four.
+export const COUNTED = ['visits', 'ignores', 'dayIgnores', 'checks', 'intercepts', 'locks', 'closedAfterLock', 'opened', 'overruled', 'drillsDone', 'srsNew',
+  'srs', 'srsRight', 'french', 'frenchRight', 'count', 'countRight', 'games', 'gamesRight', 'xp'];
+const FROM = 'from:';
+const flat = (d) => { const o = {}; for (const k of COUNTED) o[k] = d?.[k] || 0; for (const [k, v] of Object.entries(d?.interceptFrom || {})) o[FROM + k] = v || 0; return o; };
+
+// Credits what changed since `prev` to this device.
+export function countByDevice(prev, day, dev) {
+  const was = flat(prev), is = flat(day);
+  const by = { ...(prev?.counts || {}) };
+  if (prev && !prev.counts) by.earlier = Object.fromEntries(Object.entries(was).filter(([, v]) => v));
+  const mine = { ...(by[dev] || {}) };
+  for (const [k, v] of Object.entries(is)) if (v > (was[k] || 0)) mine[k] = (mine[k] || 0) + v - (was[k] || 0);
+  by[dev] = mine;
+  return { ...day, counts: by };
+}
+// Two copies of a day: each device's own counts only ever grow, so take the
+// larger of each and add the devices up.
+export function mergeCounts(a, b) {
+  const A = a.counts || { earlier: flat(a) }, B = b.counts || { earlier: flat(b) };
+  const counts = {}, sum = {};
+  for (const dev of new Set([...Object.keys(A), ...Object.keys(B)])) {
+    counts[dev] = {};
+    for (const k of new Set([...Object.keys(A[dev] || {}), ...Object.keys(B[dev] || {})])) {
+      const v = Math.max(A[dev]?.[k] || 0, B[dev]?.[k] || 0);
+      if (v) { counts[dev][k] = v; sum[k] = (sum[k] || 0) + v; }
+    }
+  }
+  const out = { counts, interceptFrom: {} };
+  for (const k of COUNTED) out[k] = sum[k] || 0;
+  for (const [k, v] of Object.entries(sum)) if (k.startsWith(FROM)) out.interceptFrom[k.slice(FROM.length)] = v;
+  return out;
+}
+
 export function ensureDay(day, now) {
   const key = dayKey(now);
   if (!day || day.date !== key) return newDay(key);
@@ -137,7 +173,7 @@ const COPY = {
   gentle: [
     ['That\u2019s your {limit} minutes.', 'Good stopping point. Time to lock in on the real thing.'],
     ['Still here.', 'You set this limit for a reason. Wrap it up.'],
-    ['Time to go.', 'Nothing new is coming for a while. Close it and lock in.'],
+    ['Time to go.', 'Whatever comes in next will still be here tomorrow. Close it and lock in.'],
     ['This is drifting.', '{min} minutes today and {n} limits ignored. Each one buys you less.'],
     ['You\u2019re stalling.', 'Whatever you\u2019re putting off is still there. Go and start it.'],
     ['Last one.', 'One more ignore and this visit ends on its own.'],

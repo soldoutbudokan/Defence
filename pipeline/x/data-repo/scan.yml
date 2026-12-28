@@ -2,7 +2,7 @@
 # values under `env:` below. The workflow refuses to run until both are set.
 #
 # The data repository needs:
-#   accounts.json            a JSON array of X handles, e.g. ["example_one", "example_two"]
+#   app/state.json           written by the Defence app: the accounts chosen there are the ones read
 #   secrets X_AUTH_TOKEN     the burner account's `auth_token` cookie
 #           X_CT0            the burner account's `ct0` cookie
 #
@@ -52,7 +52,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Is there anything to do?
+        id: ready
+        env:
+          HAVE: ${{ secrets.X_AUTH_TOKEN != '' && secrets.X_CT0 != '' }}
+        run: |
+          if [ "$HAVE" != "true" ]; then echo "The X cookies are not set yet (X_AUTH_TOKEN, X_CT0). Nothing to do."; fi
+          echo "go=$HAVE" >> "$GITHUB_OUTPUT"
+
       - name: Check the pins
+        if: steps.ready.outputs.go == 'true'
         id: pin
         env:
           INPUT_SHA: ${{ inputs.code_sha }}
@@ -65,9 +74,11 @@ jobs:
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       - name: Check out the data repository
+        if: steps.ready.outputs.go == 'true'
         uses: actions/checkout@v7
 
       - name: Check out the code at the pinned commit
+        if: steps.ready.outputs.go == 'true'
         uses: actions/checkout@v7
         with:
           repository: ${{ env.CODE_REPO }}
@@ -76,29 +87,34 @@ jobs:
           persist-credentials: false
 
       - name: Set up Node
+        if: steps.ready.outputs.go == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: 22
 
       - name: Install the browser
+        if: steps.ready.outputs.go == 'true'
         working-directory: code
         run: |
           npm i "playwright@${PLAYWRIGHT_VERSION}" --no-save --no-audit --no-fund --ignore-scripts
           npx --no-install playwright install --with-deps chromium
 
       - name: Keep the previous scan
+        if: steps.ready.outputs.go == 'true'
         run: |
           mkdir -p scans
           if [ -f scans/latest.json ]; then mv scans/latest.json scans/previous.json; fi
 
       # The cookies are given to this one step only.
       - name: Scan
+        if: steps.ready.outputs.go == 'true'
         env:
           X_AUTH_TOKEN: ${{ secrets.X_AUTH_TOKEN }}
           X_CT0: ${{ secrets.X_CT0 }}
-        run: node code/pipeline/x/scan.mjs --accounts accounts.json --out scans/latest.json --budget-min 12
+        run: node code/pipeline/x/scan.mjs --accounts app/state.json --out scans/latest.json --budget-min 12
 
       - name: Dated copy, drop copies older than 7 days
+        if: steps.ready.outputs.go == 'true'
         run: |
           cp scans/latest.json "scans/$(date -u +%Y-%m-%dT%H%M).json"
           cutoff="$(date -u -d '7 days ago' +%Y-%m-%d)"
@@ -109,6 +125,7 @@ jobs:
           done
 
       - name: Commit
+        if: steps.ready.outputs.go == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -117,5 +134,10 @@ jobs:
             echo "nothing to commit"
           else
             git commit -m "Update data"
-            git push
+            # The app writes to this repository too, so the branch may have moved during the scan.
+            for i in 1 2 3 4; do
+              git pull --rebase --quiet && git push --quiet && exit 0
+              sleep $((i * 3))
+            done
+            echo "could not push the scan"; exit 1
           fi

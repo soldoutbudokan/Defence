@@ -341,7 +341,8 @@ function wordDistance(a, b) {
  * Was a rejected answer close enough that the learner may plausibly be right
  * (so the UI can offer "I was right")? True when, against any accepted
  * rendering, the answer differs by one word (changed, missing or extra) or
- * by a small edit distance (at most 3 characters and 15% of the length).
+ * by a small edit distance (at most 3 characters and 15% of the length), or
+ * is mostly the same words in another order.
  * False for an empty answer or one that is nowhere near.
  */
 export function nearMiss(typed, item) {
@@ -356,6 +357,10 @@ export function nearMiss(typed, item) {
       if (wordDistance(words, c.loose.split(' ')) <= 1) return true;
       const limit = Math.min(3, Math.max(1, Math.floor(c.loose.length * 0.15)));
       if (Math.abs(l.length - c.loose.length) <= limit && editDistance(l, c.loose) <= limit) return true;
+      // The same words in another order, or all but one or two of them.
+      const theirs = c.loose.split(' ');
+      const same = theirs.filter((w) => words.includes(w)).length;
+      if (theirs.length >= 4 && same >= 0.7 * Math.max(theirs.length, words.length)) return true;
     }
   }
   return false;
@@ -454,25 +459,54 @@ function overlap(a, b) {
   return inter / (A.size + B.size - inter || 1);
 }
 
-// Three same-level sentences of similar length that differ noticeably from
-// the answer and from each other.
-function sentenceOptions(item, rng) {
+// Pairs of words that are easy to tell apart by ear and change the meaning.
+const OPPOSITES = [['gauche', 'droite'], ['chaud', 'froid'], ['matin', 'soir'], ['demain', 'hier'], ['boire', 'manger'], ['toujours', 'jamais'], ['grand', 'petit'], ['avant', 'après'], ['ouvert', 'fermé'], ['plus', 'moins'], ['arriver', 'partir'], ['midi', 'soir'], ['frère', 'sœur'], ['bon', 'mauvais'], ['facile', 'difficile'], ['jour', 'nuit'], ['premier', 'dernier'], ['été', 'hiver'], ['père', 'mère']];
+const FORMS = [['ma', 'mon'], ['mes', 'mon'], ['ce', 'cette'], ['cet', 'cette']];
+const pairIn = (list, a, b) => list.some((p) => p.includes(a) && p.includes(b) && a !== b);
+const opposite = (a, b) => pairIn(OPPOSITES, a, b);
+
+/**
+ * The sentence with one word changed for one of its wrong tiles: "Tournez à
+ * droite au feu". Only swaps a learner might really make (the opposite word, or
+ * another form of the same one) and never one that is itself an accepted answer.
+ * For listening only opposites count: other forms often sound the same.
+ */
+export function nearSentences(item, byEar = false) {
+  const words = String(item.fr).split(' ');
+  const out = [];
+  const bare = (w) => stripAccents(w.toLowerCase().replace(EDGE_PUNCT, ''));
+  for (const d of item.distract || []) {
+    let best = null;
+    words.forEach((w, i) => {
+      const core = w.replace(EDGE_PUNCT, '');
+      if (!core || /['\u2019-]/.test(core) || core.toLowerCase() === d.toLowerCase()) return;
+      const a = bare(w), b = bare(d);
+      const opp = opposite(core.toLowerCase(), d.toLowerCase());
+      const form = !byEar && a[0] === b[0] && Math.min(a.length, b.length) >= 2 && (pairIn(FORMS, a, b) || editDistance(a, b) <= (Math.min(a.length, b.length) <= 4 ? 1 : 2));
+      const cost = opp ? 0 : form ? 1 + editDistance(a, b) : Infinity;
+      if (cost < Infinity && (!best || cost < best.cost)) best = { i, core, cost };
+    });
+    if (!best) continue;
+    const put = /^\p{Lu}/u.test(best.core) ? d[0].toUpperCase() + d.slice(1) : d;
+    const text = words.map((w, i) => (i === best.i ? w.replace(best.core, () => put) : w)).join(' ');
+    if (!checkTyped(text, item).ok && !out.includes(text)) out.push(text);
+  }
+  return out;
+}
+
+// Three wrong options that take some French to rule out: up to two are the
+// sentence itself with one word changed, the rest are the real sentences at this
+// level that share most with it. Telling them apart by one known word is not enough.
+function sentenceOptions(item, rng, byEar = false) {
   const n = wordCount(item.fr);
   const own = new Set(candidates(item).map(key));
-  const pool = shuffle(rng, SENT_BY_LEVEL[item.level].filter((o) => o.id !== item.id && !own.has(key(o.fr))));
-  const chosen = [];
-  for (const [span, maxOverlap] of [[1, 0.34], [2, 0.34], [3, 0.5], [99, 1]]) {
-    for (const o of pool) {
-      if (chosen.length >= 3) break;
-      if (chosen.includes(o)) continue;
-      if (Math.abs(wordCount(o.fr) - n) > span) continue;
-      if (overlap(o.fr, item.fr) >= maxOverlap) continue;
-      if (chosen.some((c) => overlap(c.fr, o.fr) >= maxOverlap || key(c.fr) === key(o.fr))) continue;
-      chosen.push(o);
-    }
-    if (chosen.length >= 3) break;
-  }
-  return shuffle(rng, [item.fr, ...chosen.map((c) => c.fr)]);
+  const near = shuffle(rng, nearSentences(item, byEar)).slice(0, 2);
+  const others = shuffle(rng, SENT_BY_LEVEL[item.level].filter((o) => o.id !== item.id && !own.has(key(o.fr))))
+    .map((o) => ({ fr: o.fr, like: overlap(o.fr, item.fr) - Math.abs(wordCount(o.fr) - n) * 0.06 + (/\?\s*$/.test(o.fr) === /\?\s*$/.test(item.fr) ? 0.12 : 0) }))
+    .sort((x, y) => y.like - x.like).slice(0, 6);
+  const out = [...near];
+  for (const o of shuffle(rng, others)) { if (out.length >= 3) break; if (!out.some((x) => key(x) === key(o.fr))) out.push(o.fr); }
+  return shuffle(rng, [item.fr, ...out]);
 }
 
 // ── vocabulary distractors ──
@@ -619,7 +653,7 @@ export function makeExercise(kind, skill, rng, ctx = {}) {
   const ex = { kind, level: item.level, item, mode, answer: item.fr };
   if (kind === 'listen') ex.say = item.fr;
   else ex.prompt = item.en;
-  if (mode === 'choose') ex.options = sentenceOptions(item, rng);
+  if (mode === 'choose') ex.options = sentenceOptions(item, rng, kind === 'listen');
   return ex;
 }
 
@@ -652,8 +686,12 @@ export function pickBurst(skill, rng, ctx = {}) {
     avoid.add(ex.item.id);
     out.push(ex);
   };
-  add('listen', clampSkill(sk - 1.5));
-  add(pick(rng, ['recall', 'vocab']), clampSkill(sk - 0.75));
-  add('build', sk);
+  // Each kind is asked at its own level once there is one; before that, the
+  // easier kinds start a little under the overall level.
+  const at = (kind, ease) => (Number.isFinite(ctx.skills?.[kind]) ? clampSkill(ctx.skills[kind]) : clampSkill(sk - ease));
+  add('listen', at('listen', 1.5));
+  const mid = pick(rng, ['recall', 'vocab']);
+  add(mid, at(mid, 0.75));
+  add('build', at('build', 0));
   return out;
 }

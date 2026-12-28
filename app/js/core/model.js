@@ -27,6 +27,7 @@ export const DEFAULT_PROFILE = {
   count: { on: true, unlocked: 1, rules: { h17: true, das: true, surrender: true }, decks: 6 },
   games: { on: true },
   srs: { on: true },
+  look: 'light',
   sound: true,
   haptics: true,
   instead: '',
@@ -79,10 +80,10 @@ export function skill(id) {
 function saveProgress(p) { store.set('state/progress', p); }
 
 // Records one answered drill item. Returns what the UI needs to celebrate.
-export function answer(skillId, correct, extra = {}) {
+export function answer(skillId, correct, part = '') {
   const p = progress();
   const before = skill(skillId);
-  const res = adaptive.update(before, correct);
+  const res = adaptive.update(before, correct, undefined, part);
   p.skills = { ...p.skills, [skillId]: { ...res.state, at: Date.now() } };
   p.xp += res.gained;
   const streakEvent = touchStreak(p);
@@ -90,15 +91,15 @@ export function answer(skillId, correct, extra = {}) {
   const kind = skillId.split(':')[0];
   const dayField = { french: 'french', count: 'count', game: 'games', srs: 'srs' }[kind];
   if (dayField) bumpDay({ [dayField]: 1, [dayField + 'Right']: correct ? 1 : 0, xp: res.gained });
-  return { ...res, streakEvent, extra, before };
+  return { ...res, streakEvent, before };
 }
 
 // The player says a typed answer marked wrong was in fact right (a valid
 // phrasing the checker does not know). Re-scores that one answer.
-export function overrule(skillId, before) {
+export function overrule(skillId, before, part = '') {
   const p = progress();
-  const wrong = adaptive.update(before, false);
-  const right = adaptive.update(before, true);
+  const wrong = adaptive.update(before, false, undefined, part);
+  const right = adaptive.update(before, true, undefined, part);
   p.skills = { ...p.skills, [skillId]: { ...right.state, at: Date.now() } };
   p.xp += right.gained - wrong.gained;
   saveProgress(p);
@@ -114,6 +115,18 @@ export function best(skillId, key, value, lowerIsBetter = false) {
   const r = adaptive.recordBest(s, key, value, lowerIsBetter);
   if (r) { p.skills = { ...p.skills, [skillId]: { ...s, at: Date.now() } }; saveProgress(p); }
   return r;
+}
+
+// A counting stage opens the next once it is solid: level 4.5 or more, with 80%
+// right over at least the last 12 answers. Returns the stage it opened.
+export function unlockNextStage(stageId) {
+  const p = profile();
+  const idx = COUNT_STAGES.findIndex((s) => s.id === stageId);
+  if (idx < 0 || idx + 1 !== p.count.unlocked || idx + 1 >= COUNT_STAGES.length) return null;
+  const s = skill('count:' + stageId);
+  if (s.recent.length < 12 || adaptive.accuracy(s, 12) < 0.8 || s.skill < 4.5) return null;
+  saveProfile({ count: { ...p.count, unlocked: idx + 2 } });
+  return COUNT_STAGES[idx + 1];
 }
 
 // Items answered wrong come back sooner; getting them right lets them fade.
@@ -170,7 +183,8 @@ export function today(now = Date.now()) {
 let lastDayWrite = 0;
 export function saveDay(day, opts = {}) {
   const now = Date.now();
-  const { newVisit, ...clean } = day;
+  const { newVisit, ...rest } = day;
+  const clean = lockin.countByDevice(store.get('days/' + rest.date), rest, store.deviceId());
   // Time ticks are frequent; write them through at most every 20 s.
   const urgent = opts.urgent || now - lastDayWrite > 20000;
   if (urgent) lastDayWrite = now;
@@ -235,12 +249,15 @@ export function unseenFeed(now = Date.now()) {
   const rated = new Set(store.list('ratings').map(([id]) => id));
   // Stories already rated under another id or link are not shown again.
   const seenStories = new Set(store.list('ratings').map(([, r]) => (r.url ? storyKey({ ...r, sourceType: (r.f || []).includes('type:release') ? 'release' : undefined }) : null)).filter(Boolean));
+  // Topics narrow what is found by searching; an account you chose is wanted whatever it is about.
+  const topics = new Set(profile().topics);
   const muted = new Set(profile().accounts.filter((a) => a.muted).map((a) => a.handle.toLowerCase()));
   const taken = new Set();
   const fresh = allCards()
     .filter((c) => !rated.has(c.id)
       && (c.addedAt || 0) <= now
       && (now - (c.addedAt || 0)) < MAX_AGE_MS
+      && (c.account || !c.topic || topics.has(c.topic))
       && !(c.account && muted.has(String(c.account).toLowerCase().replace(/^@/, ''))))
     .sort((a, b) => (b.score || 0) - (a.score || 0) || (a.addedAt || 0) - (b.addedAt || 0) || String(a.id).localeCompare(String(b.id)))
     .filter((c) => {
@@ -284,15 +301,23 @@ export function noteOpened() { bumpDay({ opened: 1 }); }
 
 export function feedMeta() { return store.get('meta/feed') || null; }
 
-// When the next batch is expected: the agent's own word if it gave one and it
-// is still in the future, otherwise the next 20-minute mark.
-export function nextRefreshAt(now = Date.now()) {
+// What is coming next, and when: held-over cards, cards already found and
+// queued, or the agent's next look. `late` is a look that should have finished by
+// now. Null when nothing is known, so no screen has to invent a time.
+const RUN_TAKES_MS = 12 * 60000;
+export function nextUp(now = Date.now()) {
   const q = queued(now);
   const over = heldOver(now) ? nextWindowAt(now) : Infinity;
-  if (q.length || over < Infinity) return Math.min(q[0] ?? Infinity, over);
-  const m = feedMeta();
-  if (m?.nextRunAt && m.nextRunAt > now) return m.nextRunAt;
-  return nextWindowAt(now);
+  if (q.length || over < Infinity) return { at: Math.min(q[0] ?? Infinity, over), kind: 'cards' };
+  const at = feedMeta()?.nextRunAt;
+  if (!at) return null;
+  if (at > now) return { at, kind: 'look' };
+  return { at, kind: now - at < RUN_TAKES_MS ? 'looking' : 'late' };
+}
+// When to look again: that time, or the next 20-minute mark.
+export function nextRefreshAt(now = Date.now()) {
+  const n = nextUp(now);
+  return n && n.at > now ? n.at : nextWindowAt(now);
 }
 
 // Release times of cards the agent has already vetted but that are held for a
@@ -328,7 +353,17 @@ export function currentDeck(now = Date.now()) {
   return { ...deck, held, window: w };
 }
 
-export function markDrillDone(kind, gameId) {
+// Skipped by a swipe and then undone: it is waiting again.
+export function unmarkDrill(kind) {
+  const d = today(); const w = String(windowId(Date.now()));
+  if (!d.drillSlots?.[w]?.[kind]) return;
+  const { [kind]: gone, ...left } = d.drillSlots[w];
+  void gone;
+  d.drillSlots = { ...d.drillSlots, [w]: left };
+  saveDay(d, { urgent: true });
+}
+
+export function markDrillDone(kind, gameId, skipped = false) {
   const d = today();
   const w = String(windowId(Date.now()));
   // Keep only this window and the previous one.
@@ -336,7 +371,7 @@ export function markDrillDone(kind, gameId) {
   for (const k of Object.keys(d.drillSlots || {})) if (Number(k) >= Number(w) - 1) keep[k] = d.drillSlots[k];
   keep[w] = { ...(keep[w] || {}), [kind]: 1 };
   d.drillSlots = keep;
-  d.drillsDone = (d.drillsDone || 0) + 1;
+  if (!skipped) d.drillsDone = (d.drillsDone || 0) + 1;
   saveDay(d, { urgent: true });
   if (kind === 'game' && gameId) { const p = progress(); p.lastGame = gameId; saveProgress(p); }
 }

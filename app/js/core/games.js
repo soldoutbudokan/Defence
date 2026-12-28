@@ -1095,6 +1095,15 @@ export function nimWinningMoves(piles) {
   return out;
 }
 
+// Why the position left behind is lost for whoever must move from it.
+function nimWhy(left) {
+  if (!left.length) return 'That takes the last one.';
+  if (left.length === 2) return `That leaves ${left[0]} and ${left[1]}. Now copy every move in the other pile and you take the last one.`;
+  const bits = (n) => [4, 2, 1].filter((b) => n & b).join('+') || '0';
+  const big = left.some((n) => n > 7);
+  return `That leaves ${left.join(', ')}. ${big ? 'Split each pile into 8s, 4s, 2s and 1s' : `Split into 4s, 2s and 1s: ${left.map(bits).join(' | ')}`}; each size now comes in pairs, so you can always answer.`;
+}
+
 function nimRound(tier, rng) {
   const count = tier <= 3 ? 2 : tier <= 7 ? 3 : 4;
   const max = { 1: 5, 2: 7, 3: 9, 4: 5, 5: 6, 6: 7, 7: 9, 8: 6, 9: 8, 10: 9 }[tier];
@@ -1139,7 +1148,7 @@ function nimRound(tier, rng) {
     misere: false,
     options: shuffle(rng, options),
     answer,
-    explain: `Nim-sum ${piles.join(' \u2295 ')} = ${xorAll(piles)}. Take ${answer.take} from pile ${answer.pile + 1} (${p} ${'\u2192'} ${p - answer.take}) to leave nim-sum 0.`,
+    explain: nimWhy(piles.map((n, i) => (i === answer.pile ? p - answer.take : n)).filter(Boolean)),
     input: 'choice',
   };
 }

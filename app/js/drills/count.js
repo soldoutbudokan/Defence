@@ -6,8 +6,8 @@ import { I } from '../ui/icons.js';
 import * as model from '../core/model.js';
 import * as B from '../core/blackjack.js';
 import { mulberry32 } from '../core/rng.js';
-import { accuracy, levelOf } from '../core/adaptive.js';
-import { Shell, Verdict, Continue, NumPad, Summary, score, useOptionKeys } from './shell.js';
+import { levelOf } from '../core/adaptive.js';
+import { Shell, Verdict, Continue, NumPad, Summary, score, useOptionKeys, useAfter } from './shell.js';
 import { sfx, buzz, burstFrom } from '../ui/fx.js';
 
 const STAGES = model.COUNT_STAGES;
@@ -33,20 +33,6 @@ function pickStage(unlocked) {
   return avail[Math.floor(Math.random() * (avail.length - 1))].id;
 }
 
-// A stage is solid at level 5+ with 80% over the last 12 or more answers.
-function maybeUnlock(stageId) {
-  const p = model.profile();
-  const idx = STAGES.findIndex((s) => s.id === stageId);
-  if (idx + 1 !== p.count.unlocked || idx + 1 >= STAGES.length) return null;
-  const s = model.skill('count:' + stageId);
-  const acc = accuracy(s, 12);
-  if (s.recent.length >= 12 && acc >= 0.8 && s.skill >= 4.5) {
-    model.saveProfile({ count: { ...p.count, unlocked: idx + 2 } });
-    return STAGES[idx + 1];
-  }
-  return null;
-}
-
 export function CountDrill({ active, next, stage: forced }) {
   const p = model.profile();
   const stage = useMemo(() => forced || pickStage(p.count.unlocked), []);
@@ -66,8 +52,8 @@ export function CountDrill({ active, next, stage: forced }) {
     setMarks((m) => [...m, ok ? 'ok' : 'no']);
     setXp((x) => x + res.gained);
     if (extra?.best) setBestNote(extra.best);
-    const u = maybeUnlock(stage);
-    if (u) { setUnlocked(u); setTimeout(() => { sfx.best(); burstFrom(document.querySelector('.slot.top .badge'), 30); }, 250); }
+    const u = model.unlockNextStage(stage);
+    if (u) { setUnlocked(u); setTimeout(() => { sfx.best(); burstFrom(document.querySelector('.slot.top .badge, .session .badge'), 30); }, 250); }
     return res;
   };
   const advance = () => setI((n) => n + 1);
@@ -83,15 +69,6 @@ export function CountDrill({ active, next, stage: forced }) {
           ${unlocked ? html`<div class="pill hot"><${I.lock} />Unlocked: ${unlocked.name}</div>` : null}
         <//>` : html`<${Stage} key=${i} level=${level} rng=${rng} rules=${p.count.rules} active=${active} onResult=${onResult} advance=${advance} />`}
     <//>`;
-}
-
-// After a verdict: move on by itself when right, wait for Continue when wrong.
-function useAfter(result, advance) {
-  useEffect(() => {
-    if (!result || !result.ok) return undefined;
-    const t = setTimeout(advance, 950);
-    return () => clearTimeout(t);
-  }, [result]);
 }
 
 // ------------------------------------------------------------ running count
@@ -176,8 +153,8 @@ function TrueCount({ level, rng, active, onResult, advance }) {
         <button class=${cx('opt', result && o === d.answer && 'right', result && picked === o && o !== d.answer && 'wrong')} disabled=${!!result} onClick=${() => answerWith(o)}><span class="key">${k + 1}</span>${signed(o)}</button>`)}</div>`
       : html`<${NumPad} value=${val} onChange=${setVal} onSubmit=${() => answerWith(Number(val))} allowNeg active=${active && !result} state=${result ? (result.ok ? 'right' : 'wrong') : ''} />`}
     ${result ? html`
-      <${Verdict} ok=${result.ok} title=${`${signed(d.running)} ÷ ${frac(d.decksRemaining)} = ${signed(d.answer)}`} xp=${result.gained}>
-        ${Number.isInteger(d.running / d.decksRemaining) ? null : `Exactly ${(d.running / d.decksRemaining).toFixed(2)}; round down (toward −∞).`}
+      <${Verdict} ok=${result.ok} title=${`True count ${signed(d.answer)}.`} xp=${result.gained}>
+        ${`${signed(d.running)} ÷ ${frac(d.decksRemaining)} ${Number.isInteger(d.running / d.decksRemaining) ? `= ${signed(d.answer)}` : `≈ ${signed(Number((d.running / d.decksRemaining).toFixed(1)))}, rounded down to ${signed(d.answer)}`}.`}
       <//>
       ${!result.ok ? html`<div class="drill-foot" style="padding:0 0 16px"><${Continue} onClick=${advance} /></div>` : null}` : html`<div style="height:6px"></div>`}`;
 }
@@ -296,7 +273,9 @@ function Deviation({ level, rng, rules, active, onResult, advance }) {
   const [picked, setPicked] = useState(null);
   const [result, setResult] = useState(null);
   const ins = d.dev.player.kind === 'insurance';
-  const moves = ins ? ['I', 'N'] : [...new Set([d.dev.atOrAbove, d.dev.below, 'H', 'S'])].slice(0, 4);
+  // Always in the strategy drill's order, so a button's place says nothing.
+  const two = d.player?.length === 2;
+  const moves = ins ? ['I', 'N'] : ['H', 'S', ...(two ? ['D'] : []), ...(d.dev.player.kind === 'pair' ? ['P'] : []), ...(d.surrenderAllowed ? ['R'] : [])];
   const pick = (m) => { if (result) return; const ok = m === d.answer; setPicked(m); setResult({ ok, ...onResult(ok) }); };
   useAfter(result, advance);
   return html`
@@ -306,7 +285,7 @@ function Deviation({ level, rng, rules, active, onResult, advance }) {
       <${Verdict} ok=${result.ok} title=${`${ACTION[d.answer]} at ${signed(d.tc)}.`} xp=${result.gained}>
         ${d.dev.note} Index ${signed(d.index)}${d.isDeviation ? '; this departs from basic strategy.' : '; basic strategy holds here.'}
       <//>
-      ${!result.ok ? html`<div class="drill-foot" style="padding:0 0 16px"><${Continue} onClick=${advance} /></div>` : null}` : html`<div class="prompt" style="text-align:center;padding-bottom:10px">${ins ? 'Dealer shows an ace' : 'Does the count change the play?'}</div>`}`;
+      ${!result.ok ? html`<div class="drill-foot" style="padding:0 0 16px"><${Continue} onClick=${advance} /></div>` : null}` : html`<div class="prompt" style="text-align:center;padding-bottom:10px">${ins ? 'Dealer shows an ace' : two ? 'Does the count change the play?' : 'Three cards: too late to double or surrender.'}</div>`}`;
 }
 
 export { STAGES, levelOf };

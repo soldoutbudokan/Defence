@@ -724,8 +724,9 @@ test('strategy: nim has exactly one winning option', () => {
     assert.equal(check(r, { pile: 0, take: 0 }).ok, false);
     assert.equal(check(r, null).ok, false);
     assert.deepEqual(check(r, r.answer).correct, r.answer);
-    assert.ok(r.explain.includes(`Take ${r.answer.take} from pile ${r.answer.pile + 1}`));
-    assert.ok(r.explain.includes(`= ${xor(r.piles)}.`));
+    const left = afterMove(r.piles, r.answer).filter(Boolean);
+    assert.ok(r.explain.startsWith(!left.length ? 'That takes the last one.' : left.length === 2 ? `That leaves ${left[0]} and ${left[1]}.` : `That leaves ${left.join(', ')}.`), r.explain);
+    assert.doesNotMatch(r.explain, /nim-sum|\u2295|pile \d/i, 'plain words, and no pile numbers beside the lettered piles');
   }
   const stones = byLevel(all, (x) => x.round.piles.length);
   assert.ok(nonDecreasing(stones));

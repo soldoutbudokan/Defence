@@ -38,7 +38,7 @@ async function open(b, { hub, hash = '', device = H.IPHONE, ua } = {}) {
 }
 const hubWithCards = () => { const hub = fakeGitHub({ repo: 'me/defence-data' }); hub.put('feed/feed.json', H.fixtureCards(3)); return hub; };
 async function connect(page, key = TOKEN) {
-  await page.getByRole('button', { name: /Already have a private feed/ }).click();
+  await page.getByRole('button', { name: 'Connect this device' }).click();
   await page.locator('#gh-repo').fill('me/defence-data');
   await page.locator('#gh-key').fill(key);
   await page.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -80,6 +80,24 @@ test('connect during setup: cards arrive, a rating is saved, a second device see
   await two.page.locator('.slot.top .feed').waitFor();
   assert.notEqual(await title(two.page), first, 'a card rated on one device is not shown again on the other');
   assert.deepEqual([...one.errors, ...two.errors], []);
+});
+
+test('an unconnected device says so, and the key can be copied from a connected one', async (b) => {
+  const hub = hubWithCards();
+  const one = await open(b, { hub });
+  await one.ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await one.page.getByRole('button', { name: 'Use defaults' }).click();
+  await one.page.locator('.strip').click();
+  await one.page.locator('#gh-repo').fill('me/defence-data');
+  await one.page.locator('#gh-key').fill(TOKEN);
+  await one.page.getByRole('button', { name: 'Connect', exact: true }).click();
+  await one.page.getByText('Connected and syncing').waitFor();
+  await one.page.getByRole('button', { name: 'Copy key' }).click();
+  await one.page.getByRole('button', { name: 'Copied' }).waitFor();
+  assert.equal(await one.page.evaluate(() => navigator.clipboard.readText()), TOKEN);
+  await one.page.locator('.tabs .tab').first().click();
+  await one.page.locator('.slot.top .feed').waitFor();
+  assert.equal(await one.page.locator('.strip').count(), 0);
 });
 
 test('a wrong key and a public repository are both refused, in words', async (b) => {

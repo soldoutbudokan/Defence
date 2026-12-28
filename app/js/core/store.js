@@ -10,6 +10,7 @@
 // Documents live at "collection/id" paths. The app renders from memory, writes
 // through to the backend, and keeps a localStorage copy so it opens instantly.
 
+import { mergeCounts } from './lockin.js';
 import * as gh from './github.js';
 
 const LS = 'defence:v1:';
@@ -183,6 +184,9 @@ function mergeDay(a, b) {
     for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) out.byDev[k] = Math.max(A[k] || 0, B[k] || 0);
     out.activeMs = Object.values(out.byDev).reduce((x, y) => x + y, 0);
   }
+  Object.assign(out, mergeCounts(a, b));
+  const [w1, w2] = [a.feedWin, b.feedWin];
+  if (w1 && w2) out.feedWin = Number(w1.w) !== Number(w2.w) ? (Number(w1.w) > Number(w2.w) ? w1 : w2) : { w: w1.w, n: Math.max(w1.n, w2.n) };
   const newer = (a.lastSeen || 0) >= (b.lastSeen || 0) ? a : b;
   out.visitMs = newer.visitMs; out.graceUntil = newer.graceUntil; out.visitIgnores = newer.visitIgnores;
   out.drillSlots = { ...(b.drillSlots || {}), ...(a.drillSlots || {}) };
@@ -282,6 +286,10 @@ function githubBackend(cfg) {
   const serial = (fn) => { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; };
   let lastPull = 0;
   let retry = 0;
+  // Checked once each time the app is opened, before anything is read or sent:
+  // a repository that has been made public since is refused.
+  let checked = false;
+  const checkOnce = async () => { if (!checked) { await api.check(); checked = true; } };
 
   // Take in one file's records. Whatever we hold that the file lacks was
   // deleted elsewhere, unless it is still waiting to be sent.
@@ -320,6 +328,7 @@ function githubBackend(cfg) {
       return serial(async () => {
         lastPull = Date.now();
         try {
+          await checkOnce();
           const jobs = [pullFile(gh.FEED_COLS, gh.FEED_FILE)];
           if (all) for (const c of gh.APP_COLS) jobs.push(pullFile([c], gh.fileOf(c)));
           const got = await Promise.allSettled(jobs);
@@ -338,6 +347,7 @@ function githubBackend(cfg) {
         const cols = [...new Set([...pending.keys()].map((p) => p.split('/')[0]))].filter((c) => gh.APP_COLS.includes(c));
         if (!cols.length) return;
         try {
+          await checkOnce();
           for (const c of cols) {
             for (let tries = 0; ; tries++) {
               // Never write a file we have not read: see the note in flush() above.
@@ -404,6 +414,9 @@ export async function connect(repoText, token) {
   emit();
   await flush();
 }
+
+// The key this device uses, so it can be copied to the person's other devices.
+export const connectionKey = () => readConf()?.token || '';
 
 // Forgets the key. What is on this device stays; the repository is untouched.
 export async function disconnect() {

@@ -6,7 +6,7 @@ each, and store them. **Finding nothing good enough and storing nothing is a nor
 correct outcome.** Ten great cards a day beat fifty acceptable ones; never pad.
 
 You are run on a schedule with nobody watching. Work through the steps in order, do not
-ask questions, and finish by writing the report in step 7.
+ask questions, and finish by writing the report in step 8.
 
 ## Ground rules
 
@@ -108,7 +108,8 @@ result, number, method or tool; things a practitioner could act on this week.
 Skip without opening: opinion about people, politics as team sport, culture-war
 subjects, outrage, predictions with no reasoning, product announcements with no
 substance, listicles, anything whose headline withholds its point, press-release
-rewrites, AI-generated filler, and anything you cannot trace to a named source.
+rewrites, AI-generated filler, and anything you cannot trace to a named source. A paper
+or post that says an AI designed or wrote it is not a card, however good its numbers look.
 
 ## Step 4: read, then judge
 
@@ -156,6 +157,8 @@ A card is warranted only if you can honestly answer all of these with yes:
   (the number, the method, the date, the name)?
 - Is there a concrete reason it is worth *their* time, tied to one of their topics?
 - Did you read the source yourself, and does it say what the card says?
+- Does it add variety? At most two cards in a run from one site, and no more than one
+  release note. If the last few cards all came from one site, look elsewhere first.
 - Is it free of rage bait, engagement bait and culture war, in both subject and tone?
 
 If the source is paywalled, unreachable, or thinner than its headline, drop it.
@@ -258,7 +261,13 @@ If the run prompt names both, write to both, so whichever app is opened is curre
 `meta/feed` is always written, including on a run that stores no cards, so the feed
 can say "nothing good came in".
 
-## Step 7: report
+## Step 7: the X digest, when there is a new scan
+
+With a private data repository, look at `scans/latest.json`. If it exists and its
+`scannedAt` is later than the `generatedAt` of the newest digest in `feed/feed.json`,
+follow `agent/DIGEST.md` now, in this same run. Otherwise skip this step; most runs do.
+
+## Step 8: report
 
 End with a report of at most twelve lines: sources that answered, candidates
 considered, pages read (the count in `opened.json`), cards stored (title and score), cards rejected and why, any

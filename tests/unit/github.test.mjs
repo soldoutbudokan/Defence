@@ -150,3 +150,16 @@ test('drill progress from two devices: the skill practised last wins, xp never d
   assert.equal(m.skills.french.skill, 5); assert.equal(m.skills['count:running'].skill, 3);
   assert.equal(m.xp, 500); assert.deepEqual([m.streak.n, m.streak.best], [5, 9]);
 });
+
+test('a repository made public after connecting gets nothing more', async () => {
+  const opts = { isPrivate: true };
+  const hub = fakeGitHub(opts); const storage = new Map();
+  const a = await device(hub, storage); await a.start(); await a.connect('me/data', TOKEN);
+  const real = hub.fetch;
+  hub.fetch = async (u, i) => (new URL(u).pathname === '/repos/me/data' ? new Response(JSON.stringify({ full_name: 'me/data', private: false }), { status: 200 }) : real(u, i));
+  const b = await device(hub, storage); await b.start(); await settle();
+  const n = hub.puts.length;
+  b.set('ratings/x', { r: 'alpha', at: Date.now() }); await b.flush(); await settle();
+  assert.equal(hub.puts.length, n, 'nothing is written');
+  assert.equal(b.status.sync, 'error'); assert.equal(b.status.code, 'public');
+});

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { SENTENCES, VOCAB } from '../../app/js/data/french.js';
 import {
   LEVELS, levelFromSkill, normalize, stripAccents, checkTyped, tokenize,
-  checkBuilt, makeExercise, pickBurst, checkExercise, editDistance,
+  checkBuilt, makeExercise, nearSentences, pickBurst, checkExercise, editDistance,
   nearMiss, numberToFrench, vocabOptions, vocabConflict, glossWords,
 } from '../../app/js/core/french.js';
 import { mulberry32 } from '../../app/js/core/rng.js';
@@ -331,7 +331,10 @@ test('makeExercise shapes, options and levels', () => {
         assert.equal(ex.options.filter((o) => o === ex.answer).length, 1);
         // No distractor is secretly another correct answer.
         assert.equal(ex.options.filter((o) => checkTyped(o, ex.item).ok).length, 1);
-        for (const o of ex.options) assert.ok(SENTENCES.some((x) => x.fr === o && x.level === ex.item.level));
+        // Every option is a real sentence of the level, or the answer with one word changed.
+        const near = nearSentences(ex.item, kind === 'listen');
+        for (const o of ex.options) assert.ok(near.includes(o) || SENTENCES.some((x) => x.fr === o && x.level === ex.item.level), o);
+        assert.equal(ex.options.filter((o) => near.includes(o)).length, Math.min(2, near.length), 'near misses are offered when there are any');
       } else {
         assert.equal(ex.options, undefined);
       }
@@ -758,4 +761,40 @@ test('vocabOptions through makeExercise: the reviewer\'s 40,000-exercise simulat
     }
   }
   assert.equal(hits, 0);
+});
+
+test('near-miss sentences change one word and are never themselves right', () => {
+  const by = (fr) => SENTENCES.find((x) => x.fr === fr);
+  assert.deepEqual(nearSentences(by('Tournez à gauche au feu.')).sort(), ['Tournes à gauche au feu.', 'Tournez à droite au feu.']);
+  assert.deepEqual(nearSentences(by('Tournez à gauche au feu.'), true), ['Tournez à droite au feu.'], 'by ear, only words that sound different');
+  let n = 0;
+  for (const it of SENTENCES) for (const t of nearSentences(it)) {
+    n++;
+    assert.equal(checkTyped(t, it).ok, false, t);
+    const a = t.split(' '), b = it.fr.split(' ');
+    assert.equal(a.length, b.length); assert.equal(a.filter((w, i) => w !== b[i]).length, 1, t);
+  }
+  assert.ok(n > 200, `only ${n}`);
+});
+
+test('"my answer was also right" is offered for near answers only', () => {
+  const it = SENTENCES.find((x) => x.level === 'B2');
+  assert.equal(nearMiss('je ne sais pas quoi', it), false);
+  assert.equal(nearMiss('', it), false);
+  assert.equal(nearMiss(it.fr.replace(/ \S+$/, ''), it), true);
+  const film = SENTENCES.find((x) => x.fr.startsWith("Le film que j'ai vu hier"));
+  assert.equal(nearMiss("hier le film que j'ai vu était vraiment bien", film), true, 'same words, other order');
+});
+
+test('valid ways of saying it that used to be refused', () => {
+  const by = (start) => SENTENCES.find((x) => x.fr.startsWith(start));
+  for (const [start, typed] of [["Le film que j'ai vu hier", "le film que j'ai vu hier était très bon"], ['Je connais bien ce quartier', 'je connais ce quartier très bien'], ["Quand j'étais petit, j'adorais", "quand j'étais jeune, j'adorais la neige"]]) assert.ok(checkTyped(typed, by(start)).ok, typed);
+});
+
+test('a burst asks each kind at its own level', () => {
+  const rng = mulberry32(5);
+  for (let i = 0; i < 60; i++) {
+    const b = pickBurst(5, rng, { skills: { listen: 9, build: 1 } });
+    assert.equal(b[0].item.level, 'B2'); assert.equal(b[2].item.level, 'A1');
+  }
 });

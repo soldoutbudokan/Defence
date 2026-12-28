@@ -6,7 +6,7 @@ import { harvest, guessTopic, guessSourceType, buildSources } from '../../pipeli
 import { titleKey } from '../../pipeline/lib/canon.mjs';
 import { parseTimeline, parseTweet, parseCreatedAt, threadsOf, bottomCursor } from '../../pipeline/x/parse.mjs';
 import {
-  validHandles, isAuthWall, isPrivateAddress, checkLinkUrl, extractPage, expandLink, selectDetailTargets, pickLinks,
+  accountsFromApp, validHandles, isAuthWall, isPrivateAddress, checkLinkUrl, extractPage, expandLink, selectDetailTargets, pickLinks,
   assembleAccount, runScan, readCookies, GRAPHQL_RE, retryAfterMs, guardedLookup, loggedOutShell, PLAYWRIGHT_VERSION,
 } from '../../pipeline/x/scan.mjs';
 import { buildDigestInput, distinctiveWords } from '../../pipeline/x/brief.mjs';
@@ -432,6 +432,13 @@ test('threadsOf groups self-reply chains in order', () => {
 
 // ───────────────────────── scanner helpers ─────────────────────────
 
+test('the scan reads the accounts chosen in the app, without the muted ones', () => {
+  const state = { v: 1, docs: { 'state/profile': { accounts: [{ handle: 'alice_a' }, { handle: 'loud', muted: true }, { handle: 'bob' }] } } };
+  assert.deepEqual(validHandles(accountsFromApp(state)).handles, ['alice_a', 'bob']);
+  assert.equal(accountsFromApp(['alice_a']), null);
+  assert.equal(accountsFromApp({ docs: {} }), null);
+});
+
 test('validHandles', () => {
   assert.deepEqual(validHandles(['alice_a', '@Bob_B', 'ALICE_A', 'bad handle', 'way_too_long_handle_x', '', 5, null, { handle: 'carol_c' }, '../etc', 'a/b'], 12),
     { handles: ['alice_a', 'Bob_B', 'carol_c'], dropped: 8 });
@@ -826,7 +833,14 @@ test('scan.yml: code and browser are pinned, no owner name, no secrets outside t
   assert.ok(yml.includes(`PLAYWRIGHT_VERSION: '${PLAYWRIGHT_VERSION}'`), 'same exact Playwright version as scan.mjs');
   assert.match(PLAYWRIGHT_VERSION, /^\d+\.\d+\.\d+$/);
   assert.ok(!/playwright@\d+(\s|$)/m.test(yml) && !/playwright@latest/.test(yml), 'no floating Playwright version');
-  assert.equal((yml.match(/secrets\./g) || []).length, 2, 'the two cookies, in one step');
+  const steps = yml.split(/^      - name: /m).slice(1);
+  const withSecrets = steps.filter((x) => x.includes('secrets.'));
+  assert.equal(withSecrets.length, 2, 'one step asks whether the cookies exist, one uses them');
+  assert.match(withSecrets[0], /HAVE: \$\{\{ secrets\.X_AUTH_TOKEN != '' && secrets\.X_CT0 != '' \}\}/);
+  assert.equal((withSecrets[0].match(/secrets\./g) || []).length, 2, 'the first step only ever sees true or false');
+  assert.equal((withSecrets[1].match(/secrets\./g) || []).length, 2, 'the two cookies');
+  assert.match(withSecrets[1], /scan\.mjs/);
+  assert.ok(steps.slice(1).every((x) => x.includes("if: steps.ready.outputs.go == 'true'")), 'nothing runs without the cookies');
   assert.match(yml, /To update to newer code/);
 });
 
