@@ -4,7 +4,8 @@ import { html, useEffect, useStore } from './h.js';
 import * as model from '../core/model.js';
 import { safeUrl } from './feedcard.js';
 import { ago, dayKey, monthDay } from '../core/dates.js';
-import { AccountEditor } from './controls.js';
+import { AccountEditor, Avatar } from './controls.js';
+import { Shield } from './mascot.js';
 
 export function AccountsView() {
   useStore();
@@ -19,16 +20,16 @@ export function AccountsView() {
       <h1>What your accounts saw</h1>
       <p class="sub">${d ? `${d.date === today ? 'Today' : monthDay(d.date)}${d.generatedAt ? `, read ${ago(d.generatedAt, now)}` : ''}` : 'Read in depth twice a day'}</p>
 
-      ${!d ? html`<div class="panel"><div class="empty">No digest yet. It needs your burner’s login once: add its two cookies to your private repository, and this fills in twice a day with a line or two per account.<br /><br /><a href="https://github.com/soldoutbudokan/Defence/blob/main/docs/x-reader.md" target="_blank" rel="noopener noreferrer">How to connect the X reader</a></div></div>` : html`
+      ${!d ? html`<div class="panel"><div class="empty"><${Shield} mood="side" /><b>No digest yet.</b><br />It needs your burner’s login once: add its two cookies to your private repository, and this fills in twice a day with a line or two per account.<br /><br /><a href="https://github.com/soldoutbudokan/Defence/blob/main/docs/x-reader.md" target="_blank" rel="noopener noreferrer">How to connect the X reader</a></div></div>` : html`
         ${d.status && d.status !== 'ok' ? html`<div class="banner">${d.statusNote || 'The X reader had trouble on its last run. Showing what it got.'}</div>` : null}
         ${(d.clusters || []).map((c) => html`
           <div class="cluster"><span class="label">${c.accounts.length} of them on the same thing</span>
-            <p>${c.topic}</p><small>${c.accounts.map((a) => '@' + a).join(', ')}${c.note ? ` — ${c.note}` : ''}</small></div>`)}
+            <p>${c.topic}</p><small>${c.accounts.map((a) => '@' + a).join(', ')}</small>${c.note ? html`<br /><small>${c.note[0].toUpperCase() + c.note.slice(1)}</small>` : null}</div>`)}
         ${d.whatsNew ? html`<div class="panel"><h3>New since yesterday</h3><p class="hint" style="font-size:15px;color:var(--ink-2)">${d.whatsNew}</p></div>` : null}
         <div class="panel" style="gap:0">
           ${(d.accounts || []).map((a) => html`
             <div class="digest-item">
-              <div class="who">@${a.handle}<small>${a.read ? `${a.read} posts read` : ''}</small></div>
+              <div class="who"><${Avatar} name=${a.handle} />@${a.handle}<small>${a.read ? `${a.read} posts read` : ''}</small></div>
               ${(a.lines || []).length ? a.lines.map((l) => html`<p>${l.isNew ? html`<span class="newtag">new</span> ` : null}${l.text}${safeUrl(l.url) ? html`<a href=${safeUrl(l.url)} target="_blank" rel="noopener noreferrer">post ↗</a>` : null}</p>`)
                 : html`<p class="nothing">${a.error ? 'Couldn’t be read this time.' : 'Nothing today.'}</p>`}
             </div>`)}

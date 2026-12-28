@@ -24,7 +24,7 @@ export function SrsDrill({ active, next, count = PER_CARD }) {
   const reveal = () => { if (!shown && !done) { setShown(true); sfx.tap(); } };
   const grade = (r) => {
     if (!shown || done) return;
-    if (r > 1) { sfx.right(); buzz(8); } else { sfx.wrong(); }
+    if (r > 1) { sfx.right(model.skill('srs').streak); buzz(8); } else { sfx.wrong(); }
     if (!fact.again) { const res = model.reviewFact(fact, r); setXp((x) => x + res.gained); }
     if (r === 1 && !fact.again) setBatch((b) => [...b, { ...fact, again: true }]);
     setMarks((m) => [...m, r > 1 ? 'ok' : 'no']);
@@ -49,7 +49,7 @@ export function SrsDrill({ active, next, count = PER_CARD }) {
         ? html`<div class="grades" data-nodrag>${GRADES.map(([r, label]) => html`<button class=${'grade g' + r} onClick=${() => grade(r)}>${label}<small>${fact.again ? '' : fsrs.fmtInterval(prev[r])}</small></button>`)}</div>`
         : html`<button class="btn" onClick=${reveal}>Show answer<span class="kbd">space</span></button>`}>
       ${done ? html`
-        <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${batch.length} xp=${xp}>
+        <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${batch.length} xp=${xp} skillId="srs">
           <p class="note">${left > 0 ? `${left} more due. They’ll come round in later sets.` : 'Nothing else is due right now.'}</p>
         <//>` : html`
         <div class="fact" data-scroll>

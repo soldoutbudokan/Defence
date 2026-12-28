@@ -4,6 +4,7 @@
 import { html, useState, useRef, useEffect } from './h.js';
 import * as model from '../core/model.js';
 import { sfx, buzz } from './fx.js';
+import { Shield } from './mascot.js';
 
 export function Lock() {
   const st = model.lockStatus();
@@ -36,7 +37,8 @@ export function Lock() {
   useEffect(() => { box.current?.querySelector('input, button:not([disabled])')?.focus({ preventScroll: true }); if (!box.current?.contains(document.activeElement)) box.current?.focus(); }, [st.canIgnore, st.mustType, d.ignores]);
 
   return html`
-    <div class="overlay lock" role="alertdialog" aria-modal="true" aria-labelledby="lock-title" tabindex="-1" ref=${box}>
+    <div class=${`overlay lock heat${Math.min(3, d.ignores)}`} role="alertdialog" aria-modal="true" aria-labelledby="lock-title" tabindex="-1" ref=${box}>
+      <div class="lock-face" key=${'f' + d.ignores}><${Shield} mood=${d.ignores === 0 ? 'flat' : d.ignores === 1 ? 'cross' : 'furious'} /></div>
       <h1 id="lock-title" key=${d.ignores}>${copy.title}</h1>
       <p>${copy.body}</p>
       ${p.instead ? html`<p class="instead">You said you’d rather be: ${p.instead}</p>` : null}

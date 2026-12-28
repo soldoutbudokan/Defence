@@ -65,7 +65,7 @@ export function CountDrill({ active, next, stage: forced }) {
     <${Shell} kind="count" icon=${I.cards} name=${info.name} sub=${info.short} skillId=${skillId} steps=${steps}
       foot=${done ? html`<${Continue} onClick=${next} />` : null}>
       ${done ? html`
-        <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${total} xp=${xp} best=${bestNote}>
+        <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${total} xp=${xp} best=${bestNote} skillId=${skillId}>
           ${unlocked ? html`<div class="pill hot"><${I.lock} />Unlocked: ${unlocked.name}</div>` : null}
         <//>` : html`<${Stage} key=${i} level=${level} rng=${rng} rules=${p.count.rules} active=${active} onResult=${onResult} advance=${advance} />`}
     <//>`;
@@ -118,10 +118,9 @@ function Running({ level, rng, active, onResult, advance }) {
     <div class="prompt">What’s the running count?</div>
     <${NumPad} value=${val} onChange=${setVal} onSubmit=${submit} allowNeg active=${active && !result} state=${result ? (result.ok ? 'right' : 'wrong') : ''} />
     ${result ? html`
-      <${Verdict} ok=${result.ok} title=${result.ok ? `Yes, ${signed(d.answer)}.` : `It was ${signed(d.answer)}.`} xp=${result.gained}>
+      <${Verdict} ok=${result.ok} onNext=${result.ok ? null : advance} title=${result.ok ? `Yes, ${signed(d.answer)}.` : `It was ${signed(d.answer)}.`} xp=${result.gained}>
         ${!result.ok ? html`<span class="hand" style="margin-top:6px;flex-wrap:wrap;gap:3px">${d.cards.map((c) => { const v = B.hiLo(c); return html`<span class=${'tally ' + (v > 0 ? 'up' : v < 0 ? 'down' : '')}>${rank(c.r)}${SUIT[c.s]}<small>${v === 0 ? '0' : signed(v)}</small></span>`; })}</span>` : null}
-      <//>
-      ${!result.ok ? html`<div class="drill-foot" style="padding:0 0 16px"><${Continue} onClick=${advance} /></div>` : null}` : html`<div style="height:6px"></div>`}`;
+      <//>` : null}`;
 }
 
 // --------------------------------------------------------------- true count
@@ -142,8 +141,8 @@ function TrueCount({ level, rng, active, onResult, advance }) {
         ${Array.from({ length: d.totalDecks - 1 }, (_, k) => html`<b style=${{ bottom: `${((k + 1) / d.totalDecks) * 100}%` }}></b>`)}
         <i style=${{ height: `${Math.min(100, (dealt / d.totalDecks) * 100)}%` }}></i></div>discard tray</div>
       <div style="z-index:1;color:#fff;text-align:left">
-        <div style="font-size:12px;font-weight:800;opacity:.7;letter-spacing:.06em">RUNNING COUNT</div>
-        <div style="font-size:44px;font-weight:800;line-height:1">${signed(d.running)}</div>
+        <div style="font-size:14px;font-weight:700;color:#d5f5e6">Running count</div>
+        <div style="font-family:var(--font-display);font-size:54px;font-weight:800;line-height:1.05">${signed(d.running)}</div>
         <div style="font-size:14px;font-weight:700;opacity:.85;margin-top:6px">${showLeft ? `${frac(d.decksRemaining)} ${d.decksRemaining === 1 ? 'deck' : 'decks'} left` : `${frac(d.totalDecks - d.decksRemaining)} dealt`}</div>
       </div>
     </div>
@@ -153,10 +152,9 @@ function TrueCount({ level, rng, active, onResult, advance }) {
         <button class=${cx('opt', result && o === d.answer && 'right', result && picked === o && o !== d.answer && 'wrong')} disabled=${!!result} onClick=${() => answerWith(o)}><span class="key">${k + 1}</span>${signed(o)}</button>`)}</div>`
       : html`<${NumPad} value=${val} onChange=${setVal} onSubmit=${() => answerWith(Number(val))} allowNeg active=${active && !result} state=${result ? (result.ok ? 'right' : 'wrong') : ''} />`}
     ${result ? html`
-      <${Verdict} ok=${result.ok} title=${`True count ${signed(d.answer)}.`} xp=${result.gained}>
+      <${Verdict} ok=${result.ok} onNext=${result.ok ? null : advance} title=${`True count ${signed(d.answer)}.`} xp=${result.gained}>
         ${`${signed(d.running)} ÷ ${frac(d.decksRemaining)} ${Number.isInteger(d.running / d.decksRemaining) ? `= ${signed(d.answer)}` : `≈ ${signed(Number((d.running / d.decksRemaining).toFixed(1)))}, rounded down to ${signed(d.answer)}`}.`}
-      <//>
-      ${!result.ok ? html`<div class="drill-foot" style="padding:0 0 16px"><${Continue} onClick=${advance} /></div>` : null}` : html`<div style="height:6px"></div>`}`;
+      <//>` : null}`;
 }
 
 // ----------------------------------------------------------- deck countdown
@@ -217,14 +215,13 @@ function Speed({ level, rng, active, onResult, advance }) {
     <div class="prompt">${secs.toFixed(1)} s. What’s the count?</div>
     <${NumPad} value=${val} onChange=${setVal} onSubmit=${submit} allowNeg active=${active && !result} state=${result ? (result.ok ? 'right' : 'wrong') : ''} />
     ${result ? html`
-      <${Verdict} ok=${result.ok} xp=${result.gained}
+      <${Verdict} ok=${result.ok} onNext=${advance} xp=${result.gained}
         title=${result.ok ? `${signed(d.answer)} in ${secs.toFixed(1)} s. ${grade}`
           : !result.right ? `It was ${signed(d.answer)}.`
             : secs < MIN_HONEST_S ? `Right count, but ${secs.toFixed(1)} s is tapping, not counting.`
               : `Right count, but ${secs.toFixed(1)} s is over the ${target} s for this level.`}>
         Missing: ${missing}. A full deck ends at 0, so the rest sum to ${signed(d.answer)}.
-      <//>
-      <div class="drill-foot" style="padding:0 0 16px"><${Continue} onClick=${advance} /></div>` : html`<div style="height:6px"></div>`}`;
+      <//>` : null}`;
 }
 
 // ----------------------------------------------------------- basic strategy
@@ -262,9 +259,8 @@ function Strategy({ level, rng, rules, active, onResult, advance }) {
   return html`
     <${Table} player=${d.player} up=${d.up} />
     <${Moves} moves=${moves} answer=${d.answer} picked=${picked} result=${result} onPick=${pick} active=${active} />
-    ${result ? html`
-      <${Verdict} ok=${result.ok} title=${`${ACTION[d.answer]}.`} xp=${result.gained}>${d.why}<//>
-      ${!result.ok ? html`<div class="drill-foot" style="padding:0 0 16px"><${Continue} onClick=${advance} /></div>` : null}` : html`<div class="prompt" style="text-align:center;padding-bottom:10px">${rules.h17 ? 'Dealer hits soft 17' : 'Dealer stands on soft 17'} · 6 decks</div>`}`;
+    <div class="prompt foot-note">${rules.h17 ? 'Dealer hits soft 17' : 'Dealer stands on soft 17'} · 6 decks</div>
+    ${result ? html`<${Verdict} ok=${result.ok} onNext=${result.ok ? null : advance} title=${`${ACTION[d.answer]}.`} xp=${result.gained}>${d.why}<//>` : null}`;
 }
 
 // --------------------------------------------------------------- deviations
@@ -281,11 +277,11 @@ function Deviation({ level, rng, rules, active, onResult, advance }) {
   return html`
     <${Table} player=${d.player} up=${d.up} tc=${d.tc} />
     <${Moves} moves=${moves} answer=${d.answer} picked=${picked} result=${result} onPick=${pick} active=${active} />
+    <div class="prompt foot-note">${ins ? 'Dealer shows an ace' : two ? 'Does the count change the play?' : 'Three cards: too late to double or surrender.'}</div>
     ${result ? html`
-      <${Verdict} ok=${result.ok} title=${`${ACTION[d.answer]} at ${signed(d.tc)}.`} xp=${result.gained}>
+      <${Verdict} ok=${result.ok} onNext=${result.ok ? null : advance} title=${`${ACTION[d.answer]} at ${signed(d.tc)}.`} xp=${result.gained}>
         ${d.dev.note} Index ${signed(d.index)}${d.isDeviation ? '; this departs from basic strategy.' : '; basic strategy holds here.'}
-      <//>
-      ${!result.ok ? html`<div class="drill-foot" style="padding:0 0 16px"><${Continue} onClick=${advance} /></div>` : null}` : html`<div class="prompt" style="text-align:center;padding-bottom:10px">${ins ? 'Dealer shows an ace' : two ? 'Does the count change the play?' : 'Three cards: too late to double or surrender.'}</div>`}`;
+      <//>` : null}`;
 }
 
 export { STAGES, levelOf };

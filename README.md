@@ -5,7 +5,7 @@ short drills in between, and a hard stop.
 
 - **The feed.** One card per swipe. Each card gives the point in a sentence or two, why
   it is worth the time, the source, and how sure we are. Swipe
-  right for *alpha*, left for *slop*; the ratings change what is picked and shown next.
+  up for the next one and down to go back, right for *alpha*, left for *slop*; the ratings change what is picked and shown next.
   The deck is finite: it ends, says when the next cards arrive, and says so when
   nothing good came in.
 - **Your accounts.** A handful of X accounts read in depth twice a day (threads,

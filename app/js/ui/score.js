@@ -59,10 +59,10 @@ export function ScoreView() {
       </div>
 
       <div class="tiles2">
-        <div class="panel"><div class="hero-num"><span class="v">${w.intercepts}</span></div><h3>Twitter visits intercepted</h3><${Delta} now=${w.intercepts} prev=${prev.intercepts} neutral /></div>
-        <div class="panel"><div class="hero-num"><span class="v" style="color:var(--alpha)">${w.alpha}</span></div><h3>cards marked alpha</h3><p class="hint">${rated ? `${pct(w.alpha, rated)} of ${rated} seen, ${w.slop} slop` : 'none rated yet'}</p></div>
-        <div class="panel"><div class="hero-num"><span class="v">${w.srs}</span></div><h3>facts reviewed</h3><p class="hint">${w.srs ? `${pct(w.srsRight, w.srs)} remembered` : `${model.factCount()} facts stored`}</p></div>
-        <div class="panel"><div class="hero-num"><span class="v">${st.n}</span><span class="u">day streak</span></div><h3>Level ${lvl.level}</h3><div class="meter plain"><i style=${{ width: lvl.frac * 100 + '%' }}></i></div><p class="hint">${lvl.need - lvl.into} xp to level ${lvl.level + 1}. Best streak ${st.best}.</p></div>
+        <div class="panel" style="--tc:#26334d;--to:#ffffff"><div class="hero-num"><span class="v">${w.intercepts}</span></div><h3>Twitter visits intercepted</h3><${Delta} now=${w.intercepts} prev=${prev.intercepts} neutral /></div>
+        <div class="panel" style="--tc:#ffc61a;--to:#2a1c00"><div class="hero-num"><span class="v">${w.alpha}</span></div><h3>cards marked alpha</h3><p class="hint">${rated ? `${pct(w.alpha, rated)} of ${rated} seen, ${w.slop} slop` : 'none rated yet'}</p></div>
+        <div class="panel" style="--tc:#79d2ff;--to:#04233d"><div class="hero-num"><span class="v">${w.srs}</span></div><h3>facts reviewed</h3><p class="hint">${w.srs ? `${pct(w.srsRight, w.srs)} remembered` : `${model.factCount()} facts stored`}</p></div>
+        <div class="panel" style="--tc:#ff8a3d;--to:#331200"><div class="hero-num"><span class="v">${st.n}</span><span class="u">day streak</span></div><h3>Level ${lvl.level}</h3><div class="meter plain"><i style=${{ width: lvl.frac * 100 + '%' }}></i></div><p class="hint">${lvl.need - lvl.into} xp to level ${lvl.level + 1}. Best streak ${st.best}.</p></div>
       </div>
 
       <div class="panel"><h3>French</h3>

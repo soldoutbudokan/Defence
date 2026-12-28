@@ -1240,7 +1240,7 @@ function checkStrategy(round, input) {
 
 export const math = {
   id: 'math',
-  name: 'Mental Math',
+  name: 'Mental math',
   blurb: 'Arithmetic in your head, against the clock.',
   skill: 'calculation',
   modes: [],
@@ -1249,7 +1249,7 @@ export const math = {
 };
 export const odds = {
   id: 'odds',
-  name: 'Odds & Edges',
+  name: 'Odds & edges',
   blurb: 'Implied probability, EV, vig and Kelly at speed.',
   skill: 'probability',
   modes: Object.keys(ODDS_BUILDERS),
@@ -1267,7 +1267,7 @@ export const estimate = {
 };
 export const memory = {
   id: 'memory',
-  name: 'Memory Span',
+  name: 'Memory span',
   blurb: 'Hold digits and grid positions in working memory.',
   skill: 'working memory',
   modes: MEMORY_MODES,
@@ -1294,7 +1294,7 @@ export const reflex = {
 };
 export const strategy = {
   id: 'strategy',
-  name: 'Best Move',
+  name: 'Best move',
   blurb: 'Tiny games with one provably best choice.',
   skill: 'decision making',
   modes: STRATEGY_MODES,

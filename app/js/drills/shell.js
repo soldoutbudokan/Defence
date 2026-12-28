@@ -1,33 +1,42 @@
 // Shared furniture for every drill card: header with level and streak,
 // verdict strip, number pad, and the keyboard helper.
 
-import { html, useEffect, useLayoutEffect, useRef, useState, cx } from '../ui/h.js';
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState, cx } from '../ui/h.js';
+import { Shield } from '../ui/mascot.js';
 import { I } from '../ui/icons.js';
 import * as model from '../core/model.js';
 import { levelOf, levelProgress } from '../core/adaptive.js';
 import { sfx, buzz, burstFrom } from '../ui/fx.js';
 
+// Each drill has its own colour: [band, lip, text on the band].
 export const TONE = {
-  srs: ['var(--link)', 'color-mix(in srgb, var(--link) 14%, var(--card))'],
-  french: ['var(--slop)', 'var(--slop-wash)'],
-  count: ['var(--good)', 'var(--good-wash)'],
-  game: ['#8a63d2', 'color-mix(in srgb, #8a63d2 16%, var(--card))'],
+  srs: ['#2b46ff', '#1a2fbf', '#ffffff'],
+  french: ['#ff6fb5', '#d1458c', '#38001f'],
+  count: ['#0c8a5c', '#076142', '#ffffff'],
+  game: ['#7a3df0', '#5a22c4', '#ffffff'],
+  math: ['#ff7a45', '#d4531f', '#2c0800'],
+  odds: ['#ffc61a', '#d99a00', '#231600'],
+  estimate: ['#4cbcff', '#1c8fd4', '#04233d'],
+  memory: ['#7a3df0', '#5a22c4', '#ffffff'],
+  logic: ['#a6dd3c', '#79ab1c', '#122a08'],
+  reflex: ['#ff4b6b', '#cc2847', '#33000a'],
+  strategy: ['#26334d', '#121a2b', '#ffffff'],
 };
+export const toneVars = (k) => { const [t, l, o] = TONE[k] || TONE.game; return { '--tone': t, '--tone-lip': l, '--tone-on': o }; };
 
-export function Shell({ kind, icon, name, sub, skillId, steps, children, foot }) {
+export function Shell({ kind, tone, icon, name, sub, skillId, steps, children, foot }) {
   const s = skillId ? model.skill(skillId) : null;
-  const [tone, wash] = TONE[kind] || TONE.game;
   return html`
-    <section class="drill" style=${{ '--tone': tone, '--tone-wash': wash }}>
+    <section class=${cx('drill', 'k-' + kind)} style=${toneVars(tone || kind)}>
       <header class="drill-head">
         <span class="badge"><${icon} /></span>
         <div><div class="name">${name}</div><div class="sub">${sub}</div></div>
         <div class="right">
-          ${steps && html`<span class="steps">${steps.map((st) => html`<i class=${st}></i>`)}</span>`}
-          ${s && s.streak >= 3 ? html`<span class="run"><${I.bolt} />${s.streak}</span>` : null}
+          ${s && s.streak >= 3 ? html`<span class="run" key=${s.streak} title="Right in a row"><${I.flame} />${s.streak}</span>` : null}
           ${s ? html`<span class="lv" title=${`${Math.round(levelProgress(s) * 100)}% to next level`}>Lv ${levelOf(s)}</span>` : null}
         </div>
       </header>
+      <div class="steps-row">${steps ? html`<span class="steps">${steps.map((st) => html`<i class=${st}></i>`)}</span>` : null}</div>
       <div class="drill-body" data-scroll>${children}</div>
       ${foot ? html`<footer class="drill-foot">${foot}</footer>` : null}
     </section>`;
@@ -36,7 +45,7 @@ export function Shell({ kind, icon, name, sub, skillId, steps, children, foot })
 // Records an answer and plays the feedback. Returns the model's result.
 export function score(skillId, ok, part = '') {
   const res = model.answer(skillId, ok, part);
-  if (ok) { sfx.right(); buzz(10); } else { sfx.wrong(); buzz([20, 40, 20]); }
+  if (ok) { sfx.right(res.state.streak - 1); buzz(10); } else { sfx.wrong(); buzz([20, 40, 20]); }
   if (res.leveledUp) { setTimeout(() => { sfx.level(); burstFrom(document.querySelector('.slot.top .lv, .session .lv'), 26); }, 180); }
   return res;
 }
@@ -58,34 +67,48 @@ export function useAfter(result, advance, least = 950) {
   }, [result]);
 }
 
-export function Verdict({ ok, title, children, xp }) {
+// The answer, on a sheet that comes up from the bottom of the card. The body
+// above it makes room for however tall it turns out to be, so the question
+// and the options stay in view.
+export function Verdict({ ok, title, children, xp, onNext }) {
+  const box = useRef(null);
+  const tap = useRef(null);
+  useLayoutEffect(() => {
+    const el = box.current, drill = el?.closest('.drill'), body = el?.closest('.drill-body');
+    if (!drill) return undefined;
+    const fit = () => {
+      drill.style.setProperty('--sheet', el.offsetHeight + 'px');
+      // If the question no longer fits above the sheet, show its end: the
+      // options, with the right one marked.
+      if (body && body.scrollHeight > body.clientHeight + 1) body.scrollTop = body.scrollHeight;
+    };
+    fit();
+    const ro = new ResizeObserver(fit); ro.observe(el);
+    const t = setTimeout(fit, 260);
+    return () => { ro.disconnect(); clearTimeout(t); drill.style.removeProperty('--sheet'); };
+  }, []);
+  // Once the sheet is up, so the pieces come from the tick and not from below it.
+  useEffect(() => { if (!ok) return undefined; const t = setTimeout(() => burstFrom(tap.current, 9, { power: 0.5, colors: ['#22b45f', '#7be3a2', '#ffc61a'] }), 200); return () => clearTimeout(t); }, []);
   return html`
-    <div class=${cx('verdict', ok ? 'ok' : 'no')} role="status">
-      ${ok ? html`<${I.check} />` : html`<${I.x} />`}
-      <div><b>${title}</b>${children ? html`<span class="more">${children}</span>` : null}</div>
-      ${xp ? html`<span class="xp">+${xp} xp</span>` : null}
+    <div class=${cx('verdict', ok ? 'ok' : 'no')} role="status" ref=${box}>
+      <div class="v-row">
+        <i class="v-mark" ref=${tap}>${ok ? html`<${I.check} />` : html`<${I.x} />`}</i>
+        <b>${title}</b>
+        ${xp ? html`<span class="xp">+${xp}</span>` : null}
+        ${children ? html`<div class="more">${children}</div>` : null}
+      </div>
+      ${onNext ? html`<${Continue} onClick=${onNext} />` : null}
     </div>`;
 }
 
 export function Continue({ onClick, label = 'Continue', auto }) {
   const ref = useRef(null);
   useEffect(() => { const t = setTimeout(() => ref.current?.focus({ preventScroll: true }), 30); return () => clearTimeout(t); }, []);
-  // On a short screen the feedback can push this button below the fold of the
-  // card: bring it (and the verdict above it) into view.
-  useEffect(() => {
-    const show = () => {
-      const body = ref.current?.closest('.drill-body');
-      if (body && body.scrollHeight > body.clientHeight + 1) body.scrollTop = body.scrollHeight;
-    };
-    show();
-    const t = setTimeout(show, 260);   // again once the verdict has finished growing in
-    return () => clearTimeout(t);
-  }, []);
   return html`<button ref=${ref} class="btn" onClick=${onClick}>${label}<span class="kbd">↵</span></button>`;
 }
 
 // On-screen number pad (phones) that also listens to the keyboard (desktop).
-// After a wrong answer the keys go, so the question and the answer fit together.
+// Once answered the keys go, and the answer comes up where they were.
 export function NumPad({ value, onChange, onSubmit, allowNeg, allowDot, unit, state, active = true, max = 7 }) {
   const press = (k) => {
     if (state) return;
@@ -112,11 +135,11 @@ export function NumPad({ value, onChange, onSubmit, allowNeg, allowDot, unit, st
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', allowNeg ? '-' : allowDot ? '.' : '', '0', 'del'];
   return html`
     <div class=${cx('readout', !value && 'empty', state)} aria-live="polite">${value || '?'}${unit ? html`<span class="unit">${unit}</span>` : null}</div>
-    ${state === 'wrong' ? null : html`<div class="numpad" data-nodrag>
+    ${state ? null : html`<div class="numpad" data-nodrag>
       ${keys.map((k) => (k === '' ? html`<span></span>` : html`<button onClick=${() => press(k)} aria-label=${k === 'del' ? 'Delete' : k === '-' ? 'Plus or minus' : k}>${k === 'del' ? '⌫' : k === '-' ? '±' : k}</button>`))}
     </div>`}
-    ${allowNeg && allowDot && state !== 'wrong' ? html`<button class="linkish" onClick=${() => press('.')}>decimal point</button>` : null}
-    ${state === 'wrong' ? null : html`<button class="btn go" disabled=${value === '' || value === '-' || !!state} onClick=${onSubmit}>Check<span class="kbd">↵</span></button>`}`;
+    ${allowNeg && allowDot && !state ? html`<button class="linkish" onClick=${() => press('.')}>decimal point</button>` : null}
+    ${state ? null : html`<button class="btn go" disabled=${value === '' || value === '-' || !!state} onClick=${onSubmit}>Check<span class="kbd">↵</span></button>`}`;
 }
 
 // Number keys 1-9 pick an option; used by multiple-choice drills.
@@ -142,13 +165,44 @@ export function useEnter(fn, active) {
   });
 }
 
-// A drill that ended: score line plus Continue.
-export function Summary({ right, total, xp, best, children, next }) {
+// A drill that ended: how it went, what it earned, and the level bar moving
+// from where it was to where it is now.
+export function Summary({ right, total, xp, best, skillId, children }) {
+  const s = skillId ? model.skill(skillId) : null;
+  const perfect = right === total && total > 0;
+  const good = right >= total * 0.6;
+  const start = useMemo(() => 0, []);
+  const n = useCount(start, xp || 0, 700, 350);
+  useEffect(() => {
+    if (!perfect) return undefined;
+    const t = setTimeout(() => { sfx.best(); burstFrom(document.querySelector('.slot.top .sum .shield, .session .sum .shield'), 40); }, 220);
+    return () => clearTimeout(t);
+  }, []);
   return html`
-    <div class="center">
-      <div class="big">${right} / ${total}</div>
-      <div class="prompt">${right === total ? 'Clean round.' : right >= total * 0.6 ? 'Solid.' : 'That one bit back. It gets easier next time.'}${xp ? ` +${xp} xp` : ''}</div>
+    <div class="center sum">
+      <${Shield} mood=${perfect ? 'happy' : good ? 'calm' : 'side'} />
+      <div class="big">${perfect ? 'Clean round' : good ? 'Solid round' : 'That one bit back'}</div>
+      <div class="sum-row">
+        <div class="stat"><div class="v">${right}<small> of ${total}</small></div><div class="k">right</div></div>
+        ${xp ? html`<div class="stat gold"><div class="v">+${n}</div><div class="k">xp</div></div>` : null}
+        ${s ? html`<div class="stat"><div class="v">${levelOf(s)}</div><div class="k">level</div></div>` : null}
+      </div>
+      ${s ? html`<div class="lvbar"><div class="meter tone"><i style=${{ width: Math.max(4, levelProgress(s) * 100) + '%' }}></i></div><span>${Math.round(levelProgress(s) * 100)}% of the way to level ${levelOf(s) + 1}</span></div>` : null}
+      ${!good && !perfect ? html`<div class="prompt">The next one will be a little easier.</div>` : null}
       ${best ? html`<div class="pill hot"><${I.bolt} />${best}</div>` : null}
       ${children}
     </div>`;
+}
+
+// Counts up to a number, after a beat.
+export function useCount(from, to, ms = 700, wait = 0) {
+  const [v, setV] = useState(from);
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { setV(to); return undefined; }
+    let raf; const t0 = performance.now() + wait;
+    const step = (t) => { const k = Math.max(0, Math.min(1, (t - t0) / ms)); setV(Math.round(from + (to - from) * (1 - (1 - k) ** 3))); if (k < 1) raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [to]);
+  return v;
 }

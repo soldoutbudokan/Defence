@@ -1,13 +1,17 @@
 // The deck: one card at a time, a finite set, and an end.
 //
-// Gestures on a feed card: right = alpha, left = slop, up = skip. On a drill
-// card only up does anything (skip / continue). The card under the top one
-// scales up as the top one leaves, so the next card is already there.
+// Gestures on a feed card: up = next, right = alpha, left = slop, two taps =
+// alpha, down = back to the last one. On a drill card only up and down do
+// anything. Up and down page the deck: the next card is attached to the bottom
+// edge of this one and both follow the finger. Sideways throws the card off,
+// and the next is waiting behind it.
 
-import { html, useState, useEffect, useLayoutEffect, useRef, useStore, useNow, cx } from './h.js';
+import { html, useState, useEffect, useLayoutEffect, useMemo, useRef, useStore, cx } from './h.js';
 import { I } from './icons.js';
 import * as model from '../core/model.js';
-import { sfx, buzz, burst } from './fx.js';
+import { sfx, buzz, flyBolt } from './fx.js';
+import { dress } from './art.js';
+import { Shield } from './mascot.js';
 import { FeedCard } from './feedcard.js';
 import { EndCard } from './endcard.js';
 import { SrsDrill } from '../drills/srs.js';
@@ -17,6 +21,12 @@ import { GameDrill } from '../drills/games.js';
 
 const DRILLS = { srs: SrsDrill, french: FrenchDrill, count: CountDrill, game: GameDrill };
 const SLOP_PX = 9;
+const TAP_MS = 290;
+const PAGE = 'cubic-bezier(.2,.75,.2,1)';          // starts at the finger's speed, lands softly
+const SPRING = window.CSS?.supports?.('animation-timing-function', 'linear(0, 1)')
+  ? 'linear(0, .17 7%, .55 18%, .86 29%, 1.02 40%, 1.058 49%, 1.045 60%, 1.012 74%, .998 86%, 1)' : 'cubic-bezier(.2,1.35,.4,1)';
+// Where an element is right now, mid-animation or not.
+const placeOf = (el) => { const m = new DOMMatrix(getComputedStyle(el).transform); return { x: m.m41, y: m.m42, s: Math.hypot(m.m11, m.m12) }; };
 
 export function Deck({ onToast, paused, goto }) {
   useStore();
@@ -31,85 +41,137 @@ export function Deck({ onToast, paused, goto }) {
   const slots = queue.slots;
   const top = slots[index];
   const under = slots[index + 1];
+  const looks = useMemo(() => dress(slots.filter((s) => s.type === 'feed').map((s) => s.card)), [queue]);
   const atEnd = index >= slots.length;
 
   // On the end card, fresh cards may arrive (or a new window may open).
   const fresh = atEnd ? model.currentDeck() : null;
   const reload = () => { g.committed = null; setQueue(model.currentDeck()); setIndex(0); setMarks({}); hist.current = []; };
 
-  // After a card leaves, the one beneath is promoted: it grows from where the
-  // under-card sat to full size. It is live from the first frame, so the next
-  // swipe never waits for the last one's exit.
+  // After a card leaves, the next is promoted and carries on from wherever it
+  // had got to. It is live from the first frame, so the next swipe never waits
+  // for the last one's exit.
   useLayoutEffect(() => {
     const el = stage.current; if (!el) return;
-    el.style.setProperty('--p', '0');
-    el.classList.remove('settling');
-    const t = el.querySelector('.slot.top');
-    if (t && g.from != null) {
-      const f = g.from;
-      t.animate([{ transform: `scale(${0.93 + 0.07 * f}) translateY(${(1 - f) * 16}px)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.2,.9,.3,1)' });
+    el.classList.remove('dragging');
+    const t = el.querySelector('.slot.top'), u = el.querySelector('.slot.under');
+    if (u) { u.style.transform = ''; u.style.setProperty('--lag', 0); }
+    if (!t) return;
+    t.style.transform = ''; t.style.setProperty('--lag', 0);
+    const f = g.from; g.from = null;
+    if (!f) return;
+    if (f.y != null) {
+      const h = el.offsetHeight;
+      t.animate([{ transform: `translate3d(0, ${f.y}px, 0)`, '--lag': f.y / h }, { transform: 'translate3d(0, 0, 0)', '--lag': 0 }], { duration: f.ms, easing: PAGE });
+    } else if (f.side) {
+      t.animate([{ transform: `translate3d(${f.side * el.offsetWidth * 1.15}px, 0, 0) rotate(${f.side * 12}deg)` }, { transform: 'translate3d(0, 0, 0) rotate(0deg)' }], { duration: 420, easing: PAGE });
+    } else {
+      t.animate([{ transform: `scale(${f.s})`, borderRadius: '28px' }, { transform: 'none', borderRadius: '28px' }], { duration: 340, easing: SPRING });
     }
-    g.from = null;
   }, [index, queue]);
 
   const topEl = () => stage.current?.querySelector('.slot.top');
+  const underEl = () => stage.current?.querySelector('.slot.under');
 
   function setDrag(dx, dy, axis) {
     const el = topEl(); if (!el) return;
-    const w = el.offsetWidth;
+    const w = el.offsetWidth, h = el.offsetHeight, u = underEl();
     const isFeed = top?.type === 'feed';
     let x = 0, y = 0, rot = 0, p = 0, dir = null;
     if (axis === 'x') {
       x = isFeed ? dx : dx * 0.12;
-      y = dy * 0.12;
-      rot = isFeed ? Math.max(-14, Math.min(14, dx / 16)) : 0;
-      p = isFeed ? Math.min(1, Math.abs(dx) / (w * 0.34)) : 0;
+      y = dy * 0.1;
+      // The card turns about the point it is held by, like paper.
+      rot = isFeed ? Math.max(-11, Math.min(11, (dx / w) * 15)) * (g.y0rel > 0.6 ? -1 : 1) : 0;
+      p = isFeed ? Math.min(1, Math.abs(dx) / (w * 0.3)) : 0;
       dir = dx > 0 ? 'alpha' : 'slop';
+      if (u) u.style.transform = `scale(${(0.92 + 0.06 * p).toFixed(4)})`;
+      if (isFeed && (p >= 1) !== !!g.armed) { g.armed = p >= 1; if (g.armed) { sfx.arm(); buzz(6); } el.classList.toggle('armed', g.armed); }
     } else if (axis === 'y') {
-      y = dy < 0 ? dy : dy * 0.18;
-      p = dy < 0 ? Math.min(1, -dy / 150) : 0;
-      dir = 'skip';
+      const back = dy > 0;
+      // Downwards there is only ever a peek: enough to feel that it gives.
+      y = back ? dy * (index > 0 ? 0.42 : 0.2) : dy;
+      p = Math.min(1, Math.abs(dy) / 130);
+      dir = back ? 'back' : 'skip';
+      el.style.setProperty('--lag', (y / h).toFixed(4));
+      if (u) { u.style.transform = `translate3d(0, ${h + y}px, 0)`; u.style.setProperty('--lag', ((h + y) / h).toFixed(4)); }
     }
-    el.style.transform = `translate3d(${x}px, ${y}px, 0) rotate(${rot}deg)`;
+    el.style.transform = `translate3d(${x}px, ${y}px, 0) rotate(${rot.toFixed(2)}deg)`;
     stage.current.style.setProperty('--p', p.toFixed(3));
-    for (const s of el.querySelectorAll('.stamp')) s.style.opacity = isFeed && s.classList.contains(dir) ? Math.min(1, p * 1.25).toFixed(2) : 0;
+    for (const s of el.querySelectorAll('.stamp')) s.style.setProperty('--k', isFeed && s.classList.contains(dir) ? p.toFixed(3) : 0);
     return { p, dir };
   }
 
   function settle() {
     const el = topEl(); if (!el) return;
-    stage.current.classList.add('settling');
-    stage.current.style.setProperty('--p', '0');
-    const from = el.style.transform || 'none';
-    el.style.transform = '';
-    for (const s of el.querySelectorAll('.stamp')) s.style.opacity = 0;
-    el.animate([{ transform: from }, { transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2,1.35,.4,1)' });
+    const u = underEl(), h = stage.current.offsetHeight, from = el.style.transform || 'none', lag = el.style.getPropertyValue('--lag') || 0;
+    const opts = { duration: 460, easing: SPRING };
+    if (g.axis === 'y') {
+      const y = Number(lag) * h;
+      if (u) u.animate([{ transform: `translate3d(0, ${h + y}px, 0)` }, { transform: `translate3d(0, ${h}px, 0)` }], opts).onfinish = () => { if (!g.active) u.style.transform = ''; };
+      if (u) u.style.transform = `translate3d(0, ${h}px, 0)`;
+    } else if (u) u.style.transform = '';
+    el.style.transform = ''; el.style.setProperty('--lag', 0); el.classList.remove('armed'); g.armed = false;
+    for (const s of el.querySelectorAll('.stamp')) s.style.setProperty('--k', 0);
+    const a = el.animate([{ transform: from, '--lag': lag }, { transform: 'none', '--lag': 0 }], opts);
+    a.onfinish = () => { if (!g.active) stage.current?.classList.remove('dragging'); };
   }
 
-  // Throws the top card away in `dir`. The real card is replaced at once by
-  // the next one; what flies off is a copy, so nothing blocks on the animation.
+  // Sends the top card away in `dir`. The real card is replaced at once by
+  // the next one; what leaves is a copy, so nothing blocks on the animation.
   function commit(dir, velocity = 0, finished = false) {
     if (atEnd || g.committed === top.key) return;
     const el = topEl(); if (!el) return;
+    clearTimeout(g.later); g.later = null;
     g.committed = top.key;
     const w = stage.current.offsetWidth, h = stage.current.offsetHeight;
-    const cur = el.style.transform || 'translate3d(0,0,0) rotate(0deg)';
-    const to = dir === 'alpha' ? `translate3d(${w * 1.35}px, ${-h * 0.06}px, 0) rotate(22deg)`
-      : dir === 'slop' ? `translate3d(${-w * 1.35}px, ${-h * 0.06}px, 0) rotate(-22deg)`
-        : `translate3d(0, ${-h * 1.15}px, 0) rotate(0deg)`;
-    const dur = Math.max(170, Math.min(330, 300 - Math.abs(velocity) * 90));
-    if (top.type === 'feed') for (const s of el.querySelectorAll('.stamp')) s.style.opacity = s.classList.contains(dir) ? 1 : 0;
+    const page = dir === 'skip', here = placeOf(el);
+    const cur = page ? `translate3d(0, ${here.y}px, 0)` : el.style.transform || 'translate3d(0,0,0) rotate(0deg)';
+    const side = dir === 'alpha' ? 1 : -1;
+    const to = page ? `translate3d(0, ${-h}px, 0)` : `translate3d(${side * w * 1.3}px, ${h * 0.04}px, 0) rotate(${side * (g.y0rel > 0.6 && g.axis === 'x' ? -20 : 20)}deg)`;
+    // A flick lands sooner than a push.
+    const ms = page ? Math.round(Math.max(260, Math.min(440, 430 - Math.abs(velocity) * 60))) : Math.max(220, Math.min(380, 360 - Math.abs(velocity) * 70));
+    if (top.type === 'feed') for (const s of el.querySelectorAll('.stamp')) s.style.setProperty('--k', s.classList.contains(dir) ? 1 : 0);
+    if (!page) el.classList.add('armed');
+    const loops = el.getAnimations({ subtree: true }).filter((a) => a.effect?.target !== el);
     el.getAnimations().forEach((a) => a.cancel());
     const ghost = el.cloneNode(true);
     ghost.classList.remove('top'); ghost.classList.add('ghost');
     ghost.setAttribute('aria-hidden', 'true'); ghost.inert = true;
     ghost.style.transform = cur;
+    // A copied scroll area starts at its top again; put it where it was.
+    const at = el.querySelectorAll('[data-scroll]'); 
     ghosts.current.appendChild(ghost);
-    const anim = ghost.animate([{ transform: cur }, { transform: to }], { duration: dur, easing: 'cubic-bezier(.3,0,.7,.6)', fill: 'forwards' });
+    ghost.querySelectorAll('[data-scroll]').forEach((s, i) => { s.scrollTop = at[i]?.scrollTop || 0; });
+    // ...and so does a copied animation.
+    ghost.getAnimations({ subtree: true }).forEach((a, i) => { if (loops[i]) a.currentTime = loops[i].currentTime; });
+    const quick = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const lag = here.y / h;
+    const anim = quick ? ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' })
+      : ghost.animate([{ transform: cur, '--lag': lag }, { transform: to, '--lag': page ? -1 : lag }], { duration: ms, easing: page ? PAGE : 'cubic-bezier(.25,.4,.6,1)', fill: 'forwards' });
     anim.onfinish = anim.oncancel = () => ghost.remove();
-    g.from = Number(stage.current.style.getPropertyValue('--p')) || 0;
+    const u = underEl();
+    g.from = quick ? null : page ? { y: h + here.y, ms } : { s: u?.style.transform ? placeOf(u).s : 0.92 };
+    el.classList.remove('armed'); g.armed = false;
     advance(dir, finished);
     setIndex(index + 1);
+  }
+
+  // Back to the card before. A card that was only passed over is unmarked; one
+  // you rated keeps its rating until you say Undo.
+  function goBack() {
+    const s = slots[index - 1];
+    if (!s || s.type !== 'feed' || marks[s.key] !== 'skip') return false;
+    const el = topEl(), h = stage.current.offsetHeight, here = placeOf(el).y;
+    const ghost = el.cloneNode(true);
+    ghost.classList.remove('top'); ghost.classList.add('ghost'); ghost.inert = true; ghost.setAttribute('aria-hidden', 'true');
+    ghosts.current.appendChild(ghost);
+    const a = ghost.animate([{ transform: `translate3d(0, ${here}px, 0)` }, { transform: `translate3d(0, ${h}px, 0)` }], { duration: 380, easing: PAGE, fill: 'forwards' });
+    a.onfinish = a.oncancel = () => ghost.remove();
+    g.from = { y: here - h, ms: 380 };
+    hist.current.pop();
+    undo(s, false); sfx.skip();
+    return true;
   }
 
   function advance(dir, finished) {
@@ -122,12 +184,13 @@ export function Deck({ onToast, paused, goto }) {
       setMarks((m) => ({ ...m, [slot.key]: r }));
       hist.current.push(slot);
       sfx[r](); buzz(r === 'alpha' ? [10, 30, 14] : 8);
-      if (r === 'alpha') {
+      if (r === 'alpha' && !g.popped) {
         const b = stage.current.getBoundingClientRect();
-        burst(b.right - 40, b.top + b.height * 0.4, 12);
+        flyBolt(b.left + b.width * 0.62, b.top + b.height * 0.45);
       }
+      g.popped = false;
       if (ev && ev.event !== 'kept') onToast?.({ streak: ev, undo: () => undo(slot) });
-      else onToast?.({ text: r === 'alpha' ? 'Marked alpha' : r === 'slop' ? 'Marked slop' : 'Skipped', undo: () => undo(slot) });
+      else if (r !== 'skip') onToast?.({ text: r === 'alpha' ? 'Marked alpha' : 'Marked slop', kind: r, undo: () => undo(slot) });
     } else {
       model.markDrillDone(slot.type, slot.game, !finished);
       if (!finished) onToast?.({ text: 'Drill skipped', undo: () => { model.unmarkDrill(slot.type); reopen(slot); } });
@@ -136,7 +199,10 @@ export function Deck({ onToast, paused, goto }) {
     }
   }
 
-  function undo(slot) {
+  function undo(slot, animate = true) {
+    // It comes back from the side it left by.
+    const r = marks[slot.key] || model.ratings().find((x) => x.id === slot.card.id)?.r;
+    if (animate) g.from = r === 'skip' ? { y: -stage.current.offsetHeight, ms: 380 } : { side: r === 'slop' ? -1 : 1 };
     model.unrate(slot.card.id);
     reopen(slot);
   }
@@ -150,13 +216,15 @@ export function Deck({ onToast, paused, goto }) {
   function down(e) {
     if (atEnd || paused) return;
     if (e.button != null && e.button !== 0) return;
+    if (g.later) { const go = g.later; g.later = null; clearTimeout(go.t); go.run(); return; }
     const t = e.target;
     if (t.closest('input, textarea, select, [data-nodrag]')) return;
     // Inside a scrolling region a sideways drag still rates the card; an
     // up-and-down one is left to the browser as a scroll.
     const sc = t.closest('[data-scroll]');
     g.scrolls = !!(sc && sc.classList.contains('scrolls'));
-    g.id = e.pointerId; g.x0 = e.clientX; g.y0 = e.clientY; g.axis = null; g.active = true; g.moved = false;
+    g.id = e.pointerId; g.x0 = e.clientX; g.y0 = e.clientY; g.axis = null; g.active = true; g.moved = false; g.base = 0;
+    { const b = stage.current.getBoundingClientRect(); g.y0rel = (e.clientY - b.top) / b.height; }
     g.samples = [{ t: e.timeStamp, x: e.clientX, y: e.clientY }];
   }
   function move(e) {
@@ -168,17 +236,24 @@ export function Deck({ onToast, paused, goto }) {
       if (g.axis === 'y' && g.scrolls) { g.active = false; g.axis = null; return; }
       g.moved = true;
       try { stage.current.setPointerCapture(g.id); } catch { /* fine */ }
-      stage.current.classList.remove('settling', 'advancing');
-      topEl()?.getAnimations().forEach((a) => a.cancel());
+      const el = topEl();
+      // Caught in mid-flight: carry on from where it is, not from its slot.
+      if (g.axis === 'y' && el) g.base = placeOf(el).y;
+      el?.getAnimations().forEach((a) => a.cancel());
+      underEl()?.getAnimations().forEach((a) => a.cancel());
+      stage.current.classList.add('dragging');
+      // Start from here, not from where the finger first came down, so the
+      // card does not hop by the few pixels it took to tell the direction.
+      g.x0 += g.axis === 'x' ? Math.sign(dx) * SLOP_PX : 0; g.y0 += g.axis === 'y' ? Math.sign(dy) * SLOP_PX : 0;
     }
     g.samples.push({ t: e.timeStamp, x: e.clientX, y: e.clientY });
     if (g.samples.length > 6) g.samples.shift();
-    g.last = setDrag(dx, dy, g.axis);
+    g.last = setDrag(e.clientX - g.x0, e.clientY - g.y0 + g.base, g.axis);
   }
   function up(e) {
     if (!g.active || e.pointerId !== g.id) return;
     g.active = false;
-    if (!g.axis) return;
+    if (!g.axis) { tapped(e); return; }
     const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
     const a = g.samples[0], b = g.samples[g.samples.length - 1];
     const dt = Math.max(1, b.t - a.t);
@@ -191,13 +266,25 @@ export function Deck({ onToast, paused, goto }) {
       if (Math.abs(dx) > w * 0.3 || (Math.abs(vx) > 0.5 && Math.abs(dx) > 56 && Math.sign(vx) === Math.sign(dx))) dir = dx > 0 ? 'alpha' : 'slop';
     } else if (g.axis === 'y') {
       v = vy;
-      if (dy < -130 || (vy < -0.5 && dy < -64)) dir = 'skip';
+      if (dy < -stage.current.offsetHeight * 0.17 || (vy < -0.35 && dy < -28)) dir = 'skip';
+      else if ((dy > 110 || (vy > 0.45 && dy > 48)) && goBack()) dir = 'back';
     }
     // Swallow the click that follows a drag.
     const kill = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
     stage.current.addEventListener('click', kill, { capture: true, once: true });
     setTimeout(() => stage.current?.removeEventListener('click', kill, { capture: true }), 60);
+    if (dir === 'back') return;
     if (dir) commit(dir, v); else settle();
+  }
+  // Two quick taps in one place: alpha, with the bolt where you tapped.
+  function tapped(e) {
+    if (top?.type !== 'feed' || e.target.closest('a, button')) { g.tap = null; return; }
+    const t = g.tap; g.tap = { at: e.timeStamp, x: e.clientX, y: e.clientY };
+    if (!t || e.timeStamp - t.at > TAP_MS || Math.hypot(e.clientX - t.x, e.clientY - t.y) > 36) return;
+    g.tap = null; g.popped = true;
+    flyBolt(e.clientX, e.clientY); buzz([10, 30, 14]);
+    const run = () => commit('alpha');
+    g.later = { run, t: setTimeout(() => { g.later = null; run(); }, 260) };
   }
   function cancel(e) { if (g.active && e.pointerId === g.id) { g.active = false; if (g.axis) settle(); } }
 
@@ -228,37 +315,35 @@ export function Deck({ onToast, paused, goto }) {
       if (top.type === 'feed') {
         if (k === 'ArrowRight' || k === 'l' || k === 'a') { e.preventDefault(); commit('alpha'); }
         else if (k === 'ArrowLeft' || k === 'h' || k === 's') { e.preventDefault(); commit('slop'); }
-        else if (k === 'ArrowUp' || k === 'j' || k === ' ') { e.preventDefault(); commit('skip'); }
+        else if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'j' || k === ' ') { e.preventDefault(); commit('skip'); }
         else if (k === 'o' || k === 'Enter') { stage.current?.querySelector('.slot.top a.source')?.click(); }
-      } else if (k === 'ArrowUp') { e.preventDefault(); commit('skip'); }
+      } else if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); commit('skip'); }
       if (k === 'z' && hist.current.length && index > 0) { const s = hist.current.pop(); if (s === slots[index - 1]) undo(s); }
     }
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
 
-  const feedTotal = slots.filter((s) => s.type === 'feed').length;
-  const feedDone = slots.slice(0, index).filter((s) => s.type === 'feed').length;
 
   return html`
     <div class="deck">
       <div class="segments" aria-label=${`Card ${Math.min(index + 1, slots.length)} of ${slots.length}`}>
-        ${slots.map((s, i) => html`<div key=${s.key} class=${cx('seg', s.type !== 'feed' && 'drill', i < index && 'done', i === index && 'now', marks[s.key] === 'alpha' && 'alpha', marks[s.key] === 'slop' && 'slop')}><i></i></div>`)}
-        ${slots.length > 0 && html`<span class="count">${atEnd ? 'Done' : `${feedTotal ? `${Math.min(feedDone + (top?.type === 'feed' ? 1 : 0), feedTotal)}/${feedTotal} cards` : 'Drills'}`}</span>`}
+        ${slots.map((s, i) => html`<div key=${s.key} class=${cx('seg', s.type !== 'feed' && 'drill', i < index && 'done', i === index && 'now', marks[s.key])}><i></i></div>`)}
       </div>
       <div class="stage" ref=${stage} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${cancel}>
         ${atEnd
-          ? html`<div class="slot top" key="end"><div class="paper"><${EndCard} fresh=${fresh} onReload=${reload} played=${slots.length} held=${queue.held} goto=${goto} /></div></div>`
+          ? html`<div class="slot top" key="end"><div class="paper"><${EndCard} trail=${slots.map((s) => ({ type: s.type, mark: marks[s.key] }))} fresh=${fresh} onReload=${reload} played=${slots.length} held=${queue.held} goto=${goto} /></div></div>`
           : [top, under].filter(Boolean).map((s, i) => html`
             <div class=${cx('slot', i === 0 ? 'top' : 'under')} key=${s.key} style=${{ zIndex: 2 - i }}>
               <div class="paper">
                 ${s.type === 'feed'
-                  ? html`<${FeedCard} card=${s.card} active=${i === 0} onRate=${(r) => commit(r)} onOpen=${() => { g.opened = { ...(g.opened || {}), [s.card.id]: 1 }; model.noteOpened(); }} />`
+                  ? html`<${FeedCard} card=${s.card} look=${looks.get(s.card.id)} onRate=${(r) => commit(r)} onOpen=${() => { g.opened = { ...(g.opened || {}), [s.card.id]: 1 }; model.noteOpened(); }} />`
                   : html`<${DRILLS[s.type]} slot=${s} active=${i === 0 && !paused} next=${() => commit('skip', 0, true)} />`}
               </div>
             </div>`)}
-        ${!atEnd && !under && html`<div class="slot under" key="end-peek" style=${{ zIndex: 1 }}><div class="paper"></div></div>`}
+        ${!atEnd && !under && html`<div class="slot under" key="end-peek" style=${{ zIndex: 1 }}><div class="paper blank"><${Shield} still /></div></div>`}
         <div class="ghosts" key="ghosts" ref=${ghosts}></div>
       </div>
+      ${!atEnd && html`<div class="pager"><button onClick=${goBack} disabled=${!(index > 0 && marks[slots[index - 1].key] === 'skip')} aria-label="Previous card"><${I.next} /></button><button onClick=${() => commit('skip')} aria-label="Next card"><${I.prev} /></button></div>`}
     </div>`;
 }

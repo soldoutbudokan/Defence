@@ -11,6 +11,7 @@ import { Shell, Verdict, Continue, NumPad, Summary, score, useOptionKeys, useAft
 import { sfx, buzz } from '../ui/fx.js';
 
 const ROUNDS = { math: 4, odds: 3, estimate: 3, memory: 2, logic: 3, reflex: 1, strategy: 2 };
+export const GAME_ICON = { math: I.plusminus, odds: I.die, estimate: I.dots, memory: I.cells, logic: I.shapes, reflex: I.bolt, strategy: I.piles };
 const INK = { red: '#d9433b', blue: '#2f6fe0', green: '#1f9d5a', yellow: '#c99700', purple: '#8a4fd0', orange: '#e07a1f' };
 const fmt = (n) => (typeof n === 'number' ? (Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100)) : String(n));
 
@@ -52,18 +53,16 @@ export function GameDrill({ slot, active, next, game: forced }) {
   const View = VIEWS[round?.kind];
 
   return html`
-    <${Shell} kind="game" icon=${I.brain} name=${game.name} sub=${describeLevel(id, level)} skillId=${skillId} steps=${steps}
+    <${Shell} kind="game" tone=${id} icon=${GAME_ICON[id] || I.brain} name=${game.name} sub=${describeLevel(id, level)} skillId=${skillId} steps=${steps}
       foot=${done ? html`<${Continue} onClick=${next} />` : null}>
-      ${done ? html`<${Summary} right=${marks.filter((m) => m === 'ok').length} total=${total} xp=${xp} best=${bestNote} />`
+      ${done ? html`<${Summary} right=${marks.filter((m) => m === 'ok').length} total=${total} xp=${xp} best=${bestNote} skillId=${skillId} />`
         : html`<${View} key=${i} round=${round} active=${active} onResult=${onResult} advance=${advance} />`}
     <//>`;
 }
 
 function After({ result, advance, title, children }) {
-  if (!result) return html`<div style="height:6px"></div>`;
-  return html`
-    <${Verdict} ok=${result.ok} title=${title} xp=${result.gained}>${children}<//>
-    ${!result.ok ? html`<div class="drill-foot" style="padding:0 0 16px"><${Continue} onClick=${advance} /></div>` : null}`;
+  if (!result) return null;
+  return html`<${Verdict} ok=${result.ok} title=${title} xp=${result.gained} onNext=${result.ok ? null : advance}>${children}<//>`;
 }
 
 // Counts down while the round is live; calls onOut when time runs out.

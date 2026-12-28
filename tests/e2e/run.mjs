@@ -22,15 +22,15 @@ const settle = (page, ms = 450) => page.clock.runFor(ms);
 test('light by default on a dark device, and a dark choice is there from the first paint', async (b) => {
   const { page } = await H.open(b, { seed: H.ONBOARDED, device: { ...H.IPHONE, colorScheme: 'dark' } });
   const desk = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--desk').trim());
-  assert.equal(await desk(), '#e6eaf0');
+  assert.equal(await desk(), '#ffffff');
   await page.locator('.tabs .tab').last().click();
   await page.getByRole('button', { name: 'Dark', exact: true }).click();
   await page.waitForFunction(() => document.documentElement.dataset.look === 'dark');
-  assert.equal(await desk(), '#0c1219');
-  assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#0c1219');
+  assert.equal(await desk(), '#0b0d14');
+  assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#0b0d14');
   await page.route('**/main.js', (r) => r.abort());
   await page.reload();
-  assert.equal(await desk(), '#0c1219', 'dark before the app itself has loaded');
+  assert.equal(await desk(), '#0b0d14', 'dark before the app itself has loaded');
 });
 
 test('first run: defaults get you to a working deck in one tap', async (b) => {
@@ -80,6 +80,35 @@ test('swipes rate cards: right alpha, left slop, up skip', async (b) => {
   const d = await day(page);
   assert.deepEqual([d.alpha, d.slop, d.skipped, d.feedSeen], [1, 1, 1, 3]);
   assert.deepEqual(errors, []);
+});
+
+test('swipe down brings a skipped card back; a rated one stays gone', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(4), clock: T0 });
+  const first = await topTitle(page);
+  await H.swipe(page, 'down', { ms: 0 }); await settle(page);
+  assert.equal(await topTitle(page), first, 'nothing above the first card');
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  const second = await topTitle(page);
+  assert.notEqual(second, first);
+  await H.swipe(page, 'down', { ms: 0 }); await settle(page);
+  assert.equal(await topTitle(page), first);
+  assert.deepEqual(await ratings(page), {}, 'going back takes the skip back');
+  assert.equal((await day(page)).feedSeen, 0);
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  assert.equal(await topTitle(page), second);
+  await H.swipe(page, 'down', { ms: 0 }); await settle(page);
+  assert.equal(await topTitle(page), second, 'an alpha card does not come back by accident');
+  assert.deepEqual(await ratings(page), { fx00: 'alpha' });
+});
+
+test('a double tap marks alpha once; one tap does nothing', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(3), clock: T0 });
+  const box = await page.locator('.stage').boundingBox();
+  const x = box.x + box.width / 2, y = box.y + 120;
+  await page.touchscreen.tap(x, y); await settle(page, 900);
+  assert.deepEqual(await ratings(page), {});
+  await page.touchscreen.tap(x, y); await page.clock.runFor(120); await page.touchscreen.tap(x, y); await settle(page);
+  assert.deepEqual(await ratings(page), { fx00: 'alpha' });
 });
 
 test('a short drag springs back and rates nothing', async (b) => {
@@ -316,7 +345,7 @@ test('drills: wrong and right answers are scored, levels move, and no drill roun
   const { page, errors } = await H.open(b, { seed, clock: T0 });
   await H.swipe(page, 'up', { ms: 0 }); await settle(page); await H.swipe(page, 'up', { ms: 0 }); await settle(page);
   await page.locator('.slot.top .drill').waitFor();
-  assert.match(await page.locator('.slot.top .drill-head .name').textContent(), /Mental Math/);
+  assert.match(await page.locator('.slot.top .drill-head .name').textContent(), /Mental math/);
   // Answer every question in the round; get the first one wrong on purpose.
   let n = 0;
   while (await page.locator('.slot.top .numpad').count() && n < 8) {
@@ -372,7 +401,7 @@ test('facts: pasted cards import, come up for review, and reschedule', async (b)
   await page.getByRole('button', { name: 'Add pasted cards' }).click();
   await page.clock.runFor(800);
   assert.equal(await page.evaluate(() => window.__defenceStore.list('srsFacts').reduce((n, [, d]) => n + Object.keys(d.facts).length, 0)), 4, '`::` makes a card in each direction, as in RemNote');
-  await page.getByRole('button', { name: 'Deck' }).first().click(); await page.clock.runFor(300);
+  await page.getByRole('button', { name: 'Feed' }).first().click(); await page.clock.runFor(300);
   await page.locator('.slot.top .drill').waitFor();
   for (let i = 0; i < 4; i++) {
     await page.keyboard.press(' '); await page.clock.runFor(300);
@@ -391,7 +420,7 @@ const DRILLS = { ...plain, count: { on: true, unlocked: 5 }, french: { on: true,
 async function train(b, tile, extra = {}) {
   const o = await H.open(b, { seed: { 'state/profile': DRILLS, ...extra }, clock: T0 });
   await o.page.getByRole('button', { name: 'Train' }).first().click();
-  await o.page.locator('.train-tile', { hasText: tile }).first().click();
+  await o.page.locator('.train-tile, .node-row', { hasText: tile }).first().click();
   await o.page.locator('.session .drill').waitFor();
   return o;
 }
@@ -433,7 +462,7 @@ test('deck countdown: the right count passes inside the time and fails over it',
 });
 
 test('mental math: running out of time counts as a miss', async (b) => {
-  const { page } = await train(b, 'Mental Math');
+  const { page } = await train(b, 'Mental math');
   await page.locator('.numpad').waitFor();
   await page.clock.runFor(60000);
   assert.equal(await verdict(page), 'no');
@@ -458,7 +487,7 @@ test('reflexes: the time shown is the time taken', async (b) => {
 test('Nim: the piles as labelled on screen are the piles the answer is about', async (b) => {
   let played = 0;
   for (let go = 0; go < 6 && !played; go++) {
-    const { page, ctx } = await train(b, 'Best Move');
+    const { page, ctx } = await train(b, 'Best move');
     if (await page.locator('.pile').count()) {
       const piles = Object.fromEntries(await page.locator('.pile').evaluateAll((xs) => xs.map((x) => [x.querySelector('small').textContent, x.querySelectorAll('i').length])));
       const opts = await page.locator('.opts .opt').evaluateAll((xs) => xs.map((x) => x.lastChild.textContent));
@@ -489,7 +518,7 @@ test('a strategy miss is remembered, and the question stays on screen beside the
 });
 
 test('after a miss on the number pad the question is still in view', async (b) => {
-  const { page } = await train(b, 'Mental Math');
+  const { page } = await train(b, 'Mental math');
   await typeNum(page, 9999); assert.equal(await verdict(page), 'no');
   await page.clock.runFor(500);
   const q = await page.locator('.drill-body .big').first().boundingBox(), body = await page.locator('.drill-body').boundingBox();
@@ -571,13 +600,13 @@ test('scoreboard adds up the week from the daily records', async (b) => {
 test('layout: nothing overflows sideways at 320, 390 and 1280 wide, in any tab', async (b) => {
   for (const [w, h] of [[320, 568], [390, 844], [1280, 800]]) {
     const { page, ctx } = await H.open(b, { device: { viewport: { width: w, height: h }, hasTouch: w < 900, isMobile: w < 900 }, seed: { ...feedOnly(3), 'state/profile': { ...plain, french: { on: true }, count: { on: true, unlocked: 5 }, games: { on: true } } }, clock: T0 });
-    for (const tab of ['Deck', 'Train', 'Accounts', 'Score', 'Settings']) {
+    for (const tab of ['Feed', 'Train', 'Accounts', 'Score', 'Settings']) {
       await page.getByRole('button', { name: tab }).first().click(); await page.clock.runFor(200);
-      const over = await page.evaluate(() => { const out = []; const W = document.documentElement.clientWidth; for (const el of document.querySelectorAll('.frame *')) { if (el.closest('.ghosts, .fx')) continue; const r = el.getBoundingClientRect(); if (r.width && (r.right > W + 1 || r.left < -1)) out.push(el.className || el.tagName); } return [document.documentElement.scrollWidth - W, out.slice(0, 4)]; });
+      const over = await page.evaluate(() => { const out = []; const W = document.documentElement.clientWidth; for (const el of document.querySelectorAll('.frame *')) { if (el.closest('.ghosts, .fx, .art')) continue; /* a picture is cropped by its card */ const r = el.getBoundingClientRect(); if (r.width && (r.right > W + 1 || r.left < -1)) out.push(el.className || el.tagName); } return [document.documentElement.scrollWidth - W, out.slice(0, 4)]; });
       assert.ok(over[0] <= 0 && over[1].length === 0, `${w}px ${tab}: overflow ${JSON.stringify(over)}`);
     }
     // The card's action buttons must be on screen and tappable.
-    await page.getByRole('button', { name: 'Deck' }).first().click();
+    await page.getByRole('button', { name: 'Feed' }).first().click();
     const btn = await page.locator('.slot.top').getByRole('button', { name: 'Mark as alpha' }).boundingBox();
     assert.ok(btn && btn.y + btn.height <= h && btn.height >= 40, `${w}px: alpha button ${JSON.stringify(btn)}`);
     await ctx.close();
@@ -631,7 +660,7 @@ test('layout: after a wrong answer the feedback and Continue are on screen on a 
   for (const [w, h] of [[375, 667], [320, 568]]) {
     const { page } = await H.open(b, { device: { ...H.IPHONE, viewport: { width: w, height: h } }, seed: { 'state/profile': { ...plain, count: { on: true, unlocked: 5, level: 4 } } }, clock: T0 });
     await page.getByRole('button', { name: 'Train' }).first().click();
-    await page.locator('.train-tile', { hasText: 'Basic strategy' }).click(); await page.clock.runFor(400);
+    await page.locator('.train-tile, .node-row', { hasText: 'Basic strategy' }).click(); await page.clock.runFor(400);
     let wrong = false;
     for (let k = 0; k < 12 && !wrong; k++) {
       const opts = page.locator('.opt:not([disabled])');
@@ -642,6 +671,7 @@ test('layout: after a wrong answer the feedback and Continue are on screen on a 
     assert.ok(wrong, 'could not produce a wrong answer');
     await page.clock.runFor(800);
     const r = await page.evaluate(() => {
+      for (const a of document.getAnimations()) { try { a.finish(); } catch { /* loops */ } }   // the sheet is still sliding in
       const paper = document.querySelector('.paper').getBoundingClientRect();
       const inside = (el) => { const q = el.getBoundingClientRect(); return q.top >= paper.top - 1 && q.bottom <= paper.bottom + 1; };
       const c = [...document.querySelectorAll('.paper .btn')].find((x) => /Continue/.test(x.textContent));
@@ -713,10 +743,14 @@ test('synced store: waits for the saved copy before writing, then round-trips', 
 
 // ------------------------------------------------------------------ runner
 const filter = process.argv[2];
+// E2E_SHARD=2/4 runs every fourth test from the second, so shards can run side by side
+// (each with its own E2E_PORT).
+const [shard, shards] = (process.env.E2E_SHARD || '1/1').split('/').map(Number);
 const stop = await H.startServer();
 const browser = await H.launch();
 let failed = 0;
-for (const t of tests) {
+for (const [k, t] of tests.entries()) {
+  if (k % shards !== shard - 1) continue;
   if (filter && !t.name.includes(filter)) continue;
   const before = new Set(browser.contexts());
   const t0 = Date.now();
