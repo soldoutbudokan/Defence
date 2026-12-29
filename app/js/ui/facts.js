@@ -2,6 +2,7 @@
 
 import { html, useState, cx } from './h.js';
 import { I } from './icons.js';
+import { MathText } from './math.js';
 import * as model from '../core/model.js';
 import { monthDay, dayKey } from '../core/dates.js';
 
@@ -33,8 +34,8 @@ function List({ facts, deck }) {
   const rows = inOrder(facts, now);
   return html`<div class="fact-list">
     ${rows.slice(0, n).map(([[g, words], f]) => html`<div class=${cx('fact-row', open === f.id && 'open')} key=${f.id}>
-      <button aria-expanded=${open === f.id} onClick=${() => setOpen(open === f.id ? null : f.id)}><span class="grow"><b>${f.f}</b>${deck ? html`<small>${f.c}</small>` : null}</span><span class=${'when g' + g}>${words}</span></button>
-      ${open === f.id ? html`<div class="ans"><p>${f.b}</p><small>${f.srs.reps ? `Reviewed ${f.srs.reps} ${f.srs.reps === 1 ? 'time' : 'times'}${f.srs.lapses ? `, forgotten ${f.srs.lapses}` : ''}` : 'Not shown yet'}</small></div>` : null}</div>`)}
+      <button aria-expanded=${open === f.id} onClick=${() => setOpen(open === f.id ? null : f.id)}><span class="grow"><b><${MathText} text=${f.f} tex=${f.fx} flat /></b>${deck ? html`<small>${f.c}</small>` : null}</span><span class=${'when g' + g}>${words}</span></button>
+      ${open === f.id ? html`<div class="ans"><p><${MathText} text=${f.b} tex=${f.bx} /></p><small>${f.srs.reps ? `Reviewed ${f.srs.reps} ${f.srs.reps === 1 ? 'time' : 'times'}${f.srs.lapses ? `, forgotten ${f.srs.lapses}` : ''}` : 'Not shown yet'}</small></div>` : null}</div>`)}
     ${rows.length > n ? html`<button class="btn small quiet" onClick=${() => setN(n + PAGE)}>Show ${Math.min(PAGE, rows.length - n)} more of ${rows.length - n}</button>` : null}
   </div>`;
 }

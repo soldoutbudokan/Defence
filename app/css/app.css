@@ -396,6 +396,13 @@ textarea.field { height: auto; padding: 12px 16px; resize: none; line-height: 1.
 .fact .q.long { font-size: clamp(23px, 6.4vw, 29px); line-height: 1.14; }
 .fact .q.xlong { font-size: clamp(20px, 5.4vw, 25px); line-height: 1.2; }
 .fact .a.long { font-size: clamp(16px, 4.4vw, 18px); line-height: 1.4; }
+/* Equations. KaTeX sets its own face; the size and weight follow the text around it. */
+.tex .katex { font-size: 1.1em; font-weight: inherit; letter-spacing: 0; white-space: normal; overflow-wrap: normal; }
+.tex .katex .text { display: inline; padding: 0; }   /* KaTeX's own .text, not a card's */
+.tex .eq-in, .tex .eq-in .katex { white-space: nowrap; }
+.tex .eq { display: block; white-space: normal; margin: .5em 0; max-width: 100%; }
+.tex .eq.top { margin-top: 0; } .tex .eq.end { margin-bottom: 0; }
+.tex .katex-display { margin: 0; text-align: left; } .tex .katex-display > .katex { text-align: left; white-space: normal; font-size: 1.16em; }
 .grades { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 100%; }
 .grade { height: 58px; border-radius: 15px; font-weight: 800; font-size: 15.5px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; background: var(--gf); color: var(--gi); box-shadow: 0 4px 0 var(--gl); margin-bottom: 4px; transition: transform .07s, box-shadow .07s; }
 .grade:active { transform: translateY(4px); box-shadow: 0 0 0 var(--gl); }
