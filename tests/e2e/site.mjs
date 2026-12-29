@@ -56,6 +56,9 @@ test('loads under the policy, asks nothing of other sites, and opens offline', a
   await ctx.setOffline(true);
   await page.reload();
   await page.locator('.frame').waitFor();
+  // The maths renderer and its fonts are in the offline copy and allowed by the policy.
+  const root = await page.evaluate(async () => { await (await import(new URL('js/ui/math.js', document.baseURI).href)).loadMath(); await document.fonts.load('1em KaTeX_Size2'); return [document.fonts.check('italic 1em KaTeX_Math'), [...document.fonts].filter((f) => f.status === 'error').length, globalThis.katex.renderToString('\\sqrt{x}').length > 100]; });
+  assert.deepEqual(root, [true, 0, true]);
   assert.deepEqual(outside, []); assert.deepEqual(errors, []);
 });
 

@@ -43,3 +43,11 @@ The parser was written against RemNote's documented export structure and communi
 examples, not against your actual file, because that file is private. If the count it
 reports looks wrong, nothing has been saved yet at that point; cancel and send the
 import summary line (it contains no card text).
+
+## Equations
+
+A fact is `{f, b, k, c}`: front, back, kind and deck, all plain text. A fact with equations
+can also hold `fx` and `bx`, the same front and back with LaTeX between `\(` and `\)`, or
+between `\[` and `\]` for an equation on its own line. The app typesets those with the copy
+of KaTeX in `app/vendor/katex` (only the fonts it needs). Search, text size and the fallback
+use the plain `f` and `b`, so keep both versions in step. Dollar signs are ordinary text.
