@@ -23,9 +23,9 @@
   --ck-t-wkt: #0b1220; --ck-t-ext: #0b1220;
 }
 @media (prefers-color-scheme: dark) {
-  :root[data-look="auto"] { --ck-draw: #4a586c; --ck-grid: #263242; --ck-axis: #3a4759; --ck-board: #141d2a; --ck-board-2: #1e2a3a; --ck-board-line: #2f3d51; }
+  :root[data-look="auto"] { --ck-draw: #4a586c; --ck-grid: #263242; --ck-axis: #3a4759; --ck-board: #141d2a; --ck-board-2: #1e2a3a; --ck-board-line: #2f3d51; --ck-tab-on: #333b4f; }
 }
-:root[data-look="dark"] { --ck-draw: #4a586c; --ck-grid: #263242; --ck-axis: #3a4759; --ck-board: #141d2a; --ck-board-2: #1e2a3a; --ck-board-line: #2f3d51; }
+:root[data-look="dark"] { --ck-draw: #4a586c; --ck-grid: #263242; --ck-axis: #3a4759; --ck-board: #141d2a; --ck-board-2: #1e2a3a; --ck-board-line: #2f3d51; --ck-tab-on: #333b4f; }
 
 /* ------------------------------------------------------------- shared bits */
 .ck-badge {
@@ -41,6 +41,10 @@
 .ck-link:disabled { opacity: .4; cursor: default; }
 .ck-icon-btn { width: 40px; height: 40px; border-radius: 12px; display: inline-grid; place-items: center; color: var(--ink-2); flex: none; transition: background .15s; }
 .ck-icon-btn svg { width: 20px; height: 20px; }
+/* small controls are pressed by a thumb: what is drawn may be neat, what answers is 44px or more */
+.ck-icon-btn, .ck-xray { position: relative; }
+.ck-icon-btn::after { content: ''; position: absolute; inset: -2px; }
+.ck-xray::after { content: ''; position: absolute; inset: -6px -2px; }
 .ck-icon-btn[aria-expanded="true"] { background: var(--desk-2); }
 .ck-foot { font-size: 12px; color: var(--ink-3); font-weight: 500; line-height: 1.45; }
 .ck-foot b { color: var(--ink-2); font-weight: 700; }
@@ -51,9 +55,11 @@
   .ck-side-pick:hover, .ck-ground:hover, .ck-tossway button:hover:not(.best) { --edge: var(--ink-3); }
   .ck-opt:hover { background: var(--card-2); }
   .ck-menu button:hover { background: var(--card-2); }
-  .ck-bchip:hover:not(:disabled) { border-color: var(--line-2); }
-  .ck-bchip[aria-checked="true"]:hover { border-color: var(--ink); }
+  button.ck-bchip:hover:not(:disabled) { border-color: var(--line-2); }
+  button.ck-bchip[aria-checked="true"]:hover { border-color: var(--ink); }
+  @container ckchip (min-width: 80px) { button.ck-bchip kbd { display: block; } }
   .ck-xi-row .acts button:hover:not(:disabled) { background: var(--card-2); color: var(--ink); }
+  .ck-xi-row .acts button { width: 34px; height: 36px; border-radius: 9px; }
   .ck-why-row:hover:not(:disabled) .t { text-decoration: underline; text-underline-offset: 3px; }
   .ck-cmp tbody tr:hover:not(.bar) td, .ck-cmp tbody tr:not(.bar):has(+ tr.about:hover) td, .ck-cmp tbody tr:not(.bar):hover + tr.about td { background: var(--card-2); }
   .ck-pills button:hover { border-color: var(--ink-3); }
@@ -101,7 +107,7 @@
 
 /* ------------------------------------------------------------- setting a match up */
 .ck-setup { position: absolute; inset: 0; display: flex; flex-direction: column; }
-.ck-setup-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 16px 20px; scrollbar-width: none; overscroll-behavior: contain; }
+.ck-setup-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 6px 16px 26px; scrollbar-width: none; overscroll-behavior: contain; }
 .ck-setup-scroll::-webkit-scrollbar { display: none; }
 .ck-setup-grid { max-width: 620px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
 .ck-setup-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
@@ -155,7 +161,7 @@
 .ck-xi-row .nm { display: block; font-weight: 700; font-size: 14.5px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck-xi-row .meta { display: block; font-size: 12px; color: var(--ink-3); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ck-xi-row .acts { display: flex; gap: 2px; }
-.ck-xi-row .acts button { width: 34px; height: 36px; border-radius: 9px; color: var(--ink-3); display: grid; place-items: center; }
+.ck-xi-row .acts button { width: 40px; height: 44px; border-radius: 10px; color: var(--ink-3); display: grid; place-items: center; }
 .ck-xi-row .acts button:disabled { opacity: .25; cursor: default; }
 .ck-xi-row .acts svg { width: 16px; height: 16px; }
 .ck-xi-row.impact { background: color-mix(in srgb, var(--alpha-wash) 70%, transparent); margin: 6px -8px 0; padding-inline: 8px; border-radius: 10px; border-top: 0; }
@@ -166,7 +172,7 @@
 .ck-plan td { padding: 5px 6px; text-align: right; border-top: 1px solid var(--line); font-weight: 700; }
 .ck-plan td.z { color: var(--ink-3); opacity: .45; }
 .ck-plan td:first-child { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ck-startbar { flex: none; padding: 10px 16px; display: flex; gap: 12px; align-items: center; max-width: 652px; width: 100%; margin: 0 auto; }
+.ck-startbar { flex: none; padding: 10px 16px; display: flex; gap: 12px; align-items: center; max-width: 652px; width: 100%; margin: 0 auto; position: relative; }
 .ck-startbar .seed { font-size: 12px; font-weight: 600; color: var(--ink-3); line-height: 1.3; flex: 1; min-width: 0; }
 .ck-startbar .err { flex: 1; min-width: 0; }
 .ck-startbar .btn { flex: none; min-width: 168px; }
@@ -223,14 +229,37 @@
 .ckm-top .where { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
 .ckm-top .where b { font-size: 14.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ckm-top .where b .full { display: none; }
+.ckm-top .where b .what { font-weight: 600; color: var(--ink-3); font-size: 12.5px; }
 .ckm-top .where > span { font-size: 12px; font-weight: 600; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ckm-top .where .sub .what { display: none; }
+.ckm-top .where .sub { display: flex; flex-wrap: wrap; height: 15px; line-height: 15px; }
+.ckm-top .where .sub > span { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* The score under the title, for when the scoreboard is out of sight on a phone. Its parts are whole or absent: a part
+   that does not fit wraps to a second line, and the second line is not shown. */
+.ckm-top .where .live { display: none; flex-wrap: wrap; align-items: center; column-gap: 7px; height: 18px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ckm-top .where .live > * { flex: none; line-height: 18px; }
+.ckm-top .where .live b { color: var(--ink); font-weight: 800; font-size: 13px; }
+.ckm-top .where .live .ck-tok { min-width: 18px; height: 18px; font-size: 10.5px; border-radius: 9px; }
+.ckm.ended .ckm-top .where .live { flex-wrap: nowrap; }
+.ckm.ended .ckm-top .where .live > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ckm-tabs { flex: none; padding: 0 12px; position: relative; z-index: 4; }
+/* whatever scrolls under a bar that stays put goes out softly, never cut through a line of text */
+.ckm-tabs::after, .ckm-dock::before, .ck-startbar::before { content: ''; position: absolute; left: 0; right: 0; height: 10px; pointer-events: none; }
+.ckm-tabs::after { top: 100%; background: linear-gradient(to bottom, var(--desk), transparent); }
+.ckm-dock::before, .ck-startbar::before { bottom: 100%; background: linear-gradient(to top, var(--desk), transparent); }
+@media (max-width: 899px) {
+  /* a phone shows one thing at a time: the match, or one of the panels, with the score kept in the title */
+  .ckm:not(.t-live) .ckm-left { display: none; }
+  .ckm.away .ckm-top .where .sub { display: none; }
+  .ckm.away .ckm-top .where .live { display: flex; }
+}
 .ck-xray { height: 34px; padding: 0 11px 0 9px; border-radius: 17px; display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--ink-2); border: 2px solid var(--line); flex: none; transition: background .15s, color .15s, border-color .15s; }
 .ck-xray svg { width: 17px; height: 17px; }
 .ck-xray[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--card); }
-.ckm-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 12px 14px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: none; overscroll-behavior: contain; }
+.ckm-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 18px; display: flex; flex-direction: column; gap: 10px; scrollbar-width: none; overscroll-behavior: contain; }
 .ckm-body::-webkit-scrollbar { display: none; }
 .ckm-left, .ckm-right { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.ckm-dock { flex: none; padding: 8px 12px 6px; display: flex; flex-direction: column; gap: 8px; background: var(--desk); box-shadow: 0 -10px 14px -12px color-mix(in srgb, #0b1220 34%, transparent); position: relative; z-index: 5; }
+.ckm-dock { flex: none; padding: 6px 12px 6px; display: flex; flex-direction: column; gap: 8px; background: var(--desk); position: relative; z-index: 5; }
 
 /* the scoreboard */
 .ck-board { background: var(--ck-board); color: var(--ck-board-ink); border-radius: 22px; padding: 14px 14px 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--ck-board-line); flex: none; }
@@ -402,27 +431,63 @@
 .ck-brief .two b { color: var(--ink); font-weight: 800; }
 
 /* the dock: what the captain can do now */
-.ck-ask { display: flex; flex-direction: column; gap: 6px; }
-.ck-ask .q { display: flex; align-items: baseline; gap: 8px; }
-.ck-ask .q b { font-size: 14px; font-weight: 800; white-space: nowrap; }
-.ck-ask .q > span { font-size: 12.5px; color: var(--ink-3); font-weight: 600; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The captain's men: one grid, every man in view, the rows even. Each chip is a name, then the model captain's odds
+   with what matters about the man now, then the odds again as a bar. */
+.ck-ask { display: flex; flex-direction: column; gap: 6px; container: ckask / inline-size; }
+.ck-ask .q { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; row-gap: 1px; }
+.ck-ask .q b { font-size: 14px; font-weight: 800; white-space: nowrap; flex: 1 0 auto; }
+.ck-ask .q .ck-link { order: 2; }
+.ck-ask .q .lg { order: 3; flex: 1 0 100%; font-size: 12px; color: var(--ink-3); font-weight: 600; line-height: 1.3; }
+.ck-ask .q .ls { display: none; order: 1; flex: 1 1 0; min-width: 0; font-size: 12px; color: var(--ink-3); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ck-mdot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--link); flex: none; margin-right: 5px; vertical-align: 1px; }
-.ck-bowlers { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 2px 12px; }
-.ck-bowlers::-webkit-scrollbar { display: none; }
-.ck-bowlers.more-l { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 26px); mask-image: linear-gradient(to right, transparent 0, #000 26px); }
-.ck-bowlers.more-r { -webkit-mask-image: linear-gradient(to left, transparent 0, #000 26px); mask-image: linear-gradient(to left, transparent 0, #000 26px); }
-.ck-bowlers.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%); mask-image: linear-gradient(to right, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%); }
-.ck-bchip { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; row-gap: 1px; align-items: baseline; padding: 6px 10px 8px; border-radius: 14px; background: var(--card); border: 2px solid var(--line); min-width: 108px; text-align: left; transition: border-color .12s, background .12s; }
-.ck-bchip .n { font-size: 13.5px; font-weight: 800; white-space: nowrap; display: flex; align-items: center; min-width: 0; }
-.ck-bchip .n .ck-mdot { margin-right: 6px; }
-.ck-bchip .pct { font-size: 12px; font-weight: 800; color: var(--ink-2); white-space: nowrap; }
-.ck-bchip .f { grid-column: 1 / -1; font-size: 11.5px; font-weight: 600; color: var(--ink-3); white-space: nowrap; }
-.ck-bchip .pb { grid-column: 1 / -1; display: block; height: 3px; border-radius: 2px; background: var(--line); margin-top: 5px; overflow: hidden; }
+.ck-bowlers { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 6px; }
+/* the narrowest phones keep the same rows of men, in closer type */
+@container ckask (max-width: 330px) {
+  .ck-bowlers { gap: 5px; }
+  .ck-bchip { padding: 5px 5px 6px; border-radius: 11px; }
+  .ck-bchip .n { font-size: 12px; letter-spacing: -.02em; }
+  .ck-bchip .n .ck-mdot { margin-right: 3px; }
+  .ck-bchip .f, .ck-bchip .pct { font-size: 10.5px; letter-spacing: -.01em; }
+  button.ck-bchip .lw { display: none; }
+}
+/* a short screen has no room for the note under the question: it is in each chip's own title and in Compare */
+@media (max-height: 620px) and (max-width: 899px) {
+  .ck-ask .q .lg { display: none; }
+  .ck-bchip { min-height: 46px; padding-top: 4px; padding-bottom: 5px; }
+  .ck-bchip .pb { margin-top: 3px; }
+}
+.ck-bchip { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 4px; row-gap: 1px; align-items: baseline; padding: 6px 7px 7px; border-radius: 13px; background: var(--card); border: 2px solid var(--line); min-width: 0; min-height: 52px; text-align: left; transition: border-color .12s, background .12s; container: ckchip / inline-size; }
+.ck-bchip .n { font-size: 13px; letter-spacing: -.01em; font-weight: 800; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ck-bchip .n .now { display: inline-block; width: 0; height: 0; border-left: 6px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; margin-right: 6px; vertical-align: 1px; }
+.ck-bchip .n .ck-mdot { margin-right: 5px; }
+.ck-bchip kbd { display: none; grid-column: 2; grid-row: 2; font: inherit; font-size: 10px; font-weight: 800; line-height: 13px; min-width: 15px; text-align: center; padding: 0 3px; border-radius: 5px; border: 1.5px solid var(--line-2); color: var(--ink-3); align-self: center; }
+.ck-bchip .n { grid-column: 1 / -1; }
+.ck-bchip .f { grid-column: 1; grid-row: 2; font-size: 11.5px; font-weight: 600; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.ck-bchip .pct { font-size: 12px; font-weight: 800; color: var(--ink); margin-right: 1px; }
+.ck-bchip .x { display: none; }
+@container ckchip (min-width: 128px) { .ck-bchip .x { display: inline; } }
+@container ckchip (max-width: 79px) { .ck-bchip .due + .hd { display: none; } }
+/* a long surname closes up a little so that it is read whole */
+.ck-bchip .n.long { font-size: 12px; letter-spacing: -.03em; }
+.ck-bchip .n.long .ck-mdot { margin-right: 3px; }
+.ck-bchip .f { line-height: 15px; }
+.ck-bchip .pb { grid-column: 1 / -1; grid-row: 3; display: block; height: 3px; border-radius: 2px; background: var(--line); margin-top: 4px; overflow: hidden; }
 .ck-bchip .pb i { display: block; height: 100%; border-radius: 2px; background: var(--ink-3); transition: width .25s var(--ease-out); }
 .ck-bchip[aria-checked="true"] { border-color: var(--ink); background: var(--card-2); }
 .ck-bchip[aria-checked="true"] .pb { background: var(--line-2); }
 .ck-bchip[aria-checked="true"] .pb i { background: var(--ink); }
-.ck-bchip:disabled { opacity: .45; cursor: default; }
+/* a man who cannot bowl this over: his name steps back, the reason stays readable */
+.ck-bchip:disabled { cursor: default; background: none; border-style: dashed; }
+.ck-bchip:disabled .n { color: var(--ink-3); }
+.ck-bchip:disabled .why { color: var(--ink-2); }
+.ck-bchip:disabled .pb { visibility: hidden; }
+/* between choices, on a wide screen: the same men, to read and not to press */
+.ck-ask.idle { display: none; }
+.ck-ask.idle .ck-bchip { background: none; border-color: var(--line); }
+.ck-ask.idle .ck-bchip .n { color: var(--ink-2); }
+.ck-ask.idle .ck-bchip .pb { visibility: hidden; }
+.ck-ask.idle .ck-bchip.on { background: var(--card); border-color: var(--line-2); }
+.ck-ask.idle .ck-bchip.on .n { color: var(--ink); }
 .ck-decl { display: flex; align-items: baseline; gap: 10px; font-size: 13px; font-weight: 600; color: var(--ink-3); padding: 0 2px; line-height: 1.35; }
 .ck-decl span { flex: 1; min-width: 0; }
 .ck-decl b { color: var(--ink-2); font-weight: 800; }
@@ -435,7 +500,7 @@
 .ck-go .btn.stop { --face: var(--bad-fill); --lip: var(--bad-lip); --on: #2a0806; flex: 0 0 132px; }
 .ck-running { font-size: 13px; font-weight: 600; color: var(--ink-3); line-height: 1.35; flex: 1; min-width: 0; }
 .ck-speed { display: inline-flex; background: var(--card-2); border-radius: 14px; padding: 3px; gap: 1px; flex: none; margin-bottom: 4px; }
-.ck-speed button { height: 44px; min-width: 32px; padding: 0 6px; border-radius: 11px; font-weight: 800; font-size: 12.5px; color: var(--ink-3); transition: background .15s, color .15s; }
+.ck-speed button { height: 44px; min-width: 40px; padding: 0 6px; border-radius: 11px; font-weight: 800; font-size: 12.5px; color: var(--ink-3); transition: background .15s, color .15s; }
 .ck-speed button[aria-pressed="true"] { background: var(--ink); color: var(--card); }
 .ck-menu { position: absolute; right: 12px; bottom: calc(100% + 4px); background: var(--card); border-radius: 16px; box-shadow: var(--shadow); padding: 6px; display: flex; flex-direction: column; min-width: 244px; max-width: calc(100% - 24px); z-index: 8; border: 1px solid var(--line); animation: ck-rise .16s var(--ease-out); }
 .ck-menu.top { bottom: auto; top: calc(100% - 2px); right: 8px; width: 300px; }
@@ -456,8 +521,9 @@
 
 /* the panels under the board */
 .ck-tabs { display: flex; background: var(--desk-2); border-radius: 13px; padding: 3px; gap: 2px; flex: none; }
+.ck-tabs .lg { display: none; }
 .ck-tabs button { flex: 1 1 0; min-width: 0; height: 38px; border-radius: 10px; font-weight: 700; font-size: 13.5px; color: var(--ink-2); white-space: nowrap; transition: background .15s, color .15s; }
-.ck-tabs button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
+.ck-tabs button[aria-selected="true"] { background: var(--ck-tab-on, var(--card)); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
 .ck-panel { display: flex; flex-direction: column; gap: 10px; min-width: 0; transition: opacity .2s; }
 .ck-panel.held { opacity: .55; }
 .ck-card { background: var(--card); border-radius: 20px; padding: 14px; display: flex; flex-direction: column; gap: 10px; border: 2px solid var(--line); min-width: 0; }
@@ -674,13 +740,18 @@
 .ck-cmp tr.sel td { background: var(--card-2); }
 .ck-cmp tr.sel td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
 .ck-cmp tr.bar { cursor: default; }
-.ck-cmp tr.bar td { color: var(--ink-3); opacity: .55; }
+/* a man who cannot bowl this over: his figures step back, the reason why stays easy to read */
+.ck-cmp tr.bar td { color: var(--ink-3); font-weight: 500; }
+.ck-cmp tr.bar button.nm { color: var(--ink-3); }
+.ck-cmp tr.bar.about td { color: var(--ink-2); font-weight: 600; }
+.ck-cmp-more { display: block; margin: 10px 2px 2px; }
 .ck-cmp button.nm { font-weight: 800; font-size: 14px; display: block; text-align: left; }
 .ck-cmp td.best { color: var(--ink); font-weight: 800; }
 .ck-cmp td.plan, .ck-cmp th.plan { letter-spacing: 0; white-space: nowrap; }
 .ck-cmp td.plan span, .ck-cmp th.plan span { display: inline-block; min-width: 16px; text-align: center; }
 .ck-cmp td.plan span, .ck-cmp th.plan span { min-width: 30px; text-align: right; color: var(--ink-3); }
-.ck-cmp td.plan span.on { color: var(--ink); font-weight: 800; }
+.ck-cmp td.plan span.on { color: var(--ink-2); }
+.ck-cmp td.plan span.best { color: var(--ink); font-weight: 800; }
 .ck-cmp th.plan span.on { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .ck-cmp td.plan span.z { opacity: .45; }
 .ck-cmp button.nm .ck-mdot { margin-right: 6px; }
@@ -720,19 +791,35 @@
   .ck-setup-grid { max-width: 1040px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 14px 16px; }
   .ck-setup-grid > .full { grid-column: 1 / -1; }
   .ck-startbar { max-width: 1056px; padding: 10px 8px 2px; }
-  .ckm { display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "top top" "left right" "dock right"; column-gap: 16px; }
+  .ckm { display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "top top" "left tabs" "left right" "dock right"; column-gap: 16px; }
+  .ckm-tabs { grid-area: tabs; padding: 0; }
+  .ckm-top .where .sub { display: block; height: auto; line-height: inherit; }
+  .ckm-top .where .sub > span { display: inline; }
+  .ck-tabs .lg { display: inline; }
+  .ck-tabs .sm { display: none; }
+  .ckm-top .where b .what { display: none; }
+  .ckm-top .where .sub .what { display: inline; }
+  .ckm-dock::before { content: none; }
   .ckm-top { grid-area: top; padding: 2px 4px 10px 0; min-height: 50px; gap: 8px; }
   .ckm-top .where b { font-size: 19px; letter-spacing: -.02em; }
   .ckm-top .where b .full { display: inline; }
   .ckm-top .where b .short { display: none; }
   .ckm-top .where > span { font-size: 13px; }
   .ckm-body { display: contents; }
+  .ckm-right { padding-top: 10px; }
   .ckm-left, .ckm-right { overflow-y: auto; min-height: 0; scrollbar-width: none; gap: 12px; overscroll-behavior: contain; }
   .ckm-left::-webkit-scrollbar, .ckm-right::-webkit-scrollbar { display: none; }
   .ckm-left { grid-area: left; padding-bottom: 18px; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent); }
   .ckm-right { grid-area: right; padding-bottom: 4px; }
   .ckm-dock { grid-area: dock; background: none; box-shadow: none; padding: 4px 0 2px; }
-  .ck-bowlers { margin: 0; padding: 2px 0; flex-wrap: wrap; overflow: visible; }
+  .ck-ask { gap: 7px; }
+  .ck-ask.idle { display: flex; }
+  .ck-ask .q .lg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* two rows of men are held for the captain all innings, so nothing above them moves when he is asked */
+  .ck-bowlers { grid-template-columns: repeat(var(--cols-w, 4), minmax(0, 1fr)); grid-auto-rows: 52px; min-height: 110px; align-content: start; }
+  .ck-bchip { min-height: 0; padding: 5px 8px 6px; }
+  /* the dock is already saying who is next in: the crease card need not */
+  .ckm:has(.ck-ask) .ck-nextin { display: none; }
   .ck-panel { gap: 12px; }
   .ck-board { padding: 18px 20px 14px; gap: 12px; }
   .ck-team { column-gap: 11px; }
@@ -759,7 +846,7 @@
   .ck-menu { right: 0; }
   .ck-menu.top { right: 0; }
   .ck-go .btn { height: 52px; }
-  .ck-speed button { min-width: 38px; }
+  .ck-speed button { min-width: 40px; }
 }
 @media (min-width: 900px) and (max-width: 1099px) { .frame.ck-wide { grid-template-columns: 170px minmax(0, 1fr); } }
 /* the keys in the rail are worth showing only while a match is being played */
@@ -778,7 +865,6 @@
   .ckm.dz1 .ck-pin .stem { height: 33px; }
   .ckm.dz1 .ck-sit, .ckm.dz1 .ck-next { padding-top: 9px; }
   .ckm.dz1 .ck-crease { padding: 12px 16px; gap: 7px; }
-  .ckm.dz1 .ck-bowl.pend { display: none; }
   /* second step: each batter on one line */
   .ckm.dz2 .ck-board { padding: 12px 18px 10px; }
   .ckm.dz2 .ck-lane { height: 30px; }
@@ -788,17 +874,40 @@
   .ckm.dz2 .ck-bat .ck-pips { grid-column: 3; grid-row: 1; margin-right: 6px; }
   .ckm.dz2 .ck-bat .rb { grid-column: 4; grid-row: 1; min-width: 58px; }
   .ckm.dz2 .ck-nextin { display: none; }
-  /* third step: the bowlers in one row that scrolls */
-  .ckm.dz3 .ck-bowlers { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .ckm.dz3 .ck-bowlers::-webkit-scrollbar { display: none; }
+  .ckm.dz2 .ck-roll.first { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; bottom: 8px; }
+  .ckm.dz2 .ck-roll.first .x2 { display: none; }
+  /* third step: the cards close up, the figures keep their size */
+  .ckm.dz3 .ck-board { padding: 10px 16px 8px; gap: 6px; }
+  .ckm.dz3 .ck-crease { padding: 9px 14px; gap: 5px; }
+  .ckm.dz3 .ckm-left { gap: 8px; }
   /* last step, for a very short window: everything a little closer */
-  .ckm.dz4 .ck-board { padding: 10px 16px 8px; gap: 6px; }
   .ckm.dz4 .ck-team .sc .lg { font-size: 32px; }
   .ckm.dz4 .ck-team .sc .lg .w { font-size: 22px; }
   .ckm.dz4 .ck-sit, .ckm.dz4 .ck-next { padding-top: 6px; }
   .ckm.dz4 .ck-key { margin-top: 5px; }
-  .ckm.dz4 .ck-crease { padding: 9px 14px; gap: 5px; }
-  .ckm.dz4 .ckm-left { gap: 8px; }
+}
+/* A window that is wide but not tall gives the dock less: the note moves up beside the question and the men sit a
+   little closer, so that the scoreboard above keeps as much of its room as it can. */
+@media (min-width: 900px) and (max-height: 859px) {
+  .ck-ask .q { flex-wrap: nowrap; }
+  .ck-ask .q b { flex: 0 0 auto; }
+  .ck-ask .q .lg { display: none; }
+  .ck-ask .q .ls { display: block; }
+  .ck-bowlers { grid-auto-rows: 46px; min-height: 98px; }
+  .ck-bchip { padding: 3px 8px 4px; }
+  .ck-bchip .pb { margin-top: 2px; }
+}
+@media (min-width: 900px) and (max-height: 759px) {
+  .ckm-top { min-height: 40px; padding-bottom: 4px; }
+  .ckm.dz1 .ckm-top { min-height: 40px; padding-bottom: 4px; }
+  .ck-go .btn { height: 44px; }
+  .ckm-dock { gap: 6px; padding-top: 2px; }
+  .ck-bowlers { grid-auto-rows: 42px; min-height: 90px; }
+  .ck-bchip { padding: 2px 8px 3px; }
+  .ck-bchip .n { line-height: 16px; }
+  .ck-bchip .f { line-height: 14px; }
+  .ckm.dz4 .ck-odds { height: 28px; }
+  .ckm.dz4 .ck-pin .stem { height: 29px; }
 }
 @media (max-width: 380px) {
   .ck-topline .ck-icon-btn + h1 { font-size: 21px; }
@@ -812,13 +921,14 @@
   .ck-key .n::before { width: 6px; height: 6px; }
   .ck-key .p { font-size: 11.5px; letter-spacing: -.02em; }      /* "<0.1%" has to fit a 32px column */
   .ck-tabs button { font-size: 12.5px; }
-  .ck-speed button { min-width: 28px; padding: 0 4px; }
+  .ck-speed button { min-width: 34px; padding: 0 4px; }
   .ck-go { gap: 6px; }
   .ck-go .btn.narrow { padding: 0 8px 0 12px; }
   .ck-eleven { font-size: 12.5px; }
   .ck-eleven li { white-space: normal; overflow: visible; }
 }
 @media (max-width: 359px) {
+  .ck-speed button { min-width: 30px; }
   /* the smallest phones: the badge shrinks to its colour so a long name keeps its words */
   .ck-team { column-gap: 7px; }
   .ck-team .ck-badge { min-width: 0; width: 10px; height: 10px; padding: 0; border-radius: 50%; font-size: 0; align-self: start; margin-top: 4px; }

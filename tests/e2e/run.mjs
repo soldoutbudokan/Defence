@@ -1120,7 +1120,7 @@ const ckSkip = async (page, label) => {
   await page.locator('.ck-menu [role="menuitem"]', { hasText: label }).click();
   await page.waitForFunction(() => !document.querySelector('.ck-go .btn.stop'), null, { timeout: 120000 });
 };
-const sideways = (page) => page.evaluate(() => { const out = []; const W = document.documentElement.clientWidth; for (const el of document.querySelectorAll('.frame *')) { if (el.closest('.ck-bowlers, .ck-pills, .ck-cmp-wrap, .ck-nums-scroll, .ck-lane, svg')) continue; const r = el.getBoundingClientRect(); if (r.width && (r.right > W + 1 || r.left < -1)) out.push(String(el.className || el.tagName)); } return out.slice(0, 5); });
+const sideways = (page) => page.evaluate(() => { const out = []; const W = document.documentElement.clientWidth; for (const el of document.querySelectorAll('.frame *')) { if (el.closest('.ck-pills, .ck-cmp-wrap, .ck-nums-scroll, .ck-lane, svg')) continue; const r = el.getBoundingClientRect(); if (r.width && (r.right > W + 1 || r.left < -1)) out.push(String(el.className || el.tagName)); } return out.slice(0, 5); });
 
 test('cricket: an IPL match plays from the first ball to a result, and is kept', async (b) => {
   const { page, errors } = await ckOpen(b, H.DESKTOP);
@@ -1188,15 +1188,41 @@ test('cricket: the captain chooses the bowler, and the odds follow the choice', 
   await ckStart(page, 'Indian Premier League', { captain: 0, first: 2 });       // the other side bats: the first over is ours to give
   await page.locator('.ck-bchip').first().waitFor();
   const before = await page.locator('.ck-key .p').allTextContents();
-  const chips = page.locator('.ck-bchip:not(:disabled)');
+  const chips = page.locator('button.ck-bchip:not(:disabled)');
+  // the men are in the order of the model captain's odds, every one in view, in rows of even length
+  const pcts = (await page.locator('button.ck-bchip .pct').allTextContents()).map((t) => (t.includes('<') ? 0 : t.includes('>') ? 100 : parseFloat(t)));
+  assert.equal(pcts.reduce((a, x) => a + x, 0), 100, `the odds add up as written: ${pcts.join(' ')}`);
+  assert.deepEqual(pcts, pcts.slice().sort((a, c) => c - a), 'likeliest first, before anyone has bowled');
+  const tops = await page.locator('button.ck-bchip').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+  const perRow = [...new Set(tops)].map((y) => tops.filter((t) => t === y).length);
+  assert.ok(perRow.length <= 2 && perRow[0] - perRow[perRow.length - 1] <= 1, `rows of ${perRow.join(' and ')}`);
+  assert.equal(await page.locator('.ck-bowlers .ck-mdot').count(), 1, 'one man is the model captain\'s draw');
+  assert.match(await page.locator('.ck-ask .q').textContent(), /the model captain's draw this over · % how often he goes to each man here/);
+  // nobody has chosen yet, and the board says whose pick the man named is
+  assert.match(await page.locator('.ck-next-h .pend').textContent(), /the model's pick so far/);
   const picked = await page.locator('.ck-bchip[aria-checked="true"] .n').textContent();
   for (let i = 0; i < await chips.count(); i++) { if ((await chips.nth(i).getAttribute('aria-checked')) !== 'true') { await chips.nth(i).click(); break; } }
   const now = await page.locator('.ck-bchip[aria-checked="true"] .n').textContent();
   assert.notEqual(now, picked);
+  assert.match(await page.locator('.ck-next-h .pend').textContent(), /your pick/);
   assert.notDeepEqual(await page.locator('.ck-key .p').allTextContents(), before, 'another bowler, other chances');
+  // the number on a chip is its key
+  const third = (await chips.nth(2).locator('.n').textContent()).trim();
+  await page.keyboard.press(await chips.nth(2).locator('kbd').textContent());
+  assert.equal((await page.locator('.ck-bchip[aria-checked="true"] .n').textContent()).trim(), third);
+  await page.keyboard.press(await chips.filter({ hasText: now.trim() }).first().locator('kbd').textContent());
+  const dock0 = Math.round((await page.locator('.ckm-dock').boundingBox()).height), dz0 = await page.locator('.ckm').getAttribute('class');
   await page.locator('.ck-go .btn', { hasText: 'Ball' }).click();
   await page.locator('.ck-ball').first().waitFor();
   assert.ok((await page.locator('.ck-ball').first().textContent()).includes(now.trim()), 'the man picked bowled the ball');
+  // between choices the attack stays in view, to read: the dock keeps its height and the scoreboard its shape
+  await page.waitForFunction(() => !document.querySelector('.ck-go .btn.stop'));
+  await page.locator('.ck-ask.idle').waitFor();
+  assert.match(await page.locator('.ck-ask.idle .q').textContent(), new RegExp(`Your attack.*${now.trim()} is bowling over 1`));
+  assert.equal(await page.locator('.ck-ask.idle button.ck-bchip').count(), 0, 'nothing there to press');
+  assert.equal(await page.locator('.ck-ask.idle .ck-bchip.on').count(), 1);
+  assert.equal(Math.round((await page.locator('.ckm-dock').boundingBox()).height), dock0, 'the dock is one height through the over');
+  assert.equal(await page.locator('.ckm').getAttribute('class'), dz0, 'and the scoreboard keeps its shape');
   await page.locator('.ck-tabs button', { hasText: 'Why' }).click();
   await page.locator('.ck-why-row').first().waitFor();
   assert.ok(await page.locator('.ck-why-row').count() >= 6, 'the reasons are listed');
@@ -1244,9 +1270,35 @@ test('cricket: on a phone the match fits the screen and the controls stay in rea
     assert.deepEqual(await sideways(page), [], `${w}px: nothing runs off the side`);
     const ball = await page.locator('.ck-go .btn', { hasText: 'Ball' }).boundingBox();
     assert.ok(ball && ball.y + ball.height <= h && ball.height >= 40, `${w}px: the Ball button ${JSON.stringify(ball)}`);
+    // every man of the attack is on the screen at once, whole
+    const men = await page.locator('button.ck-bchip').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.width), Math.round(r.height)]; }));
+    assert.ok(men.length >= 4 && men.every(([l, r, cw, ch]) => l >= 0 && r <= w && cw >= 60 && ch >= 44), `${w}px: ${JSON.stringify(men)}`);
+    // the tabs are in reach, whole, between the title and the dock; the first of them is the match itself
+    const box = async (q) => page.locator(q).first().boundingBox();
+    const tabs = await box('.ck-tabs'), dock = await box('.ckm-dock'), top = await box('.ckm-top');
+    assert.ok(tabs.y >= top.y + top.height - 1 && tabs.y + tabs.height <= dock.y, `${w}px: tabs ${JSON.stringify(tabs)} above the dock at ${dock.y}`);
+    assert.equal((await page.locator('.ck-tabs button[aria-selected="true"]').innerText()).trim(), 'Match');
+    assert.ok(await page.locator('.ck-board').isVisible());
     await page.locator('.ck-go .btn', { hasText: 'Over' }).click();
     await page.waitForFunction(() => !document.querySelector('.ck-go .btn.stop') && document.querySelectorAll('.ck-ball').length >= 6, null, { timeout: 30000 });
-    for (const t of ['Scorecard', 'Why', 'Forecast']) { await page.locator('.ck-tabs button', { hasText: t }).click(); assert.deepEqual(await sideways(page), [], `${w}px ${t}: nothing runs off the side`); }
+    for (const t of ['Scorecard', 'Why', 'Forecast']) {
+      await page.locator('.ck-tabs button', { hasText: t }).click();
+      assert.deepEqual(await sideways(page), [], `${w}px ${t}: nothing runs off the side`);
+      // the panel takes the screen from its top, and the score moves into the title
+      assert.equal(await page.locator('.ck-board').isVisible(), false, `${w}px ${t}: the panel has the screen`);
+      const first = await box('.ck-panel > *'), tb = await box('.ck-tabs'), dk = await box('.ckm-dock');
+      // (the smallest phone, with the app's own notice up and eight men to choose from, keeps a strip of the panel in view; a usual phone keeps most of it)
+      assert.ok(first.y >= tb.y + tb.height - 1 && first.y <= tb.y + tb.height + 14 && dk.y - first.y >= (h < 600 ? 40 : 200), `${w}px ${t}: the panel starts under the tabs at ${Math.round(tb.y + tb.height)} (${Math.round(first.y)}), with room above the dock at ${Math.round(dk.y)}`);
+      await page.locator('.ckm-top .where .live').waitFor();
+      assert.match((await page.locator('.ckm-top .where .live').innerText()).replace(/\s+/g, ' '), /^[A-Z]+ \d+\/\d+ \(\d+(\.\d)?\)/, `${w}px ${t}: the score is in the title`);
+    }
+    // a ball bowled from there shows in the title
+    const was = (await page.locator('.ckm-top .where .live').innerText()).replace(/\s+/g, ' ');
+    await page.locator('.ck-go .btn', { hasText: 'Ball' }).click();
+    await page.waitForFunction((t) => { const el = document.querySelector('.ckm-top .where .live'); return el && el.innerText.replace(/\s+/g, ' ') !== t && !document.querySelector('.ck-go .btn.stop'); }, was, { timeout: 15000 });
+    await page.locator('.ck-tabs button', { hasText: 'Match' }).click();
+    assert.ok(await page.locator('.ck-board').isVisible());
+    await page.locator('.ckm-top .where .sub').waitFor();
     assert.deepEqual(errors, []);
     await ctx.close();
   }
@@ -1268,7 +1320,8 @@ test('cricket: a wicket falls and the captain sends in the next man, with the mo
   assert.equal(await page.locator('.ck-mini').count(), 0);
   const odds = (await page.locator('.ck-bowlers[aria-label="Next batter"] .pct').allTextContents()).map((t) => (t.includes('<') ? 0 : t.includes('>') ? 100 : parseFloat(t)));
   assert.equal(odds.reduce((a, x) => a + x, 0), 100, `the model's odds for the men add up as written: ${odds.join(' ')}`);
-  assert.equal(await page.locator('.ck-bowlers[aria-label="Next batter"] .ck-mdot').count(), 1, 'one man is the model\'s own pick');
+  assert.equal(await page.locator('.ck-bowlers[aria-label="Next batter"] .ck-mdot').count(), 1, 'one man is the model captain\'s draw');
+  assert.match(await page.locator('.ck-ask .q').textContent(), /the model captain's draw this wicket · % how often he sends each man in here/);
   // send in someone the model's captain did not
   const other = page.locator('.ck-bowlers[aria-label="Next batter"] .ck-bchip:not(:has(.ck-mdot))').first();
   const name = (await other.locator('.n').textContent()).trim();

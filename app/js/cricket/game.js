@@ -153,7 +153,7 @@ export class Game {
     this.D = D; this.cfg = cfg; this.id = cfg.id;
     this.match = new Match(D.P, buildSetup(D, cfg));
     this.match.log = true;
-    this.feed = []; this.hist = []; this.snaps = []; this.last = null; this.pick = null; this.pickKey = '';
+    this.feed = []; this.hist = []; this.snaps = []; this.last = null; this.pick = null; this.pickKey = ''; this.picked = false;
     this.rev = 0; this.seq = 0; this.fid = 0; this.ovSeen = {}; this.lastSnap = -1; this.saved = 0; this.foSaid = false;
     this.day = {};                // by innings: what the hidden draws have been worth over the balls bowled
     this.opening = null;          // the forecast the toss was decided on, where it was counted in full: { rev, fc }
@@ -200,10 +200,11 @@ export class Game {
     const n = m.need, I = m.cur;
     // the choice on offer is the model's own until the captain makes another
     const key = n && I ? (n.what === 'bowler' ? `w:${I.k}:${I.o}` : n.what === 'batter' ? `b:${I.k}:${I.wk}` : '') : '';
-    if (!key) { this.pick = null; this.pickKey = ''; }
+    if (!key) { this.pick = null; this.pickKey = ''; this.picked = false; }
     else if (key !== this.pickKey || this.pick == null || (n.what === 'bowler' ? !!m.bowlerBar(I, this.pick) : n.options.indexOf(this.pick) < 0)) {
       this.pick = n.what === 'bowler' ? this.defaultBowler() : n.model;
       this.pickKey = key;
+      this.picked = false;                                 // nobody has chosen yet: the man on offer is the model's
     }
     this.rev++;
   }
@@ -265,18 +266,20 @@ export class Game {
     const m = this.match, I = m.cur, D = this.D, P = m.P;
     if (!I || I.end) return [];
     const F = m.sides[I.fld], odds = m.bowlerOdds(), rows = [], n = m.need && m.need.what === 'bowler' ? m.need : null;
-    // as a bowling card lists them: the men who have bowled this innings in the order they came on, then the rest of the
-    // attack with the men who usually bowl most first, then anyone else who could turn his arm over
+    // as a bowling card lists them: the men who have bowled this innings in the order they came on; then the rest of
+    // the attack, the man the model's captain is likeliest to turn to first; then anyone else who could turn his arm over
     const first = new Map();
     for (const ov of I.overs || []) if (!first.has(ov.b)) first.set(ov.b, ov.o);
     if (I.bowler >= 0 && !first.has(I.bowler)) first.set(I.bowler, I.o);
     const load = (j) => { const k = F.plan.men.indexOf(j); return k >= 0 ? F.plan.q[k].reduce((a, x) => a + x, 0) : -1; };
+    const often = (j) => { const od = odds.find((x) => x.j === j); return od ? od.p : 0; };
     const all = []; for (let j = 0; j < F.n; j++) all.push(j);
-    all.sort((a, b) => (first.has(a) ? 0 : 1) - (first.has(b) ? 0 : 1) || (first.has(a) ? first.get(a) - first.get(b) : load(b) - load(a)) || a - b);
+    all.sort((a, b) => (first.has(a) ? 0 : 1) - (first.has(b) ? 0 : 1)
+      || (first.has(a) ? first.get(a) - first.get(b) : (load(b) >= 0) - (load(a) >= 0) || often(b) - often(a) || load(b) - load(a)) || a - b);
     for (const j of all) {
       const pk = F.plan.men.indexOf(j), line = V.bowlerLine(D, m, I, j), od = odds.find((x) => x.j === j);
       const row = { ...line, bar: m.bowlerBar(I, j), usual: pk >= 0 ? F.plan.q[pk].slice() : null, share: V.usualShare(m, I, j), state: V.bowlerState(m, I, j),
-        model: od ? od.p : 0, isModel: !!n && j === n.model, isPick: !!n && j === this.pick, vs: [] };
+        model: od ? od.p : 0, isModel: !!n && j === n.model, isPick: !!n && j === this.pick, on: j === I.bowler, vs: [] };
       row.left = P.cap ? P.cap - I.bOvers[j] : null;
       for (const b of [I.stk, I.nst]) if (b >= 0) { const e = V.matchup(m, b, j); if (e) row.vs.push({ m: b, short: V.shortName(D, m, I.bat, b), runs: e.runs, wicket: e.wicket, four: e.four, six: e.six, dot: e.dot }); }
       rows.push(row);
@@ -288,7 +291,7 @@ export class Game {
   /** the men who could come in at this wicket, as the order lists them, with the chance the model gives each (null where it keeps to the order) */
   batterSheet() {
     const m = this.match, I = m.cur, D = this.D, n = m.need;
-    if (!I || !n || n.what !== 'batter') return [];
+    if (!I || !n || n.what !== 'batter') return this.toCome();
     const rows = n.options.map((x) => {
       const od = n.odds ? n.odds.find((q) => q.m === x) : null, id = V.idOf(m, I.bat, x), p = D.players[id] || {};
       return { m: x, id, name: V.fullName(D, m, I.bat, x), short: V.shortName(D, m, I.bat, x), hand: m.sides[I.bat].left[x] ? 'L' : 'R', rated: data.ratedBat(D, id), ba: p.ba || null,
@@ -297,11 +300,21 @@ export class Game {
     if (n.odds) V.wholeShares(rows.map((r) => r.model || 0)).forEach((t, i) => { rows[i].pct = rows[i].model != null ? (t || '0%') : ''; });
     return rows;
   }
+  /** the men still to bat, as the order lists them: who they are, with no choice being made */
+  toCome() {
+    const m = this.match, I = m.cur, D = this.D;
+    if (!I || I.end) return [];
+    return m.waiting().map((x, i) => {
+      const id = V.idOf(m, I.bat, x), p = D.players[id] || {};
+      return { m: x, id, name: V.fullName(D, m, I.bat, x), short: V.shortName(D, m, I.bat, x), hand: m.sides[I.bat].left[x] ? 'L' : 'R', rated: data.ratedBat(D, id), ba: p.ba || null,
+        model: null, isModel: false, isDue: i === 0, isPick: false, pct: '' };
+    });
+  }
   setPick(x) {
     const m = this.match, n = m.need;
     if (!n) return false;
     if (n.what === 'bowler' ? !!m.bowlerBar(m.cur, x) : (n.what !== 'batter' || n.options.indexOf(x) < 0)) return false;
-    this.pick = x; this.rev++;
+    this.pick = x; this.picked = true; this.rev++;
     return true;
   }
   /** put the chosen man on, or send the chosen man in */
@@ -445,7 +458,7 @@ export class Game {
       done: m.done, user: this.cfg.user, winner: m.result ? m.result.winner : null, ground: v ? v.name : (this.cfg.ground.country || 'Neutral ground'), seed: this.cfg.seed };
   }
   toJSON() {
-    return { v: GAME_V, build: buildOf(this.D), id: this.id, at: Date.now(), cfg: this.cfg, match: this.match.toJSON(), feed: this.feed.slice(-FEED_KEEP), hist: this.hist, pick: this.pick, pickKey: this.pickKey, seq: this.seq, fid: this.fid,
+    return { v: GAME_V, build: buildOf(this.D), id: this.id, at: Date.now(), cfg: this.cfg, match: this.match.toJSON(), feed: this.feed.slice(-FEED_KEEP), hist: this.hist, pick: this.pick, picked: !!this.picked, pickKey: this.pickKey, seq: this.seq, fid: this.fid,
       ovSeen: this.ovSeen, lastSnap: this.lastSnap, day: this.day, foSaid: this.foSaid, sum: this.summary() };
   }
   static fromJSON(D, j) {
@@ -455,7 +468,7 @@ export class Game {
     const g = new Game(D, j.cfg);
     g.match = Match.fromJSON(D.P, j.match);
     g.match.log = true; g.match.events = [];
-    g.feed = j.feed || []; g.hist = j.hist || []; g.pick = j.pick == null ? null : j.pick; g.pickKey = j.pickKey || ''; g.seq = j.seq || 0; g.fid = j.fid || g.feed.length;
+    g.feed = j.feed || []; g.hist = j.hist || []; g.pick = j.pick == null ? null : j.pick; g.picked = !!j.picked; g.pickKey = j.pickKey || ''; g.seq = j.seq || 0; g.fid = j.fid || g.feed.length;
     g.ovSeen = j.ovSeen || {}; g.lastSnap = j.lastSnap == null ? -1 : j.lastSnap; g.day = j.day || {}; g.foSaid = !!j.foSaid;
     const I = g.match.cur;
     if (I) I.ovBalls = I.ovBalls || [];

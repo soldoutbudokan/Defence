@@ -2,7 +2,7 @@
 
 import { html, useState, useMemo, cx } from './h.js';
 import { I } from './icons.js';
-import { pc, signed } from './cricket-bits.js';
+import { pc, signed, TOK } from './cricket-bits.js';
 import { Worm, Manhattan, WinStory, ScoreSpread, Numbers, Legend } from './cricket-charts.js';
 import * as V from '../cricket/view.js';
 import * as data from '../cricket/data.js';
@@ -11,7 +11,6 @@ import { symbol, WICKET, RUNOUT, CLASSES } from '../cricket/engine.js';
 import { noiseOf } from '../cricket/game.js';
 import { PUBLISHED } from './cricket-report.js';
 
-const TOK = (s) => (/W/.test(s) ? 'tw' : s === '6' ? 't6' : s === '4' ? 't4' : /wd|nb|b$/.test(s) ? 'tx' : '');
 /** a chance in whole per cent, never rounded to nothing or to a certainty */
 const pcw = (p) => (p >= 0.995 ? '>99%' : p < 0.005 ? '<1%' : pc(p, 0));
 
@@ -251,7 +250,7 @@ export function WhyPanel({ game, rev, xray, colors, setXray }) {
       <p class="lede">For every ball the model adds up ${ex.terms.length} terms, each one a push on the odds of every outcome against a dot ball. They are grouped below, as a sum: where the ball starts, what each group adds here, and the ball.</p>
       <div class="ck-whatif">
         <label><span>Batter <i>${stk === Ic.stk ? 'on strike' : 'at the other end'}</i></span><select class="ck-select" value=${stk} onChange=${(e) => set({ stk: Number(e.target.value) })}>${[Ic.stk, Ic.nst].filter((x) => x >= 0).map((x) => html`<option value=${x}>${V.shortName(D, m, bat, x)}</option>`)}</select></label>
-        <label><span>Bowler <i>${j === jNow ? (Ic.bowler >= 0 ? 'bowling now' : (game.pick != null ? 'your pick' : 'to bowl')) : 'not bowling now'}</i></span><select class="ck-select" value=${j} onChange=${(e) => set({ j: Number(e.target.value) })}>${bowlers.map((x) => html`<option value=${x}>${V.shortName(D, m, fld, x)}</option>`)}</select></label>
+        <label><span>Bowler <i>${j === jNow ? (Ic.bowler >= 0 ? 'bowling now' : (game.pick != null ? (game.picked ? 'your pick' : 'the model\'s pick so far') : 'to bowl')) : 'not bowling now'}</i></span><select class="ck-select" value=${j} onChange=${(e) => set({ j: Number(e.target.value) })}>${bowlers.map((x) => html`<option value=${x}>${V.shortName(D, m, fld, x)}</option>`)}</select></label>
       </div>
       ${whatIf ? html`<p class="ck-foot"><span class="ck-tag warn">What if</span> These are not the two in the middle now. <button class="ck-link" onClick=${() => set({ stk: null, j: null })}>Back to the ball as it is</button></p>` : null}
       <div class="ck-facts">

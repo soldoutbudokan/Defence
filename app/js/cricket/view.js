@@ -110,12 +110,14 @@ export function situation(D, match, { xray = false } = {}) {
   return { head: lead === 0 ? 'Scores level' : `${bat.short} ${lead > 0 ? 'lead' : 'trail'} by ${Math.abs(lead)}`, tail };
 }
 
-export function resultText(D, match) {
+/** the result in words; `brief` for a line with little room: the short name, and nothing of the balls to spare */
+export function resultText(D, match, brief = false) {
   const r = match.result;
   if (!r) return '';
   if (r.by === 'draw') return 'Match drawn';
   if (r.by === 'tie') return 'Match tied';
-  const w = teamOf(D, match, r.winner).name;
+  const w = teamOf(D, match, r.winner)[brief ? 'short' : 'name'];
+  if (brief) return r.by === 'superover' || r.by === 'superover-toss' ? `Tied: ${w} won the super over` : r.by === 'innings' ? `${w} won by an innings and ${r.margin}` : `${w} won by ${plural(r.margin, r.by === 'runs' ? 'run' : 'wicket')}`;
   if (r.by === 'superover') return `Tied. ${w} won the super over`;
   if (r.by === 'superover-toss') return `Tied, and the super over too. ${w} take it on the model's coin`;
   if (r.by === 'innings') return `${w} won by an innings and ${plural(r.margin, 'run')}`;

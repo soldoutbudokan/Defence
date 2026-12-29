@@ -6,11 +6,11 @@ import { html, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallbac
 import { I } from './icons.js';
 import { Switch } from './controls.js';
 import { sfx, buzz } from './fx.js';
-import { Badge, Sheet, Tokens, pc } from './cricket-bits.js';
+import { Badge, Sheet, Tokens, Tok, pc } from './cricket-bits.js';
 import * as V from '../cricket/view.js';
 import * as data from '../cricket/data.js';
 import { expected } from '../cricket/explain.js';
-import { phaseOf } from '../cricket/engine.js';
+import { phaseOf, symbol } from '../cricket/engine.js';
 import { STEPS, HANDS, saveGame, FUTURES, forecastSeed } from '../cricket/game.js';
 import { matchColors } from '../cricket/colors.js';
 import { LivePanel, CardPanel, WhyPanel, ForecastPanel, DayCard } from './cricket-panels.js';
@@ -21,7 +21,9 @@ const LAND = 0.9;                                         // the marker is withi
 const PER_FRAME = { t20: 2, odi: 4, test: 9 };            // balls a frame when skipping ahead
 const LIVE_N = FUTURES.live, HIST_N = FUTURES.story;
 const PART = { t20: 1 / 3, odi: 1 / 3, test: 1 / 2 };       // how much of a count has to be in before it is shown part-way
-const TABS = [['live', 'Ball by ball'], ['card', 'Scorecard'], ['why', 'Why'], ['fc', 'Forecast']];
+// on a phone the first tab is the match itself (scoreboard, crease, then the balls); on a desktop the scoreboard has
+// its own column and the first tab is the balls alone
+const TABS = [['live', 'Ball by ball', 'Match'], ['card', 'Scorecard'], ['why', 'Why'], ['fc', 'Forecast']];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** a wait the run it belongs to can cut short: asking for the next ball while this one is still on show hurries it along */
 const nap = (ms, token) => new Promise((r) => {
@@ -53,7 +55,7 @@ function buildVM(game, xray) {
   let draw = null;
   if (last) {
     const d = V.showDraw(last.p, last.u, last.cls), sp = V.showProbs(last.p);
-    draw = { x: d.x, seg: d.seg, p: sp[d.seg], all: sp, raw: last.p, fig: V.bandFigures(sp), text: V.ballText(last, P.isTest), second: V.secondDraw(P, last), who: `${V.shortName(D, m, Ic.fld, last.bowler)} to ${V.shortName(D, m, Ic.bat, last.stk)}` };
+    draw = { x: d.x, seg: d.seg, p: sp[d.seg], all: sp, raw: last.p, fig: V.bandFigures(sp), text: V.ballText(last, P.isTest), tok: symbol(last.cls, last.runs, last.batr, last.gone), second: V.secondDraw(P, last), who: `${V.shortName(D, m, Ic.fld, last.bowler)} to ${V.shortName(D, m, Ic.bat, last.stk)}` };
   }
   const wait = Ic && !Ic.end ? m.waiting() : [];
   let decl = null;
@@ -67,6 +69,9 @@ function buildVM(game, xray) {
   return { rev: game.rev, seq: game.seq, done: m.done, teams, sit: V.situation(D, m, { xray }), crease: Ic && !Ic.end ? V.crease(D, m) : null, next, draw, lost: V.lostOdds(P),
     need: need ? { what: need.what, side: need.side, lead: need.lead, p: need.p, model: need.model, odds: !!need.odds } : null, mine, mineBowl, mineBat, pick: game.pick, decl,
     wkts: Ic ? Ic.wk : 0, order: !!(Ic && game.isUser(Ic.bat) && m.ctl[Ic.bat].bat === 'manual' && !Ic.sup),
+    // whose choices these are while nothing is being asked: the attack is the captain's own, or the men to come are
+    capBowl: !!(Ic && !Ic.end && game.isUser(Ic.fld) && m.ctl[Ic.fld].bowl === 'manual' && Ic.fixed < 0 && !Ic.sup),
+    capBat: !!(Ic && !Ic.end && game.isUser(Ic.bat) && m.ctl[Ic.bat].bat === 'manual' && !Ic.sup && wait.length > 0), picked: !!game.picked,
     bat: Ic ? Ic.bat : null, fld: Ic ? Ic.fld : null, k: Ic ? Ic.k : 0, sup: !!(Ic && Ic.sup), inn: Ic ? Ic.inn : 0, over: Ic ? Ic.o : 0, lio: Ic ? Ic.lio : 0,
     nextIn: wait.length ? { m: wait[0], name: V.shortName(D, m, Ic.bat, wait[0]), n: wait.length } : null,
     canDeclare: game.canDeclare(), declP: game.canDeclare() ? m.declareChance() : 0, lead: Ic ? Ic.lead0 + Ic.score : 0, score: Ic ? V.scoreText(Ic) : '',
@@ -80,6 +85,9 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, manifest, o
   const [anim, setAnim] = useState(null);
   const [running, setRunning] = useState(null);
   const [tab, setTab] = useState('live');
+  // is the score on the screen? On a phone it is not while another tab is open or the board is scrolled away, and the
+  // line under the title then carries it
+  const [away, setAway] = useState(false);
   // the forecast the toss was called on is the forecast of this first moment: the board opens on it
   const opening = game.opening && game.opening.rev === game.rev && !game.match.done ? { ...game.opening.fc, done: true, rev: vm.rev } : null;
   const [fc, setFc] = useState(opening), [fcx, setFcx] = useState(null);
@@ -224,11 +232,34 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, manifest, o
   const lvl = fmt === 't20' ? data.envLabel(D, game.cfg.env) : '', comp = data.compOf(D, game.cfg.mode);
   const what = fmt !== 't20' ? mode.long : mode.id === 'ipl' ? lvl : mode.id === 't20i' ? (comp && comp.env === game.cfg.env ? 'T20 International' : `T20I at ${lvl} level`) : `${lvl} level`;
   const css = { '--ck-a': colors.A, '--ck-b': colors.B, '--ck-a-ink': colors.inkA, '--ck-b-ink': colors.inkB };
+  // the title's second line on a phone when the scoreboard is out of sight: the score, the last ball and the batting
+  // side's chance, in that order of need (what does not fit is left off whole, never cut)
+  const whatShort = fmt !== 't20' ? mode.name : mode.id === 'ipl' ? lvl : mode.name;
+  const batT = vm.teams.find((t) => t.batting), liveInn = batT ? (batT.sup.find((x) => x.live) || batT.inns.find((x) => x.live)) : null;
+  const shL = fc && !vm.done ? V.shares(fc) : null;
+  const liveLine = vm.done ? html`<span class="live"><span><b>${V.resultText(D, game.match, true)}</b></span></span>`
+    : liveInn ? html`<span class="live" aria-label=${`${batT.short} ${liveInn.score} for ${liveInn.wk} after ${liveInn.overs} overs`}>
+        <span><b>${batT.short} ${liveInn.score}/${liveInn.wk}</b> (${liveInn.overs})</span>
+        ${vm.draw ? html`<${Tok} s=${vm.draw.tok} fresh=${!!(anim && anim.phase === 'land')} />` : null}
+        ${shL ? html`<span>win ${shL[batT.side]}</span>` : null}
+      </span>` : null;
 
   // On a desktop the left column (scoreboard and crease) has to fit the window with the dock under it. It is measured
   // after every render and closed up a step at a time (four at most) until it does. A step taken is kept, so the board does not grow
   // and shrink as the dock does; a new window size or a change of X-ray starts the count again.
-  const root = useRef(null), left = useRef(null), dz = useRef({ n: 0, key: '' });
+  const root = useRef(null), left = useRef(null), body = useRef(null), right = useRef(null), dz = useRef({ n: 0, key: '' });
+  useEffect(() => {
+    const el = left.current && left.current.querySelector('.ck-teams');
+    if (!el || typeof IntersectionObserver !== 'function') return undefined;
+    const io = new IntersectionObserver((es) => { const e = es[es.length - 1]; setAway(e.intersectionRatio < 0.6); }, { threshold: [0, 0.6, 1] });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  // a panel opens at its top, whatever was being read in the last one
+  const pickTab = (id) => {
+    setTab(id);
+    for (const r of [body, right]) if (r.current) r.current.scrollTop = 0;
+  };
   const fit = useCallback((again) => {
     const R = root.current, L = left.current;
     if (!R || !L) return;
@@ -250,23 +281,29 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, manifest, o
   }, [fit]);
 
   return html`
-    <div class=${cx('ckm', vm.done && 'ended')} style=${css} ref=${root}>
+    <div class=${cx('ckm', vm.done && 'ended', `t-${tab}`, away && 'away')} style=${css} ref=${root}>
       <div class="ckm-top">
         <button class="ck-icon-btn" onClick=${onExit} aria-label="Leave the match (it is saved)" title="Leave the match (it is saved)"><${I.left} /></button>
-        <div class="where"><b><span class="full">${vm.teams[0].name} v ${vm.teams[1].name}</span><span class="short">${vm.teams[0].short} v ${vm.teams[1].short}</span></b><span>${what} · ${where}</span></div>
+        <div class="where">
+          <b><span class="full">${vm.teams[0].name} v ${vm.teams[1].name}</span><span class="short">${vm.teams[0].short} v ${vm.teams[1].short}</span><span class="what"> · ${whatShort}</span></b>
+          <span class="sub" title=${`${what} · ${where}`}><span class="what">${what} · </span>${where.split(', ').map((x, i) => html`<span>${i ? ', ' : ''}${x}</span>`)}</span>
+          ${liveLine}
+        </div>
         ${extra}
         <button class="ck-xray" aria-pressed=${xray ? 'true' : 'false'} onClick=${() => setPrefs({ xray: !xray })} title="X-ray: show the draws the model keeps hidden (how the match, each innings, each spell and each batter are going against expectation)"><${I.eye} />X-ray</button>
         <button class="ck-icon-btn" aria-label="Match options" aria-expanded=${menu === 'more' ? 'true' : 'false'} onClick=${() => setMenu(menu === 'more' ? null : 'more')}><${I.more} /></button>
         ${menu === 'more' ? html`<${MoreMenu} game=${game} vm=${vm} onClose=${() => setMenu(null)} act=${act} onExit=${onExit} onNew=${onNew} />` : null}
       </div>
-      <div class="ckm-body">
+      <div class="ckm-tabs">
+        <div class="ck-tabs" role="tablist" aria-label="Match panels">${TABS.map(([id, label, small]) => html`<button role="tab" aria-selected=${tab === id ? 'true' : 'false'} aria-pressed=${tab === id ? 'true' : 'false'} onClick=${() => pickTab(id)}>${id === 'fc' && vm.done ? 'Story' : small ? html`<span class="lg">${label}</span><span class="sm">${small}</span>` : label}</button>`)}</div>
+      </div>
+      <div class="ckm-body" ref=${body}>
         <div class="ckm-left" ref=${left}>
           <${Board} vm=${vm} anim=${anim} fc=${fc} fcx=${fcx} xray=${xray} colors=${colors} game=${game} speed=${speed} busy=${busyLong} split=${!!prefs.split} setSplit=${(v) => setPrefs({ split: !!v })} />
           ${vm.crease ? html`<${Crease} vm=${vm} game=${game} anim=${anim} />` : null}
           ${vm.done ? html`<${Brief} game=${game} colors=${colors} /><${DayCard} game=${game} xray=${true} done=${true} />` : null}
         </div>
-        <div class="ckm-right">
-          <div class="ck-tabs" role="tablist" aria-label="Match panels">${TABS.map(([id, label]) => html`<button role="tab" aria-selected=${tab === id ? 'true' : 'false'} aria-pressed=${tab === id ? 'true' : 'false'} onClick=${() => setTab(id)}>${id === 'fc' && vm.done ? 'Story' : label}</button>`)}</div>
+        <div class="ckm-right" ref=${right}>
           <div class=${cx('ck-panel', busyLong && 'held')}>
             ${tab === 'live' ? html`<${LivePanel} game=${game} rev=${panelRev} colors=${colors} />` : null}
             ${tab === 'card' ? html`<${CardPanel} game=${game} rev=${panelRev} colors=${colors} />` : null}
@@ -351,14 +388,14 @@ function NextBall({ vm, anim, speed, split, setSplit }) {
     <div class=${cx('ck-next', held && 'held')} style=${{ '--slide': `${showing ? anim.ms : 0}ms`, '--morph': `${Math.min(320, S.slide)}ms` }}>
       <div class="ck-next-h">
         <span class="k">${showing ? 'This ball' : held ? 'Last ball' : 'Next ball'}</span>
-        <span class="pairs">${showing && anim.who ? html`<span class="pair">${anim.who}</span>` : vm.next ? html`<span class="pair">${vm.next.bowl} to ${vm.next.stk}</span>${vm.next.pending ? html`<span class="pend"> · your pick</span>` : ''}` : held ? html`<span class="pair">${vm.draw.who}</span>` : ''}</span>
+        <span class="pairs">${showing && anim.who ? html`<span class="pair">${anim.who}</span>` : vm.next ? html`<span class="pair">${vm.next.bowl} to ${vm.next.stk}</span>${vm.next.pending ? html`<span class="pend"> · ${vm.picked ? 'your pick' : 'the model\'s pick so far'}</span>` : ''}` : held ? html`<span class="pair">${vm.draw.who}</span>` : ''}</span>
         ${e && !showing ? html`<span class="exp" title="What the model expects from this ball"><b>${e.runs.toFixed(2)}</b> runs<span class="wk"> · <b>${fig[6].t}%</b> wicket</span></span>` : null}
       </div>
       <div class="ck-lane" ref=${lane}>
         ${showing || held ? null : last ? html`
           <p class="ck-roll" key=${`r${vm.seq}`}><span class="o">Last ball: <b>${last.text.flag}</b></span><span class="t"><span class="lg"> · the draw fell at <b>${(last.x * 100).toFixed(1)}%</b>, in the ${V.SHOW[last.seg].label} band (${last.fig[last.seg].t}% wide)</span><span class="sm"> · draw at <b>${(last.x * 100).toFixed(1)}%</b> · ${V.SHOW[last.seg].label} band ${last.fig[last.seg].t}%</span></span></p>
           <div class="ck-mini" key=${`m${vm.seq}`} aria-hidden="true">${V.SHOW.map((b, i) => html`<i class=${cx(i === last.seg && 'on')} style=${{ width: `${(last.all[i] * 100).toFixed(3)}%`, '--c': `var(--ck-o-${b.key})` }}></i>`)}<u style=${{ left: `${(last.x * 100).toFixed(3)}%` }}></u></div>`
-          : html`<p class="ck-roll first">Each band is one kind of outcome, as wide as its chance. The draw is one point on the line.</p>`}
+          : html`<p class="ck-roll first">Each band is one kind of outcome, as wide as its chance.<span class="x2"> The draw is one point on the line.</span></p>`}
         <div class=${cx('ck-pin', !(showing || held) && 'none')} style=${{ left: `${(pinX * 100).toFixed(3)}%` }} aria-hidden="true"><span class="stem"></span></div>
         ${flag ? html`<span ref=${flagEl} class=${cx('ck-flag', `t-${flag.tone}`, land && 'pop')} style=${{ '--x': `${(pinX * 100).toFixed(3)}%`, '--fw': `${fw || Math.round(flag.text.length * 7.6 + 14)}px` }}>${flag.text}</span>` : null}
       </div>
@@ -431,7 +468,7 @@ function Crease({ vm, game, anim }) {
         </div>`)}
       ${bw ? html`
         <div class=${cx('ck-bowl', pend && 'pend')}>
-          <span class="nm">${bw.name}${pend ? html`<span class="ck-tag" style="margin-left:8px">to bowl</span>` : ''}</span><span class="fig">${bw.balls ? `${V.oversShort(bw.balls)}-${bw.maidens}-${bw.runs}-${bw.wk}` : html`<small>yet to bowl</small>`}</span>
+          <span class="nm">${bw.name}${pend ? html`<span class="ck-tag" style="margin-left:8px">to bowl</span>` : ''}</span><span class="fig">${bw.balls ? `${V.oversShort(bw.balls)}-${bw.maidens}-${bw.runs}-${bw.wk}` : pend ? '' : html`<small>yet to bowl</small>`}</span>
           <span class="sub"><span>${bw.kind || (bw.spin ? 'Spin' : 'Pace')}</span>${c.bowler ? html`<${Tokens} list=${c.tokens} fresh=${fresh} ghost=${Math.max(0, 6 - c.ball)} />` : null}<span class="sp"></span>${bw.balls ? html`<span>econ ${bw.econ.toFixed(2)}</span>` : null}</span>
         </div>` : null}
       ${vm.need && vm.need.what === 'batter' ? html`<div class="ck-nextin"><span>${vm.wkts} down. <b>Your call:</b> who comes in?</span></div>`
@@ -442,38 +479,18 @@ function Crease({ vm, game, anim }) {
 // ---------------------------------------------------------------- what the captain can do now
 /** a chance in whole per cent, never rounded to nothing or to a certainty */
 const pcw = (p) => (p >= 0.995 ? '>99%' : p < 0.005 ? '<1%' : pc(p, 0));
+/** how many columns a set of choices takes so that its rows come out even: seven men are four and three, never six and one */
+const colsFor = (n, max) => Math.max(Math.min(3, max), Math.ceil(n / Math.ceil(n / max)));
 function Dock({ vm, game, running, speed, setSpeed, go, stop, act, pickMan, menu, setMenu, openCompare, onAgain, onNew }) {
-  const D = game.D, fmt = D.fmt, chips = useRef(null);
-  // where the choices keep to one scrolling row: which sides have more of it out of sight (1 left, 2 right)
-  const [edge, setEdge] = useState(0);
-  const fade = () => { const el = chips.current; if (!el) return; const e = (el.scrollLeft > 6 ? 1 : 0) | (el.scrollLeft + el.clientWidth < el.scrollWidth - 6 ? 2 : 0); setEdge((x) => (x === e ? x : e)); };
-  // the man chosen is brought into view, as many of the men before him as will fit, the one before those peeping in
-  useEffect(() => {
-    const el = chips.current, on = el && el.querySelector('[aria-checked="true"]');
-    if (!el) return;
-    if (on && el.scrollWidth > el.clientWidth + 1) {
-      const PEEK = 26, a = on.offsetLeft - el.offsetLeft, b = a + on.offsetWidth;
-      if (a < el.scrollLeft + PEEK || b > el.scrollLeft + el.clientWidth - PEEK) {
-        const kids = [...el.children], pad = parseFloat(getComputedStyle(el).paddingLeft) || 0, room = el.clientWidth - pad - 2 * PEEK;
-        let first = kids.indexOf(on);
-        while (first > 0 && on.offsetLeft + on.offsetWidth - kids[first - 1].offsetLeft <= room) first--;
-        el.scrollLeft = first > 0 ? Math.max(0, kids[first].offsetLeft - el.offsetLeft - pad - PEEK) : 0;
-      }
-    } else if (!on) el.scrollLeft = 0;
-    fade();
-  }, [vm.pick, vm.over, vm.k, vm.wkts, vm.mineBowl, vm.mineBat, !!running]);
-  useEffect(() => { window.addEventListener('resize', fade); return () => window.removeEventListener('resize', fade); }, []);
+  const D = game.D, fmt = D.fmt;
   if (vm.done) {
     return html`<div class="ck-go">
       <button class="btn" onClick=${onAgain} title="The same sides with the same seed: the same hidden draws, as far as the same choices are made">Replay this day</button>
       <button class="btn quiet" onClick=${onNew}>New match</button>
     </div>`;
   }
-  const one = !!running && running.kind === 'ball';
-  if (running && !one) {
-    return html`<div class="ck-go"><button class="btn stop" onClick=${stop}>Stop</button><span class="ck-running">${running.long ? (running.kind === 'match' ? 'Playing it out: the model\'s captains make every call' : 'Skipping ahead: the model\'s captain picks your bowlers and batters') : (running.kind === 'over' ? 'Bowling the over' : 'Bowling')}</span></div>`;
-  }
-  if (vm.need && vm.need.what === 'followon') {
+  const one = !!running && running.kind === 'ball', busy = !!running && !one;
+  if (!busy && vm.need && vm.need.what === 'followon') {
     const t = V.teamOf(D, game.match, vm.need.side);
     return html`<div class="ck-prompt" role="group" aria-label="Follow-on">
       <b>${t.name} lead by ${vm.need.lead}. Enforce the follow-on?</b>
@@ -482,7 +499,7 @@ function Dock({ vm, game, running, speed, setSpeed, go, stop, act, pickMan, menu
         : html`<div class="acts"><button class="btn" onClick=${() => act(() => game.autoDecide())}>See what they do</button></div>`}
     </div>`;
   }
-  if (vm.need && vm.need.what === 'declare') {
+  if (!busy && vm.need && vm.need.what === 'declare') {
     const t = V.teamOf(D, game.match, vm.need.side), d = vm.decl || {};
     const why = [d.fell ? 'a wicket has just fallen' : '', d.hundred ? `${d.hundred} has just reached his hundred` : ''].filter(Boolean);
     const where = vm.inn === 1 ? '' : vm.lead === 0 ? ', scores level' : `, ${Math.abs(vm.lead)} ${vm.lead > 0 ? 'ahead' : 'behind'}`;
@@ -492,38 +509,65 @@ function Dock({ vm, game, running, speed, setSpeed, go, stop, act, pickMan, menu
       <div class="acts"><button class="btn" onClick=${() => act(() => game.declare())}>Declare at ${vm.score}</button><button class="btn quiet" onClick=${() => act(() => game.batOn())}>Bat on</button></div>
     </div>`;
   }
-  const rows = vm.mineBowl ? game.bowlerSheet() : null, shown = rows ? rows.filter((r) => r.usual || r.started || r.isPick) : null;
-  const men = vm.mineBat ? game.batterSheet() : null;
+  // The captain's own men. They are asked for when a choice is due; a wide screen keeps them in view between choices
+  // too (the attack while his side bowls, the men to come while it bats), so the dock is one height all innings long.
+  const mode = !busy && vm.mineBowl ? 'bowl' : !busy && vm.mineBat ? 'bat' : vm.capBowl ? 'attack' : vm.capBat ? 'tocome' : null;
+  const rows = mode === 'bowl' || mode === 'attack' ? game.bowlerSheet().filter((r) => r.usual || r.started || r.isPick) : null;
+  const men = mode === 'bat' ? game.batterSheet() : mode === 'tocome' ? game.toCome() : null;
+  const list = rows || men || [], idle = mode === 'attack' || mode === 'tocome';
+  const grid = { '--cols': colsFor(list.length || 1, 4), '--cols-w': colsFor(list.length || 1, 5) };
   const steps = STEPS[fmt].slice(2);
-  const wheel = (e) => { const el = e.currentTarget; if (el.scrollWidth > el.clientWidth + 1 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY; };
   const bar = (p) => html`<span class="pb" aria-hidden="true"><i style=${{ width: `${Math.max(0, Math.min(1, p)) * 100}%` }}></i></span>`;
-  return html`
-    ${rows ? html`
-      <div class="ck-ask">
-        <div class="q"><b>Over ${vm.over + 1}: who bowls?</b><span title="The dot marks the man the model's captain picked this time. The percentage is how often he turns to each man from here."><i class="ck-mdot"></i>model's pick · % his odds</span><button class="ck-link" onClick=${openCompare}>Compare</button></div>
-        <div class=${cx('ck-bowlers', edge & 1 && 'more-l', edge & 2 && 'more-r')} ref=${chips} role="radiogroup" aria-label="Bowler for the over" onScroll=${fade} onWheel=${wheel}>
-          ${shown.map((r, i) => html`<button key=${r.j} class="ck-bchip" role="radio" aria-checked=${r.isPick ? 'true' : 'false'} aria-pressed=${r.isPick ? 'true' : 'false'} disabled=${!!r.bar}
-            title=${r.bar ? `${r.short} ${r.bar}` : `${r.name}, ${(r.kind || (r.spin ? 'spin' : 'pace')).toLowerCase()}, ${r.state.text}. The model's captain turns to him ${r.pct} of the time here.${i < 9 ? ` Key ${i + 1}.` : ''}`} onClick=${() => pickMan(r.j)}>
-            <span class="n">${r.isModel ? html`<i class="ck-mdot" title="The model's captain's pick"></i>` : null}${r.short}</span>
-            <span class="pct">${r.bar ? '' : r.pct}</span>
-            <span class="f">${r.bar ? (r.bar === 'bowled the last over' ? 'just bowled' : 'bowled out') : `${r.balls ? `${V.oversShort(r.balls)}-${r.maidens}-${r.runs}-${r.wk}` : 'yet to bowl'}${r.left != null ? ` · ${r.left} left` : ''}`}</span>
+  const figs = (r) => (r.balls ? `${V.oversShort(r.balls)}-${r.maidens}-${r.runs}-${r.wk}` : '');
+  const left = (r) => (r.left != null ? html`${r.left}<span class="lw"> left</span>` : '');
+  const nm = (r) => cx('n', r.short.length > 8 && 'long');
+  const hand = (r) => (r.hand === 'L' ? 'LHB' : 'RHB');
+  const rate = (r) => (r.ba ? (fmt === 't20' ? `SR ${r.ba[1].toFixed(0)}` : `avg ${r.ba[0].toFixed(1)}`) : (r.rated ? '' : 'unrated'));
+  const now = rows ? rows.find((r) => r.on) : null;
+  // (a short window says the same in fewer words, on the question's own line)
+  const legend = html`<span class="lg"><i class="ck-mdot"></i>the model captain's draw this ${mode === 'bat' ? 'wicket' : 'over'} · % how often he ${mode === 'bat' ? 'sends each man in' : 'goes to each man'} here</span><span class="ls"><i class="ck-mdot"></i>model captain's draw · % his odds on each man</span>`;
+  const panel = !mode || !list.length ? null : html`
+    <div class=${cx('ck-ask', idle && 'idle')}>
+      ${mode === 'bowl' ? html`<div class="q"><b>Over ${vm.over + 1}: who bowls?</b>${legend}<button class="ck-link" onClick=${openCompare}>Compare</button></div>` : null}
+      ${mode === 'bat' ? html`<div class="q"><b>${vm.wkts} down: who comes in?</b>${vm.need.odds ? legend : html`<span class="lg">The model keeps to the order here: the next man in it comes in.</span><span class="ls">the model keeps to the order here</span>`}</div>` : null}
+      ${mode === 'attack' ? html`<div class="q"><b>Your attack</b><span class="lg">${now ? `${now.short} is bowling over ${vm.over + 1}. ` : ''}You choose again when the over ends.</span><span class="ls">${now ? `${now.short} is bowling over ${vm.over + 1}` : 'you choose again when the over ends'}</span></div>` : null}
+      ${mode === 'tocome' ? html`<div class="q"><b>To come</b><span class="lg">You choose who comes in when a wicket falls.</span><span class="ls">your call when a wicket falls</span></div>` : null}
+      <div class="ck-bowlers" style=${grid} role=${idle ? 'group' : 'radiogroup'} aria-label=${mode === 'bowl' ? 'Bowler for the over' : mode === 'bat' ? 'Next batter' : mode === 'attack' ? 'Your attack' : 'The men to come'}>
+        ${rows ? rows.map((r, i) => {
+          const why = r.bar ? (r.bar === 'bowled the last over' ? 'just bowled' : /^has bowled his/.test(r.bar) ? 'bowled out' : r.bar) : '';
+          const tip = `${r.name}, ${(r.kind || (r.spin ? 'spin' : 'pace')).toLowerCase()}, ${r.state.text}${figs(r) ? `, ${figs(r)}` : ''}`;
+          if (idle) return html`<div key=${r.j} class=${cx('ck-bchip', r.on && 'on')} title=${tip}>
+            <span class=${nm(r)}>${r.on ? html`<i class="now" aria-hidden="true"></i>` : null}${r.short}</span>
+            <span class="f">${figs(r) || (D.P.cap ? '' : 'yet to bowl')}${r.on || r.left == null ? '' : html`${figs(r) ? ' · ' : ''}${left(r)}`}</span>
+            ${bar(0)}
+          </div>`;
+          return html`<button key=${r.j} class="ck-bchip" role="radio" aria-checked=${r.isPick ? 'true' : 'false'} aria-pressed=${r.isPick ? 'true' : 'false'} disabled=${!!r.bar}
+            title=${r.bar ? `${r.short} ${r.bar}` : `${tip}. The model's captain goes to him ${r.pct} of the time here.${i < 9 ? ` Key ${i + 1}.` : ''}`} onClick=${() => pickMan(r.j)}>
+            <span class=${nm(r)}>${r.isModel ? html`<i class="ck-mdot" title="The model captain's draw this over"></i>` : null}${r.short}</span>
+            <span class="f">${r.bar ? html`<span class="why">${why}</span>` : html`<b class="pct">${r.pct}</b> ${left(r) || (figs(r) ? `${V.oversShort(r.balls)} ov` : 'yet to bowl')}`}</span>${i < 9 && !r.bar ? html`<kbd aria-hidden="true">${i + 1}</kbd>` : null}
             ${bar(r.bar ? 0 : r.model)}
-          </button>`)}
-        </div>
-      </div>` : null}
-    ${men ? html`
-      <div class="ck-ask">
-        <div class="q"><b>${vm.wkts} down: who comes in?</b><span title=${vm.need.odds ? 'The dot marks the man the model\'s captain sent in this time. The percentage is how often he sends each man in from here.' : 'The model has no choice to make here: the next man in the order comes in.'}><i class="ck-mdot"></i>${vm.need.odds ? 'model\'s pick · % his odds' : 'the model keeps to the order'}</span></div>
-        <div class=${cx('ck-bowlers', edge & 1 && 'more-l', edge & 2 && 'more-r')} ref=${chips} role="radiogroup" aria-label="Next batter" onScroll=${fade} onWheel=${wheel}>
-          ${men.map((r, i) => html`<button key=${r.m} class="ck-bchip" role="radio" aria-checked=${r.isPick ? 'true' : 'false'} aria-pressed=${r.isPick ? 'true' : 'false'}
-            title=${`${r.name}, ${r.hand === 'L' ? 'left' : 'right'}-hand bat${r.isDue ? ', next in the order' : ''}${r.model != null ? `. The model's captain sends him in ${r.pct} of the time here.` : ''}${i < 9 ? ` Key ${i + 1}.` : ''}`} onClick=${() => pickMan(r.m)}>
-            <span class="n">${r.isModel ? html`<i class="ck-mdot" title="The model's captain's pick"></i>` : null}${r.short}</span>
-            <span class="pct">${r.model != null ? r.pct : ''}</span>
-            <span class="f">${r.isDue ? 'due · ' : ''}${r.hand === 'L' ? 'LHB' : 'RHB'}${r.ba ? (fmt === 't20' ? ` · SR ${r.ba[1].toFixed(0)}` : ` · avg ${r.ba[0].toFixed(1)}`) : (r.rated ? '' : ' · unrated')}</span>
-            ${r.model != null ? bar(r.model) : null}
-          </button>`)}
-        </div>
-      </div>` : null}
+          </button>`;
+        }) : men.map((r, i) => {
+          const tip = `${r.name}, ${r.hand === 'L' ? 'left' : 'right'}-hand bat${r.isDue ? ', next in the order' : ''}${rate(r) ? `, ${rate(r)}` : ''}`;
+          if (idle) return html`<div key=${r.m} class="ck-bchip" title=${tip}>
+            <span class=${nm(r)}>${r.short}</span>
+            <span class="f">${r.isDue ? html`<span class="due">due </span>` : ''}<span class="hd">${hand(r)}</span><span class="x">${rate(r) ? ` · ${rate(r)}` : ''}</span></span>
+            ${bar(0)}
+          </div>`;
+          return html`<button key=${r.m} class="ck-bchip" role="radio" aria-checked=${r.isPick ? 'true' : 'false'} aria-pressed=${r.isPick ? 'true' : 'false'}
+            title=${`${tip}${r.model != null ? `. The model's captain sends him in ${r.pct} of the time here.` : ''}${i < 9 ? ` Key ${i + 1}.` : ''}`} onClick=${() => pickMan(r.m)}>
+            <span class=${nm(r)}>${r.isModel ? html`<i class="ck-mdot" title="The model captain's draw this wicket"></i>` : null}${r.short}</span>
+            <span class="f">${r.model != null ? html`<b class="pct">${r.pct}</b> ` : ''}${r.isDue ? html`<span class="due">due </span>` : ''}<span class="hd">${hand(r)}</span><span class="x">${rate(r) ? ` · ${rate(r)}` : ''}</span></span>${i < 9 ? html`<kbd aria-hidden="true">${i + 1}</kbd>` : null}
+            ${r.model != null ? bar(r.model) : bar(0)}
+          </button>`;
+        })}
+      </div>
+    </div>`;
+  if (busy) {
+    return html`${panel}<div class="ck-go"><button class="btn stop" onClick=${stop}>Stop</button><span class="ck-running">${running.long ? (running.kind === 'match' ? 'Playing it out: the model\'s captains make every call' : 'Skipping ahead: the model\'s captain picks your bowlers and batters') : (running.kind === 'over' ? 'Bowling the over' : 'Bowling')}</span></div>`;
+  }
+  return html`
+    ${panel}
     ${vm.canDeclare && vm.declP >= 0.003 ? html`<div class="ck-decl"><span>${vm.inn === 1 ? `${vm.score} on the board` : vm.lead >= 0 ? `Lead of ${vm.lead}` : `${-vm.lead} behind`}. The model's captain would declare now <b>${pcw(vm.declP)}</b> of the time.</span><button class="ck-link" onClick=${() => { if (window.confirm(`Declare at ${vm.score}?`)) act(() => game.declare()); }}>Declare</button></div>` : null}
     <div class="ck-go">
       <button class="btn" onClick=${() => go('ball')} title="Bowl one ball (B or Space). Press again while it is in the air to hurry it.">Ball</button>
@@ -560,32 +604,41 @@ function MoreMenu({ game, vm, onClose, act, onExit, onNew }) {
 
 // ---------------------------------------------------------------- sheets
 function BowlerSheet({ game, vm, onPick, onClose }) {
-  const D = game.D, fmt = D.fmt, rows = game.bowlerSheet(), F = data.FORMAT[fmt], Ic = game.match.cur, ph = Ic ? phaseOf(game.match.P, Ic.o, Ic.maxOvers) : 0;
-  const bats = rows.length && rows[0].vs.length ? rows[0].vs.map((v) => v.short) : [];
+  const D = game.D, fmt = D.fmt, all = game.bowlerSheet(), F = data.FORMAT[fmt], Ic = game.match.cur, ph = Ic ? phaseOf(game.match.P, Ic.o, Ic.maxOvers) : 0;
+  // the attack, and under a fold the rest of the eleven: a captain may turn to any of them, but the model has little or
+  // nothing on how they bowl
+  const [more, setMore] = useState(false);
+  const main = all.filter((r) => r.usual || r.started || r.isPick), rest = all.filter((r) => main.indexOf(r) < 0), rows = more ? all : main;
+  const bats = all.length && all[0].vs.length ? all[0].vs.map((v) => v.short) : [];
   const best = (k, lo) => { let b = null; for (const r of rows) if (!r.bar && r.vs[k]) { const v = r.vs[k]; if (b == null || (lo ? v.runs < b : v.wicket > b)) b = lo ? v.runs : v.wicket; } return b; };
   const lowR = [best(0, true), best(1, true)], hiW = [best(0, false), best(1, false)];
+  const free = rows.filter((r) => !r.bar && r.usual), top = Math.max(0, ...free.map((r) => r.model)), topU = Math.max(0, ...free.map((r) => r.usual[ph] || 0));
   const usual = (q) => (fmt === 'test' ? `${Math.round(q)}%` : q >= 9.95 ? q.toFixed(0) : q.toFixed(1));
   return html`
     <${Sheet} title=${`Over ${vm.over + 1}: the bowlers`} onClose=${onClose} wide=${true} foot=${html`<button class="btn small" onClick=${onClose}>Done</button>`}>
-      <p class="ck-foot" style="padding:0 2px 6px">One ball from each bowler to each batter as things stand: the runs the model expects and the chance of a wicket, best in bold.</p>
+      <p class="ck-foot" style="padding:0 2px 6px">One ball from each bowler to each batter as things stand: the runs the model expects and the chance of a wicket. The best figure in each column is in bold.</p>
       <details class="ck-prov" style="margin:0 0 8px"><summary><b>Now</b> and <b>usual</b> are the model's captain's. <span class="more"></span></summary>
-        <p><b>Now</b> is how often he gives this over to each man. <b>Usual</b> is where he starts from: ${fmt === 'test' ? 'each man\'s share of the overs' : 'the overs each man usually bowls'} ${F.phases.map((x, i) => `${i === F.phases.length - 1 ? 'and ' : ''}${fmt === 'test' ? 'with the ' : 'in the '}${x.toLowerCase()} (${F.phaseShort[i]})`).join(', ')}. He then weighs who is in a spell, who has rested, who has taken wickets and who is batting, and the dot marks the man he picked this time.</p></details>
+        <p><b>Now</b> is how often he gives this over to each man. <b>Usual</b> is where he starts from: ${fmt === 'test' ? 'each man\'s share of the overs' : 'the overs each man usually bowls'} ${F.phases.map((x, i) => `${i === F.phases.length - 1 ? 'and ' : ''}${fmt === 'test' ? 'with the ' : 'in the '}${x.toLowerCase()} (${F.phaseShort[i]})`).join(', ')}. He then weighs who is in a spell, who has rested, who has taken wickets and who is batting. His choice is a draw from those odds, and the dot marks the man it fell on this over: often the likeliest man, and often not.</p></details>
       <div class="ck-cmp-wrap"><table class="ck-cmp">
         <thead><tr><th>Bowler</th>${bats.map((b) => html`<th colspan="2">to ${b}</th>`)}<th class="cap" colspan="2"><span class="ck-wide-only">The model's captain</span><span class="ck-narrow-only">Captain</span></th></tr>
           <tr class="units"><th></th>${bats.map(() => html`<th>runs</th><th>wicket</th>`)}<th>now</th><th class="plan">usual ${F.phases.map((x, i) => html`<span class=${cx(i === ph && 'on')} title=${x}>${F.phaseShort[i]}</span>`)}</th></tr></thead>
         <tbody>${rows.map((r) => {
           const pick = () => { if (!r.bar) onPick(r.j); }, cls = cx(r.isPick && 'sel', r.bar && 'bar');
-          const about = r.bar ? r.bar : [r.kind || (r.spin ? 'Spin' : 'Pace'), r.balls ? `${V.oversShort(r.balls)}-${r.maidens}-${r.runs}-${r.wk}` : '', r.state.text, r.rated ? '' : 'unrated'].filter(Boolean).join(' · ');
+          const figs = r.balls ? `${V.oversShort(r.balls)}-${r.maidens}-${r.runs}-${r.wk}` : '';
+          const about = r.bar ? `${r.bar === 'bowled the last over' ? 'Bowled the last over' : r.bar.replace(/^./, (c) => c.toUpperCase())}${figs ? ` · ${figs}` : ''}`
+            : !r.usual && !r.rated && !r.balls ? 'The model has none of his bowling: it gives him an ordinary bowler\'s figures'
+            : [r.kind || (r.spin ? 'Spin' : 'Pace'), figs, r.state.text, r.rated ? '' : 'unrated'].filter(Boolean).join(' · ');
           return html`
           <tr key=${r.j} class=${cls} onClick=${pick}>
-            <td><button class="nm" disabled=${!!r.bar} aria-pressed=${r.isPick ? 'true' : 'false'}>${r.isModel ? html`<i class="ck-mdot" title="The model's captain's pick"></i>` : null}${r.short}</button></td>
+            <td><button class="nm" disabled=${!!r.bar} aria-pressed=${r.isPick ? 'true' : 'false'}>${r.isModel ? html`<i class="ck-mdot" title="The model captain's draw this over"></i>` : null}${r.short}</button></td>
             ${bats.map((_, k) => { const v = r.vs[k]; return v ? html`<td class=${cx(!r.bar && lowR[k] != null && v.runs.toFixed(2) === lowR[k].toFixed(2) && 'best')}>${v.runs.toFixed(2)}</td><td class=${cx(!r.bar && hiW[k] != null && pc(v.wicket) === pc(hiW[k]) && 'best')}>${pc(v.wicket)}</td>` : html`<td></td><td></td>`; })}
-            <td class=${cx(r.isModel && 'best')}>${r.bar || !r.usual ? '' : r.pct}</td>
-            <td class="plan">${r.usual ? r.usual.map((q, i) => html`<span class=${cx(i === ph && 'on', !q && 'z')}>${usual(q)}</span>`) : html`<span class="dim ck-wide-only">not a bowler</span>`}</td>
+            <td class=${cx(!r.bar && r.usual && top > 0 && r.model === top && 'best')}>${r.bar || !r.usual ? '' : r.pct}</td>
+            <td class="plan">${r.usual ? r.usual.map((q, i) => html`<span class=${cx(i === ph && 'on', i === ph && !r.bar && topU > 0 && q === topU && 'best', !q && 'z')}>${usual(q)}</span>`) : html`<span class="dim ck-wide-only">not in the attack</span>`}</td>
           </tr>
           <tr key=${`${r.j}s`} class=${cx('about', cls)} onClick=${pick}>
-            <td colspan=${3 + 2 * bats.length}>${about}<span class="ck-narrow-only">${r.usual ? ` · usual ${r.usual.map((q, i) => `${F.phaseShort[i]} ${usual(q)}`).join(', ')}` : ' · not a bowler'}</span></td>
+            <td colspan=${3 + 2 * bats.length}>${about}<span class="ck-narrow-only">${r.usual ? ` · usual ${r.usual.map((q, i) => `${F.phaseShort[i]} ${usual(q)}`).join(', ')}` : ''}</span></td>
           </tr>`; })}</tbody>
       </table></div>
+      ${rest.length ? html`<button class="ck-link ck-cmp-more" aria-expanded=${more ? 'true' : 'false'} onClick=${() => setMore(!more)}>${more ? 'Show the attack only' : `Show the other ${rest.length === 1 ? 'man' : rest.length} in the side`}</button>` : null}
     <//>`;
 }

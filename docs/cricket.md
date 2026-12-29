@@ -36,6 +36,18 @@ the batting order to the model's captain until play stops. It still stops where 
 would declare or where a follow-on is on offer, and asks you. Only "To the end of the
 match" takes those calls for you too.
 
+The men you can choose from sit above the Ball button in one grid, every man in view.
+The men who have bowled this innings come first, in the order they came on, and the
+rest follow in the order of the model captain's odds. Each chip carries those odds as a
+figure and as a bar, and a dot marks the man his draw fell on. Until you choose, the
+man named on the scoreboard is "the model's pick so far"; once you choose he is "your
+pick". On a keyboard the number on a chip picks its man. Compare opens the same men as
+a table: what the model expects of one ball from each to each batter, with the best
+figure in each column in bold, and the rest of the eleven under a fold. On a wide
+screen the grid stays in view between choices (your attack while you field, the men to
+come while you bat), so the dock is one height all innings and the scoreboard above it
+keeps one layout.
+
 There is no dial for batting aggression and there are no field settings: the models
 have no term for either. For the same reason there are no shot descriptions, wagon
 wheels or pitch maps. Nothing on screen is invented.
@@ -85,6 +97,11 @@ wheels or pitch maps. Nothing on screen is invented.
   rows of the ledger, what they have been worth so far in runs and wickets, and a
   second forecast that is told them.
 - **Scorecard**, with partnerships, run charts and the bowling.
+- **On a phone** the four tabs sit under the title and each takes the whole screen:
+  Match (the scoreboard, the men at the crease and the ball-by-ball feed), Scorecard,
+  Why and Forecast. A tab opens at its top. Whenever the scoreboard is out of sight the
+  title line carries the score, the last ball and the win chance, so a ball bowled from
+  any tab shows where you are looking.
 - **How far to trust them.** Each model's build writes a method note that says how it
   did on matches it had not seen and where it is weak. The game lays that note out on
   the Cricket home screen and behind a link under every forecast: the model's log loss

@@ -619,3 +619,68 @@ test('figures on the page add up as written', async () => {
     assert.ok(Math.abs(1 / lost.noball - (D.P.lost[1][0] + D.P.lost[1][1])) < 0.15 * (D.P.lost[1][0] + D.P.lost[1][1]));
   }
 });
+
+test("the captain's men: the model's pick until he chooses, the attack in the order he would use it, and the men to come", () => {
+  for (const [fmt, mode] of [['t20', 'ipl'], ['odi', 'odi'], ['test', 'test']]) {
+    const D = load(fmt), cfg = G.newConfig(D, mode);
+    // the captain's side bowls first
+    const g = G.Game.create(D, { ...cfg, id: `men-${fmt}`, user: 'A', first: 'B', toss: { how: 'set' }, seed: 31 }), m = g.match;
+    assert.equal(m.need.what, 'bowler', fmt);
+    assert.equal(g.picked, false, `${fmt}: nobody has chosen yet`);
+    const attack = () => g.bowlerSheet().filter((r) => r.usual || r.started || r.isPick);
+    let rows = attack();
+    assert.ok(rows.length >= 4 && rows.length <= 9, `${fmt}: ${rows.length} men in the attack`);
+    assert.deepEqual(rows.map((r) => r.model), rows.map((r) => r.model).slice().sort((a, b) => b - a), `${fmt}: likeliest first before a ball is bowled`);
+    assert.equal(rows.filter((r) => r.isModel).length, 1);
+    assert.equal(rows.find((r) => r.isPick).j, m.need.model, `${fmt}: the man on offer is the model captain's own draw`);
+    assert.equal(g.bowlerSheet().reduce((a, r) => a + (parseInt(r.pct, 10) || 0), 0), 100, `${fmt}: the odds add up as written`);
+    assert.ok(rows.every((r) => !r.on), `${fmt}: nobody is bowling yet`);
+    // he chooses another man: the pick is his own from then on, and is kept with the match
+    const other = rows.find((r) => !r.isPick && !r.bar);
+    assert.equal(g.setPick(other.j), true);
+    assert.equal(g.picked, true);
+    assert.equal(G.Game.fromJSON(D, JSON.parse(JSON.stringify(g))).picked, true, `${fmt}: kept with the saved match`);
+    g.commit();
+    assert.equal(m.cur.bowler, other.j);
+    // the over under way: he is marked as the man bowling, and the men to come are the other side's order
+    rows = attack();
+    assert.deepEqual(rows.filter((r) => r.on).map((r) => r.j), [other.j]);
+    assert.equal(rows[0].j, other.j, `${fmt}: the men who have bowled lead the list`);
+    const come = g.toCome();
+    assert.deepEqual(come.map((r) => r.m), m.waiting());
+    assert.ok(come.length >= 8 && come[0].isDue && come.slice(1).every((r) => !r.isDue) && come.every((r) => r.model == null && !r.isPick && clean(r.short, 'name')));
+    assert.deepEqual(g.batterSheet().map((r) => r.m), come.map((r) => r.m), `${fmt}: with no wicket down the sheet is the men to come`);
+    // the over is bowled; a wicket on the way may ask for a batter, which the model's captain answers here
+    const mk = g.mark('over');
+    for (let i = 0; i < 60; i++) { if (m.need && m.need.what === 'bowler') break; if (m.need) g.autoDecide(); else if (g.tick(mk).stop) break; }
+    for (let i = 0; i < 20 && !(m.need && m.need.what === 'bowler'); i++) { if (m.need) g.autoDecide(); else g.tick(g.mark('ball')); }
+    assert.equal(m.need.what, 'bowler', `${fmt}: the next over is asked for`);
+    assert.equal(g.picked, false, `${fmt}: a new choice starts from the model's own pick again`);
+    rows = attack();
+    assert.equal(rows[0].j, other.j);
+    assert.equal(rows[0].bar, 'bowled the last over');
+    assert.equal(rows[0].pct, '', `${fmt}: no odds for a man who cannot bowl`);
+    const rest = rows.slice(1).filter((r) => !r.started);
+    assert.deepEqual(rest.map((r) => r.model), rest.map((r) => r.model).slice().sort((a, b) => b - a), `${fmt}: the rest by the captain's odds`);
+    assert.equal(g.bowlerSheet().reduce((a, r) => a + (parseInt(r.pct, 10) || 0), 0), 100);
+  }
+});
+
+test('a result is said in full on the scoreboard and in brief in the title line', () => {
+  for (const [fmt, mode] of [['t20', 'ipl'], ['odi', 'odi'], ['test', 'test']]) {
+    const D = load(fmt), cfg = G.newConfig(D, mode);
+    for (let s = 0; s < 6; s++) {
+      const g = G.Game.create(D, { ...cfg, id: `res-${fmt}-${s}`, user: 'none', first: s % 2 ? 'A' : 'B', toss: { how: 'set' }, seed: 500 + s }), mk = g.mark('match');
+      for (let i = 0; i < 6000 && !g.done; i++) g.tick(mk);
+      assert.ok(g.done, `${fmt} ${s}: the match ends`);
+      const full = clean(V.resultText(D, g.match), 'result'), brief = clean(V.resultText(D, g.match, true), 'brief result');
+      assert.ok(brief.length <= full.length && brief.length <= 44, `${fmt} ${s}: "${brief}"`);
+      const w = g.match.result && g.match.result.winner;
+      if (w === 'A' || w === 'B') {
+        const t = V.teamOf(D, g.match, w);
+        assert.ok(brief.includes(t.short) && full.includes(t.name), `${fmt} ${s}: "${brief}" / "${full}"`);
+        assert.match(brief, / won by (an innings and )?\d+( runs?| wickets?)?$|won the super over$/);
+      }
+    }
+  }
+});

@@ -28,11 +28,15 @@ export function Sheet({ title, onClose, children, search, onSearch, wide, foot }
     </div>`;
 }
 
-const TOK = (s) => (/W/.test(s) ? 'tw' : s === '6' ? 't6' : s === '4' ? 't4' : /wd|nb|b$/.test(s) ? 'tx' : '');
+export const TOK = (s) => (/W/.test(s) ? 'tw' : s === '6' ? 't6' : s === '4' ? 't4' : /wd|nb|b$/.test(s) ? 'tx' : '');
+/** one ball as the scorebook writes it */
+export function Tok({ s, fresh }) {
+  return html`<i class=${cx('ck-tok', TOK(s), fresh && 'new')} style="font-style:normal">${s === '.' ? '·' : s}</i>`;
+}
 /** the balls of an over as the scorebook writes them: 1 4 W . 2wd */
 export function Tokens({ list, fresh, ghost = 0 }) {
   return html`<span class="ck-toks" aria-label=${`This over: ${list.length ? list.join(' ') : 'no balls yet'}`}>
-    ${list.map((s, i) => html`<i key=${i} class=${cx('ck-tok', TOK(s), fresh && i === list.length - 1 && 'new')} style="font-style:normal">${s === '.' ? '·' : s}</i>`)}
+    ${list.map((s, i) => html`<${Tok} key=${i} s=${s} fresh=${fresh && i === list.length - 1} />`)}
     ${Array.from({ length: Math.max(0, ghost) }, (_, i) => html`<i key=${'g' + i} class="ck-tok ghost" aria-hidden="true"></i>`)}
   </span>`;
 }
