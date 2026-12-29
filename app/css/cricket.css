@@ -481,10 +481,14 @@
 @container ckchip (min-width: 128px) { .ck-bchip .x { display: inline; } }
 @container ckchip (max-width: 79px) { .ck-bchip .due + .hd { display: none; } }
 /* a long surname closes up a little so that it is read whole */
-.ck-bchip .n.long { font-size: 12px; letter-spacing: -.03em; }
-.ck-bchip .n.xl { font-size: 11px; letter-spacing: -.035em; }
-.ck-bchip .n.xxl { font-size: 10.5px; letter-spacing: -.04em; }
-.ck-bchip .n.long .ck-mdot, .ck-bchip .n.xl .ck-mdot, .ck-bchip .n.xxl .ck-mdot { margin-right: 3px; }
+/* a long name is set smaller only where the chip is too narrow for it: nine letters (.long), ten (.xl), eleven or more (.xxl) */
+.ck-bchip .n.xxl { font-size: 11.5px; letter-spacing: -.035em; }
+@container ckchip (max-width: 84px) {
+  .ck-bchip .n.long { font-size: 12px; letter-spacing: -.03em; }
+  .ck-bchip .n.xl { font-size: 11px; letter-spacing: -.035em; }
+  .ck-bchip .n.xxl { font-size: 10.5px; letter-spacing: -.04em; }
+  .ck-bchip .n.long .ck-mdot, .ck-bchip .n.xl .ck-mdot, .ck-bchip .n.xxl .ck-mdot { margin-right: 3px; }
+}
 .ck-bchip .f { line-height: 15px; }
 .ck-bchip .pb { grid-column: 1 / -1; grid-row: 3; display: block; height: 3px; border-radius: 2px; background: var(--line); margin-top: 4px; overflow: hidden; }
 .ck-bchip .pb i { display: block; height: 100%; border-radius: 2px; background: var(--ink-3); transition: width .25s var(--ease-out); }

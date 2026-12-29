@@ -1320,6 +1320,13 @@ test('cricket: on a phone the match fits the screen and the controls stay in rea
     // every man of the attack is on the screen at once, whole
     const men = await page.locator('button.ck-bchip').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.right), Math.round(r.width), Math.round(r.height)]; }));
     assert.ok(men.length >= 4 && men.every(([l, r, cw, ch]) => l >= 0 && r <= w && cw >= 60 && ch >= 44), `${w}px: ${JSON.stringify(men)}`);
+    // on a usual phone no name is cut short, and none is a family name that would not say who
+    if (w >= 360) {
+      const cut = await page.locator('button.ck-bchip .n').evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+      assert.deepEqual(cut, [], `${w}px: names cut short`);
+    }
+    const names = (await page.locator('button.ck-bchip .n').allTextContents()).map((t) => t.trim());
+    assert.ok(names.every((n) => n && !/^(Khan|Singh|Sharma|Ali|Kumar|Ahmed|Yadav|Patel|Shah|Deep|Sundar)$/.test(n)) && new Set(names).size === names.length, names.join(', '));
     // the tabs are in reach, whole, between the title and the dock; the first of them is the match itself
     const box = async (q) => page.locator(q).first().boundingBox();
     const tabs = await box('.ck-tabs'), dock = await box('.ckm-dock'), top = await box('.ckm-top');
