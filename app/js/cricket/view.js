@@ -1,7 +1,7 @@
 // What the page shows of a match, worked out from the engine's state: names, score lines, scorecards, commentary and
 // the numbers behind the charts. No DOM and no opinions: every figure here is either the scorebook or the model's.
 
-import { NC, WIDE, NOBALL, BYES, WICKET, RUNOUT, bl } from './engine.js';
+import { NC, WIDE, NOBALL, BYES, WICKET, RUNOUT, bl, phaseOf } from './engine.js';
 import { expected } from './explain.js';
 import * as data from './data.js';
 
@@ -140,7 +140,7 @@ export function phaseName(P, I) {
 // ---------------------------------------------------------------- scorecards
 export function scorecard(D, match, I) {
   const S = match.sides[I.bat], F = match.sides[I.fld];
-  const bat = I.order.filter((m) => I.batted[m]).map((m) => {
+  const bat = I.came.map((m) => {            // in the order they came in, which the model may have changed from the one listed
     const b = batterLine(D, match, I, m);
     b.how = b.out === 1 ? `out to ${b.by}` : (b.out === 2 ? 'run out' : (I.end || match.done ? 'not out' : 'batting'));
     return b;
@@ -218,16 +218,13 @@ export function manhattan(match) {
 }
 /** every stand of an innings: [{ wk, runs, balls, a, b, open }] */
 export function stands(D, match, I) {
-  const out = [];
-  let ps = 0, pl = 0;
-  const pair = [I.order[0], I.order[1]];
-  let nxt = 2;
+  const out = [], pair = [I.came[0], I.came[1]];
+  let ps = 0, pl = 0, nxt = 2;
   for (const [score, wk, legal, victim] of I.fow) {
     out.push({ wk, runs: score - ps, balls: legal - pl, a: shortName(D, match, I.bat, pair[0]), b: pair[1] == null ? '' : shortName(D, match, I.bat, pair[1]), open: false });
     ps = score; pl = legal;
     const at = pair.indexOf(victim);
-    if (nxt < I.order.length && I.batted[I.order[nxt]]) pair[at < 0 ? 0 : at] = I.order[nxt];
-    else pair[at < 0 ? 0 : at] = null;
+    pair[at < 0 ? 0 : at] = nxt < I.came.length ? I.came[nxt] : null;
     nxt++;
   }
   if (I.wk < I.allOut && pair[0] != null && pair[1] != null) out.push({ wk: I.wk + 1, runs: I.score - ps, balls: I.legal - pl, a: shortName(D, match, I.bat, pair[0]), b: shortName(D, match, I.bat, pair[1]), open: !I.end });
@@ -245,39 +242,63 @@ export function matchSummary(D, match) {
   });
 }
 
-/** the hidden draws of the day in plain numbers (for the X-ray and the end of the match) */
-export function hidden(match) {
-  const P = match.P, sh = match.sh;
-  if (!sh) return null;
-  if (P.isT20) {
-    const sd = Math.sqrt(P.shockSd * P.shockSd + P.shockInnSd * P.shockInnSd) || 1;
-    return { kind: 't20', match: sh.m, inn: sh.i.slice(), sd, z: sh.i.map((x) => x / sd), zMatch: P.shockSd ? sh.m / P.shockSd : 0 };
+// ---------------------------------------------------------------- the hidden day
+/** The four parts the hidden draws of a ball come in, as the engine hands them over (Match.dayParts). */
+export const DAY_PARTS = [
+  { key: 'whole', label: 'The match, the side, the innings', short: 'match and innings' },
+  { key: 'passage', label: 'The passage of play', short: 'passage of play' },
+  { key: 'bowler', label: 'The bowlers’ days and spells', short: 'bowlers' },
+  { key: 'batter', label: 'The batters’ days', short: 'batters' },
+];
+/** What hidden draws are worth on a ball with chances p: runs off it and wicket chance, all of them together and each
+    part's share of that. The chances are a softmax, so the ball without a draw is the ball with each outcome divided
+    by its share of the draw. The parts compound, so no part has a worth of its own: each is given its average over
+    every order in which the parts could be taken away (a Shapley value), and those add up to the whole exactly.
+    parts: lists of eleven log-odds, six at most. */
+export function dayWorth(P, p, parts) {
+  const n = parts.length, N = 1 << n, runs = new Float64Array(N), wk = new Float64Array(N), q = new Float64Array(NC);
+  for (let T = 0; T < N; T++) {             // the ball with only the parts in T left in it
+    let t = 0;
+    for (let c = 0; c < NC; c++) { let a = 0; for (let i = 0; i < n; i++) if (!(T >> i & 1)) a += parts[i][c]; q[c] = p[c] * Math.exp(-a); t += q[c]; }
+    if (!(t > 0)) return { all: { runs: 0, wicket: 0 }, parts: parts.map(() => ({ runs: 0, wicket: 0 })) };
+    for (let c = 0; c < NC; c++) q[c] /= t;
+    const e = expected(P, q);
+    runs[T] = e.runs; wk[T] = e.wicket;
   }
-  // Every draw is given in standard deviations of its own spread, so that +1 reads the same for runs and for wickets.
-  // A match has one pair of draws (runs, wickets), a Test another pair for each side, and every innings one more.
-  const Lm = P.Lm, Li = P.Li, Ls = P.Ls;
-  const sdr = Math.abs(Lm[0][0]) || 1, sdw = Math.hypot(Lm[1][0], Lm[1][1]) || 1;
-  const one = !Lm[1][1];                                      // runs and wickets ride on a single draw (ODIs)
-  const sdrI = Math.hypot(Lm[0][0], Li[0][0], Ls ? Ls[0][0] : 0) || 1, sdwI = Math.hypot(Lm[1][0], Lm[1][1], Li[1][0], Li[1][1], Ls ? Ls[1][0] : 0, Ls ? Ls[1][1] : 0) || 1;
-  const inn = match.innings.filter((I) => !I.sup).map((I) => ({ k: I.k, side: I.bat, er: I.er, ew: I.ew, zR: I.er / sdrI, zW: I.ew / sdwI }));
-  const side = sh.zs && Ls ? { sdR: Math.abs(Ls[0][0]) || 1, sdW: Math.hypot(Ls[1][0], Ls[1][1]) || 1 } : null;
-  const sides = side ? { A: { zR: sh.zs.A[0] / side.sdR, zW: sh.zs.A[1] / side.sdW }, B: { zR: sh.zs.B[0] / side.sdR, zW: sh.zs.B[1] / side.sdW }, widerW: side.sdW > sdw, widerR: side.sdR > sdr } : null;
-  // what one standard deviation of the match draw does to the odds against a dot ball
-  const lift = { runs: Math.exp(sdr) - 1, wicket: Math.exp(one ? Math.abs(Lm[1][0]) : sdw) - 1, wicketUp: Lm[1][0] >= 0 };
-  return { kind: 'intl', one, zr: sh.zr, zw: sh.zw, zR: sh.zr / sdr, zW: sh.zw / sdw, sides, inn, lift, avail: P.isTest ? match.avail : null };
+  const fact = [1, 1, 2, 6, 24, 120, 720], out = parts.map(() => ({ runs: 0, wicket: 0 }));
+  for (let i = 0; i < n; i++) for (let T = 0; T < N; T++) {
+    if (T >> i & 1) continue;
+    let size = 0; for (let k = 0; k < n; k++) size += T >> k & 1;
+    const w = fact[size] * fact[n - size - 1] / fact[n];
+    out[i].runs += w * (runs[T | 1 << i] - runs[T]); out[i].wicket += w * (wk[T | 1 << i] - wk[T]);
+  }
+  return { all: { runs: runs[N - 1] - runs[0], wicket: wk[N - 1] - wk[0] }, parts: out };
 }
-/** what a hidden draw is worth on the next ball: runs a ball and wicket chance with it, and without */
+/** the draws that belong to no one ball: in a Test the overs the weather will allow, and what the toss is taken to have been */
+export function hidden(match) {
+  const P = match.P;
+  return { avail: P.isTest ? match.avail : null, availSet: P.isTest && match.setup.overs != null, chose: match.chose, tossTold: !!match.setup.toss };
+}
+/** what the hidden draws are worth on the ball about to be bowled: { all: {runs, wicket}, parts: [4 of the same] } */
 export function dayEffect(match) {
-  const I = match.cur, P = match.P;
+  const I = match.cur;
   if (!I || I.end || I.stk < 0 || I.bowler < 0) return null;
-  const lg = match.logits(I, I.stk, I.bowler, I.ovAdd, new Float64Array(NC)), a = new Float64Array(NC), b = new Float64Array(NC);
-  const sm = (v, out) => { let mx = -1e9, t = 0; for (let c = 0; c < NC; c++) if (v[c] > mx) mx = v[c]; for (let c = 0; c < NC; c++) { out[c] = Math.exp(v[c] - mx); t += out[c]; } for (let c = 0; c < NC; c++) out[c] /= t; return out; };
-  sm(lg, a);
-  const off = new Float64Array(NC);
-  for (let c = 0; c < NC; c++) off[c] = lg[c] - (P.isT20 ? (I.shockOn ? I.zs * P.shockDir[c] : 0) : I.shock[c]);
-  if (I.free && !P.isTest) off[WICKET] = -50;
-  sm(off, b);
-  const withIt = expected(P, a), without = expected(P, b);
-  return { runs: withIt.runs - without.runs, wicket: withIt.wicket - without.wicket, withIt, without };
+  return dayWorth(match.P, match.probs(), match.dayParts(I, I.stk, I.bowler));
+}
+
+// ---------------------------------------------------------------- the model's captain
+/** how a bowler stands as the over begins: 'new' to the attack, 'on' (he bowled the over before last from this end,
+    with the length of the spell), or 'back' after a rest of so many overs */
+export function bowlerState(match, I, j) {
+  if (!I.bOvers[j]) return { state: 'new', text: 'yet to bowl' };
+  const gap = I.o - I.bSeen[j];
+  if (gap === 0) return { state: 'on', spell: I.bL[j], text: 'bowling now' };
+  if (gap === 2) return { state: 'on', spell: I.bL[j], text: `${plural(I.bL[j], 'over')} into his spell` };
+  return { state: 'back', gap, text: gap <= 1 ? 'bowled the last over' : `${gap - 1} ${gap - 1 === 1 ? 'over' : 'overs'} since his last` };
+}
+/** a man's usual share of the overs of the phase the innings is in, as the model's captain has it (0 to 1), or null */
+export function usualShare(match, I, j) {
+  const F = match.sides[I.fld], k = F.plan.men.indexOf(j);
+  return F.att && k >= 0 ? F.att.share[phaseOf(match.P, I.o, I.maxOvers)][k] : null;
 }
 void other;

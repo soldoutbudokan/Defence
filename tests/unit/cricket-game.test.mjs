@@ -38,16 +38,21 @@ test('every mode has sides, grounds and a level to play at', () => {
 });
 
 test('the bowling plan laid for an eleven is the plan the pipeline lays', () => {
-  for (const fmt of ['t20', 'odi']) {
-    const D = load(fmt);
-    let same = 0, n = 0;
+  // the game file keeps each man's usual overs to three places, so a rebuilt figure can sit one rounding step from the published one
+  const STEP = { t20: 0, odi: 0.1001, test: 0.5001 };
+  for (const fmt of ['t20', 'odi', 'test']) {
+    const D = load(fmt), keys = data.FORMAT[fmt].planKeys;
+    let n = 0, exact = 0;
     for (const t of D.game.teams.filter((x) => !x.picked)) for (const key of Object.keys(t.lineups)) {
-      const L = data.lineupOf(D, t, key), plan = data.autoPlan(D, t, L.order, L.impact).plan;
-      const norm = (p) => JSON.stringify(p.map((x) => [x.id, x.pp, x.mid, x.death]).sort());
-      n++; if (norm(plan) === norm(L.plan)) same++;
+      const L = data.lineupOf(D, t, key), plan = data.autoPlan(D, t, L.order, L.impact).plan, where = `${fmt} ${t.name} ${key}`;
+      assert.deepEqual(plan.map((x) => x.id).sort(), L.plan.map((x) => x.id).sort(), `${where}: the same men`);
+      let far = 0;
+      for (const x of L.plan) { const y = plan.find((q) => q.id === x.id); for (const k of keys) far = Math.max(far, Math.abs(x[k] - y[k])); }
+      assert.ok(far <= STEP[fmt], `${where}: ${far.toFixed(3)} from the published plan`);
+      n++; if (far === 0) exact++;
     }
-    assert.ok(same / n > 0.9, `${fmt}: ${same} of ${n} published plans reproduced`);
-    if (fmt === 't20') assert.equal(same, n, 'every IPL plan');
+    assert.ok(n >= 10, `${fmt}: ${n} plans`);
+    if (fmt === 't20') assert.equal(exact, n, 'every IPL plan to the last figure');
   }
   // an eleven with too few bowlers still gets through its overs
   const D = load('t20'), t = D.game.teams[0], L = data.lineupOf(D, t, 'default'), batters = t.squad.filter((s) => !s.use || s.use[0] + s.use[1] + s.use[2] < 0.2).map((s) => s.id).slice(0, 9);
@@ -62,15 +67,15 @@ test('a rebuilt league level gives the runs and wickets the model publishes for 
     for (let seed = 1; seed <= 240; seed++) {
       const a = ipl[seed % ipl.length], b = ipl[(seed * 3 + 1) % ipl.length];
       if (a === b) continue;
-      const side = (t) => ({ name: t.name, order: t.lineups.default.order, plan: t.lineups.default.plan, schedule: t.lineups.default.schedule });
+      const side = (t) => ({ name: t.name, order: t.lineups.default.order, plan: t.lineups.default.plan });
       const m = new Match(D.P, { A: side(a), B: side(b), first: 'A', seed, venue: null, env }).start();
       while (!m.done) m.ball();
       for (const I of m.innings) if (!I.sup) { runs += I.score; legal += I.legal; wk += I.bWk.reduce((x, y) => x + y, 0); }
     }
     return [6 * runs / legal, 100 * wk / legal];
   };
-  const base = run('IPL|2026');
-  for (const key of ['BBL|2025/26', 'SMA|2024/25', 'IPT|2026']) {
+  const base = run(D.game.rebuilt.base);
+  for (const key of ['BBL|2026/27', 'SMA|2026/27', 'IPT|2026']) {
     const e = comp.envs.find((x) => x.key === key), got = run(key);
     assert.ok(e && e.approx && D.raw.env_rebuilt[key], key);
     const wantR = e.rpo / D.game.rebuilt.ipl[0], wantW = e.wkt / D.game.rebuilt.ipl[1];
@@ -94,27 +99,41 @@ function playThrough(mode, seed, user) {
   let g = G.Game.create(D, cfg);
   const kinds = G.STEPS[mode.fmt].map((x) => x[0]).filter((k) => k !== 'match');
   let guard = 0, shown = 0, reloaded = 0;
+  const seen = { batter: 0, declare: 0, odds: 0 };
   while (!g.done) {
     assert.ok(++guard < 5000, 'the match did not end');
     const m = g.match;
-    if (g.need && g.need.what === 'followon') { g.followOn(rnd(2) === 1); continue; }
+    if (g.need && g.need.what === 'followon') { assert.equal(typeof g.need.model, 'boolean'); g.followOn(rnd(2) === 1); continue; }
+    if (g.need && g.need.what === 'declare') { assert.ok(g.need.p > 0); seen.declare++; if (rnd(2)) { assert.ok(g.declare()); } else { assert.ok(g.batOn()); assert.ok(!g.need || g.need.what !== 'declare'); } continue; }
+    if (g.need && g.need.what === 'batter') {
+      const sheet = g.batterSheet();
+      seen.batter++;
+      assert.ok(sheet.length >= 2 && sheet.filter((r) => r.isPick).length === 1 && sheet.filter((r) => r.isModel).length === 1 && sheet[0].isDue, 'the men waiting, one of them offered');
+      assert.ok(sheet.find((r) => r.isPick).isModel, 'the man offered is the model\'s');
+      for (const r of sheet) { clean(r.name, 'batter'); if (r.model != null) seen.odds++; }
+      if (sheet[0].model != null) assert.ok(Math.abs(sheet.reduce((a, r) => a + r.model, 0) - 1) < 1e-9, 'the chances of the men waiting add up');
+      if (rnd(3) === 0) assert.ok(g.setPick(sheet[rnd(sheet.length)].m));
+      assert.equal(g.setPick(-1), false);
+    }
     if (g.need && g.need.what === 'bowler') {
       const sheet = g.bowlerSheet(), ok = sheet.filter((r) => !r.bar);
       assert.ok(ok.length > 0); assert.ok(sheet.some((r) => r.isPick), 'a bowler is always offered');
+      assert.ok(sheet.find((r) => r.isPick).isModel, 'the bowler offered is the one the model\'s captain is about to name');
+      assert.ok(Math.abs(sheet.reduce((a, r) => a + r.model, 0) - 1) < 1e-9, 'the captain\'s chances add up');
+      for (const r of sheet) { clean(r.state.text, 'how he stands'); if (r.usual) assert.ok(r.share >= 0 && r.share <= 1); }
       for (const r of sheet) { clean(r.name, 'bowler'); for (const v of r.vs) assert.ok(v.runs > 0 && v.runs < 4 && v.wicket > 0 && v.wicket < 0.6, `${r.name} v ${v.short}: ${v.runs} ${v.wicket}`); }
       if (rnd(3) === 0) assert.ok(g.setPick(ok[rnd(ok.length)].j));
       assert.equal(g.setPick(-1), false);
     }
     if (g.canDeclare() && m.cur.score > 250 && rnd(40) === 0) { assert.ok(g.declare()); continue; }
-    if (m.cur && rnd(25) === 0) { const w = m.waiting(); if (w.length > 1) { g.promote(w[w.length - 1]); assert.equal(m.waiting()[0], w[w.length - 1]); } }
     // what the page would draw before the ball
-    if (m.cur && m.cur.bowler >= 0 && shown++ % 5 === 0) {
+    if (m.cur && m.cur.bowler >= 0 && m.cur.stk >= 0 && shown++ % 5 === 0) {
       const ex = explain(m), p = m.probs();
       assert.ok(Math.abs(V.showProbs(p).reduce((a, b) => a + b, 0) - 1) < 1e-9);
       assert.ok(ex.groups.length >= 5); for (const gr of ex.groups) { clean(gr.label, 'group'); for (const t of gr.terms) { clean(t.label, 'term'); clean(t.short, 'term in short'); assert.ok(t.short.length <= t.label.length + 2, `${t.short} | ${t.label}`); } assert.ok(Number.isFinite(gr.runs) && Number.isFinite(gr.wicket)); }
       const c = V.crease(D, m); assert.ok(c.men.length === 2 && c.men[0].settled.frac >= 0 && c.men[0].settled.frac <= 1); clean(c.phase, 'phase'); clean(c.men[0].settled.text, 'settled');
       const s = V.situation(D, m, { xray: rnd(2) === 1 }); clean(s.head, 'situation'); clean(s.tail, 'situation tail');
-      const d = V.dayEffect(m); assert.ok(d && Number.isFinite(d.runs) && Math.abs(d.runs) < 1);
+      const d = V.dayEffect(m); assert.ok(d && Number.isFinite(d.all.runs) && Math.abs(d.all.runs) < 2 && d.parts.length === V.DAY_PARTS.length);
     }
     const mark = g.mark(kinds[rnd(kinds.length)]);
     let steps = 0;
@@ -139,12 +158,15 @@ function playThrough(mode, seed, user) {
       g = again; reloaded++;
     }
   }
-  return { D, g };
+  return { D, g, seen };
 }
 
 test('a captain\'s match in every mode: decisions, commentary, scorecards and the story of the match', () => {
+  const met = { batter: 0, declare: 0, odds: 0 };
   for (const mode of data.MODES) for (const [seed, user] of [[1, 'A'], [2, 'B'], [3, 'both'], [4, 'none']]) {
-    const { D, g } = playThrough(mode, seed + (mode.id.length * 7), user), m = g.match, where = `${mode.id} ${user}`;
+    const { D, g, seen } = playThrough(mode, seed + (mode.id.length * 7), user), m = g.match, where = `${mode.id} ${user}`;
+    for (const k of Object.keys(met)) met[k] += seen[k];
+    if (user === 'none') assert.equal(seen.batter, 0, 'nobody is asked anything in a match the model plays');
     assert.ok(m.done && m.result, where);
     clean(V.resultText(D, m), 'result'); clean(g.summary().text, 'summary');
     const last = g.feed[g.feed.length - 1];
@@ -166,7 +188,12 @@ test('a captain\'s match in every mode: decisions, commentary, scorecards and th
     const worms = V.worms(m), bars = V.manhattan(m);
     worms.forEach((w, i) => { const I = m.innings.filter((x) => !x.sup)[i]; assert.equal(w.pts[w.pts.length - 1].s, I.score); for (let k = 1; k < w.pts.length; k++) assert.ok(w.pts[k].o > w.pts[k - 1].o && w.pts[k].s >= w.pts[k - 1].s, `${where}: the worm runs forwards`); });
     bars.forEach((b, i) => assert.equal(b.bars.reduce((a, x) => a + x.r, 0), m.innings.filter((x) => !x.sup)[i].score));
-    const h = V.hidden(m); assert.ok(h && (h.kind === 't20' ? h.inn.length === 2 : h.inn.length === m.innings.length));
+    const h = V.hidden(m); assert.equal(h.avail != null, mode.fmt === 'test'); if (mode.fmt === 'test') assert.ok(h.avail > 0 && h.avail <= 450);
+    // every man sent in is in the book once, and what the commentary says of the choices is whole
+    for (const it of g.feed) {
+      if (it.t === 'in') { assert.ok(it.p == null || (it.p > 0 && it.p <= 1), `${where}: ${JSON.stringify(it)}`); if (it.due != null) assert.notEqual(it.due, it.m); }
+      if (it.t === 'ov') assert.ok(it.p == null || (it.p >= 0 && it.p <= 1.0000001), `${where}: ${JSON.stringify(it)}`);
+    }
     // the story has a point to forecast at the start and they come in order
     assert.ok(g.snaps.length > 3 && g.snaps[0].x === 0, where);
     for (let k = 1; k < g.snaps.length; k++) assert.ok(g.snaps[k].x > g.snaps[k - 1].x, `${where}: forecast points in order`);
@@ -174,16 +201,26 @@ test('a captain\'s match in every mode: decisions, commentary, scorecards and th
     assert.ok(g.hist.length === 2 && g.hist[0].x === g.snaps[1].x);
     for (const it of g.feed) if (it.t === 'ov' && it.model != null) assert.notEqual(it.model, it.j);
   }
+  assert.ok(met.batter > 10 && met.odds > 10, `decisions met: ${JSON.stringify(met)}`);
   void NC;
 });
 
 test('the toss can be weighed both ways, and the same seed gives the same day', () => {
-  const D = load('t20'), cfg = G.newConfig(D, 'ipl'), st = G.tossStates(D, cfg);
+  const D = load('t20'), cfg = G.newConfig(D, 'ipl'), st = G.tossStates(D, cfg, 'A');
   const a = Match.fromJSON(D.P, st.A), b = Match.fromJSON(D.P, st.B);
   assert.equal(a.cur.bat, 'A'); assert.equal(b.cur.bat, 'B'); assert.equal(a.need, null);
+  assert.equal(G.tossHabit(D, cfg), null, 'the T20 model has no figure for what captains do at the toss');
   const g1 = G.Game.create(D, cfg), g2 = G.Game.create(D, { ...cfg });
-  assert.deepEqual(g1.match.sh, g2.match.sh);
-  assert.notDeepEqual(G.Game.create(D, { ...cfg, seed: cfg.seed + 1 }).match.sh, g1.match.sh);
+  assert.deepEqual(g1.match.sw, g2.match.sw);
+  assert.notDeepEqual(G.Game.create(D, { ...cfg, seed: cfg.seed + 1 }).match.sw, g1.match.sw);
+  // a Test: the model knows what captains who win the toss do in each country, and what having chosen is worth
+  const T = load('test'), tc = G.newConfig(T, 'test'), hab = G.tossHabit(T, tc);
+  assert.ok(hab.p > 0.05 && hab.p < 0.98 && typeof hab.bat === 'boolean');
+  assert.deepEqual(G.tossHabit(T, tc), hab, 'the same seed makes the same call');
+  const ts = G.tossStates(T, tc, 'B');
+  assert.equal(Match.fromJSON(T.P, ts.A).chose, 0, 'A bat first because B, who won the toss, put them in');
+  assert.equal(Match.fromJSON(T.P, ts.B).chose, 1, 'B bat first because they chose to');
+  assert.equal(G.Game.create(T, { ...tc, first: 'A', toss: { how: 'coin', won: 'A', chose: 'bat' } }).match.chose, 1);
   // the user fields first by default here? either way a bowler is asked for only of the user's side
   for (const first of ['A', 'B']) { const g = G.Game.create(D, { ...cfg, first }); assert.equal(!!g.need, first === 'B'); if (g.need) assert.equal(g.need.side, 'A'); }
   const g = G.Game.create(D, { ...cfg, first: 'B' });
@@ -211,47 +248,100 @@ test('the chances of each result are whole percentages that add up to 100', () =
   assert.equal(V.shares({ A: 0.6, B: 0.398, draw: 0.002 }).mid, '<1%');
 });
 
-test('while the captain skips ahead in a Test, the model\'s captain declares for him', () => {
+test('a declaration is the captain\'s own call: a skip stops and asks, and only playing the match out takes it for him', () => {
   const D = load('test'), base = G.newConfig(D, 'test');
-  let declared = 0, top = 0;
+  let stopped = 0, taken = 0, top = 0;
   for (let i = 0; i < 40; i++) {
-    const g = G.Game.create(D, { ...base, user: 'A', first: 'A', toss: { how: 'set' }, seed: (5000 + i * 7919) >>> 0 });
+    const seed = (5000 + i * 7919) >>> 0;
+    // a skip to the end of the innings: when the model's captain would call them in, it stops there and asks
+    const g = G.Game.create(D, { ...base, user: 'A', first: 'A', toss: { how: 'set' }, seed });
     assert.equal(g.match.ctl.A.declare, 'manual');
     const mk = g.mark('innings'); let n = 0;
     while (!g.tick(mk).stop) assert.ok(++n < 200000);
     const I = g.match.innings[0];
-    if (I.end === 'declared') { declared++; assert.ok(g.feed.some((x) => x.t === 'dec' && x.k === 1 && !x.manual), 'the commentary says whose call it was'); }
+    if (g.need && g.need.what === 'declare') {
+      stopped++;
+      assert.ok(!I.end, 'the innings is still going: nothing was declared for him');
+      assert.equal(g.tick(g.mark('day')).stop, true, 'no skip goes past the question');
+      assert.equal(g.need.what, 'declare');
+    } else assert.ok(I.end && I.end !== 'declared', `the innings ended ${I.end} with no question asked`);
     top = Math.max(top, I.score);
-    assert.equal(g.match.ctl.A.declare, 'manual', 'the decision is his again afterwards');
+    // the same match played out to its end: there the model's captain declares for him, and the book says so
+    const h = G.Game.create(D, { ...base, user: 'A', first: 'A', toss: { how: 'set' }, seed });
+    const all = h.mark('match'), said = new Set(); n = 0;
+    // (the commentary keeps only its latest few hundred lines, so it is read as the match goes)
+    for (let read = 0; ;) {
+      const r = h.tick(all), F = h.feed;
+      for (let q = F.length - 1; q >= 0 && F[q].id > read; q--) if (F[q].t === 'dec' && F[q].bat === 'A' && !F[q].manual && F[q].p > 0) said.add(F[q].k);
+      read = F.length ? F[F.length - 1].id : read;
+      if (r.stop) break;
+      assert.ok(++n < 400000);
+    }
+    assert.ok(h.done);
+    for (const J of h.match.innings) if (J.bat === 'A' && J.end === 'declared') { taken++; assert.ok(said.has(J.k), 'the commentary says whose call it was'); }
+    assert.equal(h.match.ctl.A.declare, 'manual', 'the decision is his again afterwards');
   }
-  assert.ok(declared >= 3, `declared ${declared} of 40`);
+  assert.ok(stopped >= 3, `stopped to ask in ${stopped} of 40 first innings`);
+  assert.ok(taken >= 3, `declared for him ${taken} times in 40 matches played out`);
   assert.ok(top < 1100, `largest first innings ${top}`);
-  // ball by ball the decision stays with him: nothing is declared unless he says so
-  const g = G.Game.create(D, { ...base, user: 'A', first: 'A', toss: { how: 'set' }, seed: 630601 });
-  for (let o = 0; o < 260 && g.match.cur.k === 1 && !g.match.cur.end; o++) { const mk = g.mark('over'); let n = 0; while (!g.tick(mk).stop) assert.ok(++n < 40); }
-  assert.ok(g.match.innings[0].end !== 'declared');
+  // ball by ball the decision stays with him. When the model's captain would declare he is told so, once an innings:
+  // he can bat on (and is not asked again) or declare (and the book says the model's captain agreed)
+  let asked = 0, batOn = 0, went = 0;
+  for (let i = 0; i < 30 && !(batOn && went); i++) {
+    const g = G.Game.create(D, { ...base, user: 'A', first: 'A', toss: { how: 'set' }, seed: (630601 + i * 7907) >>> 0 });
+    let mine = 0;
+    for (let o = 0; o < 400 && g.match.cur && g.match.cur.k === 1 && !g.match.cur.end; o++) {
+      if (g.need && g.need.what === 'declare') {
+        asked++; mine++;
+        assert.equal(g.tick(g.mark('over')).stop, true, 'an over cannot be bowled past the question');
+        assert.equal(g.need.what, 'declare'); assert.ok(g.need.p > 0 && g.need.p <= 1);
+        if (!batOn) { assert.ok(g.batOn()); batOn++; assert.ok(g.feed.some((x) => x.t === 'baton' && x.k === 1)); }
+        else {
+          assert.ok(g.declare()); went++;
+          const it = g.feed.find((x) => x.t === 'dec' && x.k === 1);
+          assert.ok(it && it.manual && it.agreed && it.p > 0, JSON.stringify(it));
+          assert.equal(g.match.innings[0].end, 'declared');
+          break;
+        }
+      }
+      const mk = g.mark('over'); let n = 0; while (!g.tick(mk).stop) assert.ok(++n < 40);
+    }
+    assert.ok(mine <= 1, `asked ${mine} times in one innings`);
+    if (!mine) assert.ok(g.match.innings[0].end !== 'declared', 'nothing is declared unless he says so');
+  }
+  assert.ok(batOn && went, `asked ${asked} times over the matches tried`);
 });
 
-test('what the hidden day was worth is added up ball by ball, and is kept with the match', () => {
+test('what the hidden day was worth is added up ball by ball, part by part, and is kept with the match', () => {
   for (const [fmt, mode] of [['t20', 'ipl'], ['odi', 'odi'], ['test', 'test']]) {
     const D = load(fmt);
     let agree = 0, judged = 0;
     for (const seed of [5, 6, 7, 8, 9, 10]) {
       const g = G.Game.create(D, { ...G.newConfig(D, mode, null), user: 'none', first: 'A', toss: { how: 'set' }, seed: seed * 104729 });
+      // the first ball of each innings as a yardstick: what the match's, the side's and the innings' draws are worth on it
+      const first = {};
       const mark = g.mark('match');
-      for (let guard = 0; !g.done && guard < 400000; guard++) { const r = g.tick(mark); if (r.stop && g.need) g.autoDecide(); }
+      for (let guard = 0; !g.done && guard < 400000; guard++) {
+        const I = g.match.cur;
+        if (I && !I.sup && first[I.k] == null && I.bowler >= 0) first[I.k] = V.dayEffect(g.match).parts[0].runs;
+        const r = g.tick(mark); if (r.stop && g.need) g.autoDecide();
+      }
       assert.ok(g.done, `${fmt} ${seed} finished`);
-      const w = g.dayWorth(), h = V.hidden(g.match), inns = g.match.innings.filter((I) => !I.sup);
+      const w = g.dayRows(), inns = g.match.innings.filter((I) => !I.sup);
       assert.equal(w.length, inns.length);
       w.forEach((r, i) => {
         assert.ok(r.n >= inns[i].legal && Number.isFinite(r.runs) && Number.isFinite(r.wk), `${fmt}: ${JSON.stringify(r)}`);
+        assert.equal(r.parts.length, V.DAY_PARTS.length);
         clean(r.label, 'innings label');
-        // a draw that lifts scoring adds runs; one that damps it takes them away
-        const z = h.kind === 't20' ? h.z[i] : h.inn[i].zR;
-        if (Math.abs(z) > 0.5) { judged++; if (Math.sign(z) === Math.sign(r.runs)) agree++; }
+        // each part is given its share of the whole, so the parts add up
+        const sum = r.parts.reduce((a, x) => a + x[0], 0), sumW = r.parts.reduce((a, x) => a + x[1], 0);
+        assert.ok(Math.abs(sum - r.runs) < 1e-6 && Math.abs(sumW - r.wk) < 1e-6, `${fmt} ${seed}: parts ${sum} against ${r.runs}`);
+        // a draw that lifts scoring on the first ball of an innings goes on lifting it, and one that damps it goes on damping
+        const z = first[inns[i].k];
+        if (Math.abs(z) > 0.03) { judged++; if (Math.sign(z) === Math.sign(r.parts[0][0])) agree++; }
       });
       const again = G.Game.fromJSON(D, JSON.parse(JSON.stringify(g)));
-      assert.deepEqual(again.dayWorth(), w, `${fmt}: kept with the saved match`);
+      assert.deepEqual(again.dayRows(), w, `${fmt}: kept with the saved match`);
     }
     assert.ok(judged >= 4 && agree >= judged - 1, `${fmt}: the sign of the day's worth follows the draw (${agree} of ${judged})`);
   }

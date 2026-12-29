@@ -14,16 +14,16 @@
 //   - national sides: an eleven for every country with enough current players in the model's pool, picked by the
 //     model's own published value of each player (see `modelEleven`);
 //   - the level of other leagues: the model publishes, for each league, the runs an over and the wickets per 100
-//     balls that IPL deliveries would yield at that league's level. `leagueLevels` finds the shift of the IPL 2026
+//     balls that IPL deliveries would yield at that league's level. `leagueLevels` finds the shift of the latest IPL
 //     level that gives those two figures (see there). It is a two-number reading of a ten-number term.
 
-import { readFileSync, writeFileSync, mkdirSync, existsSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepare, Match, NC, WIDE, NOBALL, WICKET, RUNOUT } from '../app/js/cricket/engine.js';
-import { integerPlan } from '../app/js/cricket/data.js';
+import { planOf } from '../app/js/cricket/data.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -40,6 +40,7 @@ const r3 = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 1000) / 100
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 /** '2026-12-19' as '19 December 2026' */
 const day = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : String(d || ''); };
+const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5);
 
 if (!existsSync(join(FROM, 'docs', 'models', 'ipl', 'data', 'sim_params.json'))) {
   console.error(`No BeatingAnything checkout at ${FROM} (pass --from <path>).`);
@@ -67,6 +68,16 @@ function copyParams(fmt, dir, file = 'sim_params.json') {
   return { file: `${fmt}.params.json`, from: `docs/models/${dir}/data/${file}`, sha256: sha(buf), bytes: buf.length };
 }
 const venueStats = (v, keys) => { const o = {}; for (const [k, src] of keys) if (v[src] != null) o[k] = r3(v[src]); return o; };
+/** what the model is made of, for the game's own account of it: which optional tables and swings a parameter file has */
+function partsOf(sp) {
+  const has = (k) => sp[k] != null && (!Array.isArray(sp[k]) || sp[k].length > 0);
+  return {
+    tables: ['since', 'pair', 'farm', 'had', 'mark', 'fresh', 'spin_ov', 'free_hit', 'last_ball', 'chase_w', 'stumps', 'setup', 'toss', 'own', 'night', 'env_spin', 'ha'].filter(has),
+    swings: Object.fromEntries(Object.entries(sp.swings || {}).map(([k, v]) => [k, v.length])),
+    captain: sp.captain ? Object.keys(sp.captain).length : 0, next: sp.next ? Object.keys(sp.next.weights).length : 0,
+    declare: !!(sp.flow && sp.flow.declare), lost: !!(sp.extras && sp.extras.lost), strike: !!(sp.extras && sp.extras.strike),
+  };
+}
 
 // ---------------------------------------------------------------- T20 (the IPL export; the fit is all men's T20)
 {
@@ -89,12 +100,20 @@ const venueStats = (v, keys) => { const o = {}; for (const [k, src] of keys) if 
       v: r1(p.varp_runs), last: p.last_played || null,
     };
   }
-  const T = teams.teams.map((t) => ({
-    name: t.name, short: t.short, comp: 'IPL', home: t.home_venue || null,
-    lineups: { default: { order: t.order.slice(0, 11), impact: t.impact_player || null, plan: t.plan, schedule: t.schedule, basis: `IPL ${t.season}: the twelve most used, later matches weighted more.` } },
-    squad: t.squad.map((s) => ({ id: s.id, n: s.name, apps: s.apps, pos: r1(s.bat_pos), use: [r2(s.ov_pp), r2(s.ov_mid), r2(s.ov_death)], rated: s.in_pool ? 1 : 0, os: s.overseas ? 1 : 0 })),
-    rank: t.rating && t.rating.rank,
-  }));
+  // An IPL side as the model projects it for the day after the season's last match (models/ipl/process.py): its twelve,
+  // their order, and the overs each man usually bowls in each phase, which is what the model's captain goes by.
+  const T = teams.teams.map((t) => {
+    const usual = {};
+    for (const x of t.attack || []) usual[x.id] = x.usual;
+    return {
+      name: t.name, short: t.short, comp: 'IPL', home: t.home_venue || null,
+      lineups: { default: { order: t.order.slice(0, 11), impact: t.impact_player || null, plan: (t.attack || []).map((x) => ({ id: x.id, pp: x.usual[0], mid: x.usual[1], death: x.usual[2] })),
+        basis: `The twelve the model expects after IPL ${t.season}: the men picked most, the latest matches counting most.` } },
+      // a man's usual overs: the model's own projection where it has one (the attack), else his overs a match for the side this season
+      squad: t.squad.map((s) => ({ id: s.id, n: s.name, apps: s.apps, pos: r1(s.bat_pos), use: (usual[s.id] || [s.ov_pp, s.ov_mid, s.ov_death]).map(r3), rated: s.in_pool ? 1 : 0, os: s.overseas ? 1 : 0 })),
+      rank: t.rating && t.rating.rank,
+    };
+  });
   const V = venues.venues.filter((v) => sp.venues[v.venue]).map((v) => ({
     id: v.venue, name: v.name, city: v.city || null, n: v.matches, ipl: v.ipl_matches || 0, last: v.last_match || null,
     m: venueStats(v, [['rpo', 'all_rpo_mult'], ['wpo', 'all_wpo_mult'], ['six', 'all_spo_mult'], ['spin_rpo', 'spin_rpo_mult'], ['spin_wpo', 'spin_wpo_mult'], ['pace_rpo', 'pace_rpo_mult'], ['pace_wpo', 'pace_wpo_mult'], ['i2_rpo', 'inn2_rpo_mult']]),
@@ -157,33 +176,28 @@ const venueStats = (v, keys) => { const o = {}; for (const [k, src] of keys) if 
   function nationalSide(name, short, cands, order, basis) {
     const byId = {};
     for (const p of cands) byId[p.id] = p;
-    const use = (p) => { const o = p.overs_per_match_career || 0, m = (p.bowl && p.bowl.phase_mix) || [0, 0, 0]; return [r2(o * m[0]), r2(o * m[1]), r2(o * m[2])]; };
-    const q = order.map((id) => byId[id]).filter((p) => (p.overs_per_match_career || 0) > 0.2).sort((x, y) => y.overs_per_match_career - x.overs_per_match_career).slice(0, 7).map((p) => [p.id, use(p)]);
-    const plan = integerPlan(q, { total: 20, cap: 4, targets: [6, 9, 5], phCaps: [3, 4, 3] });
+    // what a man usually bowls: his overs a match over his career, by the phases he bowls them in
+    const use = (p) => { const o = p.overs_per_match_career || 0, m = (p.bowl && p.bowl.phase_mix) || [0, 0, 0]; return [r3(o * m[0]), r3(o * m[1]), r3(o * m[2])]; };
+    const plan = planOf('t20', order.map((id) => [id, use(byId[id])]));
     const squad = cands.slice().sort((x, y) => (y.varp_runs || 0) - (x.varp_runs || 0)).slice(0, 30)
       .map((p) => ({ id: p.id, n: p.name, apps: null, pos: r1(p.bat_pos_career), use: use(p), rated: 1, os: 0, v: r1(p.varp_runs) }));
     for (const id of order) if (!squad.some((x) => x.id === id)) { const p = byId[id]; squad.push({ id: p.id, n: p.name, apps: null, pos: r1(p.bat_pos_career), use: use(p), rated: 1, os: 0, v: r1(p.varp_runs) }); }
-    return { name, short, comp: 'T20I', home: null, lineups: { default: { order, impact: null, plan, schedule: null, basis, label: "The model's eleven" } }, squad, rank: null, picked: true };
+    return { name, short, comp: 'T20I', home: null, lineups: { default: { order, impact: null, plan, basis, label: "The model's eleven" } }, squad, rank: null, picked: true };
   }
 
   // ---- the level of other leagues, rebuilt from the two figures the model publishes for each
   const base = sp.default_env, levels = leagueLevels();
   function leagueLevels() {
-    const P = prepare(sp), specs = T.map((t) => ({ name: t.name, order: t.lineups.default.order, plan: t.lineups.default.plan, schedule: t.lineups.default.schedule, home: t.home }));
-    // a reference sample: every ball of 180 simulated IPL matches (every side at home to every other, twice), as log-odds without the day's draw
+    const P = prepare(sp), specs = T.map((t) => ({ name: t.name, order: t.lineups.default.order, plan: t.lineups.default.plan, home: t.home }));
+    // a reference sample: every ball of 180 simulated IPL matches (every side at home to every other, twice), as the log-odds they were played at
     const rows = [], lg = new Float64Array(NC);
     let seed = 0;
     for (let rep = 0; rep < 2; rep++) for (const A of specs) for (const B of specs) {
       if (A === B) continue;
-      const m = new Match(P, { A, B, first: (seed & 1) ? 'A' : 'B', seed: ++seed, venue: A.home }).start();
+      const m = new Match(P, { A, B, first: (seed & 1) ? 'A' : 'B', seed: ++seed, venue: A.home, home: 'A' }).start();
       while (!m.done) {
         const I = m.cur;
-        if (!I.sup && !I.free && I.step < 14) {
-          m.logits(I, I.stk, I.bowler, null, lg);
-          const row = new Float64Array(NC);
-          for (let c = 0; c < NC; c++) row[c] = lg[c] - (I.shockOn ? I.zs * P.shockDir[c] : 0);
-          rows.push(row);
-        }
+        if (!I.sup && !I.free && I.step < 14) { m.logits(I, I.stk, I.nst, I.bowler, I.ovAdd, lg); rows.push(Float64Array.from(lg)); }
         m.ball();
       }
     }
@@ -200,8 +214,10 @@ const venueStats = (v, keys) => { const o = {}; for (const [k, src] of keys) if 
       }
       return [6 * conc / legal, 100 * wk / legal];
     };
-    // two directions: the model's own direction of scoring from day to day, kept to runs off the bat; and wickets
-    const dR = sp.match_shock.dir.map((d, c) => (c >= 6 ? d : 0)), dW = new Array(NC).fill(0); dW[WICKET] = 1;
+    // Two directions. Runs: the one direction in which the model's own IPL seasons differ from each other (the first
+    // principal axis of the published season levels, which carries nearly all of their spread), kept to runs off the
+    // bat. Wickets: the wicket term on its own.
+    const dR = seasonAxis(sp.env).map((d, c) => (c >= 6 ? d : 0)), dW = new Array(NC).fill(0); dW[WICKET] = 1;
     const at = (a, b) => dR.map((d, c) => a * d + b * dW[c]);
     const zero = stats(at(0, 0)), ipl = leagues.leagues.find((l) => l.comp === 'IPL');
     const out = [];
@@ -220,11 +236,25 @@ const venueStats = (v, keys) => { const o = {}; for (const [k, src] of keys) if 
       out.push({ key: `${L.comp}|${L.last_season}`, comp: L.comp, label: `${L.name.replace(' (full members)', '')} ${L.last_season}`, base, add, approx: true,
         rpo: r2(L.env_runs_per_over), wkt: r2(L.env_wkt_pct), tier: L.tier || null,
         check: [r3(got[0] / zero[0]), r3(got[1] / zero[1])],
-        note: `Rebuilt: the published model gives this league ${r2(L.env_runs_per_over)} runs an over and ${r2(L.env_wkt_pct)} wickets per 100 balls on IPL deliveries, against ${r2(ipl.env_runs_per_over)} and ${r2(ipl.env_wkt_pct)} for the IPL. The game slides the IPL 2026 level until it gives those two figures.` });
+        note: `Rebuilt: the published model gives this league ${r2(L.env_runs_per_over)} runs an over and ${r2(L.env_wkt_pct)} wickets per 100 balls on IPL deliveries, against ${r2(ipl.env_runs_per_over)} and ${r2(ipl.env_wkt_pct)} for the IPL. The game slides the latest IPL level until it gives those two figures.` });
     }
     return { list: out, sample: rows.length, ipl: [r2(ipl.env_runs_per_over), r2(ipl.env_wkt_pct)], zero: [r3(zero[0]), r3(zero[1])] };
   }
-  const iplEnvs = Object.keys(sp.env).map((k) => ({ key: k, label: k.replace('IPL|', 'IPL ') }));
+  /** the first principal axis of the single-season levels (power iteration on their covariance), with six-hitting counted as up */
+  function seasonAxis(env) {
+    const rows = Object.keys(env).filter((k) => /^IPL\|\d{4}$/.test(k)).map((k) => env[k]), n = rows.length;
+    const mean = rows[0].map((_, c) => rows.reduce((s, r) => s + r[c], 0) / n), X = rows.map((r) => r.map((x, c) => x - mean[c]));
+    let v = new Array(NC).fill(1 / Math.sqrt(NC));
+    for (let it = 0; it < 200; it++) {
+      const w = new Array(NC).fill(0);
+      for (const r of X) { const d = r.reduce((s, x, c) => s + x * v[c], 0); for (let c = 0; c < NC; c++) w[c] += d * r[c]; }
+      const len = Math.sqrt(w.reduce((s, x) => s + x * x, 0));
+      v = w.map((x) => x / len);
+    }
+    return v[10] < 0 ? v.map((x) => -x) : v;
+  }
+  const seasonLabel = (k) => k.replace('IPL|', 'IPL ').replace(/(\d{4})-(\d{2})$/, '$1 to 20$2');
+  const iplEnvs = Object.keys(sp.env).sort((a, b) => (a === sp.default_env ? -1 : b === sp.default_env ? 1 : (a < b ? 1 : -1))).map((k) => ({ key: k, label: seasonLabel(k) }));
   const t20i = levels.list.find((e) => e.comp === 'T20I'), order = ['BBL', 'PSL', 'SAT', 'CPL', 'ILT', 'MLC', 'LPL', 'BPL', 'NTB', 'SSM', 'SMA', 'CTC', 'NPL', 'IPT', 'T20I', 'T20I-A'];
   const leagueEnvs = levels.list.slice().sort((x, y) => (order.indexOf(x.comp) + 99) % 99 - (order.indexOf(y.comp) + 99) % 99);
   T.push(...national, world);
@@ -240,7 +270,8 @@ const venueStats = (v, keys) => { const o = {}; for (const [k, src] of keys) if 
   ];
   const game = {
     fmt: 't20',
-    meta: { build: meta.build_utc, cutoff: meta.data_cutoff, matches: meta.counts.matches, balls: meta.counts.deliveries_modelled, halfLife: meta.model.half_life_years, comps: Object.keys(meta.counts.by_comp || {}) },
+    meta: { build: meta.build_utc, cutoff: meta.data_cutoff, matches: meta.counts.matches, balls: meta.counts.deliveries_modelled, halfLife: meta.model.half_life_years, comps: Object.keys(meta.counts.by_comp || {}),
+      season: meta.ipl_latest_season, parts: partsOf(sp) },
     comps, teams: T, players: P, venues: V,
     leagues: (leagues.leagues || []).map((l) => ({ comp: l.comp, name: l.name, matches: l.matches, last: l.last_season, rpo: r2(l.env_runs_per_over), wkt: r2(l.env_wkt_pct), strength: r2(l.strength_vs_ipl) })),
     rebuilt: { sample: levels.sample, base, ipl: levels.ipl, zero: levels.zero },
@@ -249,6 +280,7 @@ const venueStats = (v, keys) => { const o = {}; for (const [k, src] of keys) if 
   manifest.formats.t20 = { params: copyParams('t20', 'ipl'), game: 't20.game.json', meta: game.meta, teams: T.length, venues: V.length, players: Object.keys(P).length,
     derived: { national: national.map((t) => t.name), levels: levels.list.map((e) => e.key) } };
   manifest.modes = { ...manifest.modes, ipl: { sides: comps[0].teams.length, grounds: V.length }, t20i: { sides: comps[1].teams.length, grounds: V.length }, league: { sides: comps[2].teams.length, grounds: V.length, levels: leagueEnvs.length } };
+  console.log(`t20 levels: sample of ${levels.sample} balls gives ${levels.zero[0]} runs an over and ${levels.zero[1]} wickets per 100 balls; the model's IPL figures are ${levels.ipl[0]} and ${levels.ipl[1]}`);
 }
 
 // ---------------------------------------------------------------- ODIs and Tests
@@ -258,33 +290,44 @@ for (const fmt of ['odi', 'test']) {
   const players = read(`docs/models/${fmt}/data/players.json`);
   const venues = read(`docs/models/${fmt}/data/venues.json`);
   const meta = read(`docs/models/${fmt}/data/meta.json`);
+  const newcomers = existsSync(join(FROM, 'docs', 'models', fmt, 'data', 'newcomers.json')) ? read(`docs/models/${fmt}/data/newcomers.json`) : { men: {} };
 
   const P = {};
   for (const p of players.players) {
     const ba = p.bat && p.bat.all, bo = p.bowl && p.bowl.all;
     P[p.id] = {
-      n: p.name, t: p.team || null, h: p.bat_hand || 'R', bt: p.bowl_type || null, bg: p.bowl_group || null,
+      n: p.name, t: p.team || null, h: p.bat_hand || 'R', bt: p.bowl_type || null, bg: p.bowl_group || null, st: p.bowl_subtype || null,
       rb: (p.bat && p.bat.role) || null, rw: (p.bowl && p.bowl.role) || null, pos: r1(p.bat && p.bat.pos), age: r1(p.age),
       ba: ba ? [r1(ba.avg), r1(ba.sr)] : null,
       bo: bo && p.bowl.role ? [r2(bo.econ), r1(bo.avg), r1(bo.sr)] : null,
       mix: p.bowl && p.bowl.phase_mix ? p.bowl.phase_mix.map(r3) : null, last: p.last_played || null,
     };
   }
-  const lineup = (lu, basis) => lu && lu.order && lu.plan ? { order: lu.order.slice(0, 11), plan: lu.plan, date: lu.date || null, country: lu.country || null, basis } : null;
+  const where = { asia: 'Asia', sena: 'England, Australia, South Africa or New Zealand', other: 'other conditions' };
+  const lineup = (lu, basis) => (lu && lu.order && lu.plan ? { order: lu.order.slice(0, 11), plan: lu.plan, date: lu.date || null, country: lu.country || null, basis } : null);
+  const same = (a, b) => a && b && a.order.join() === b.order.join() && JSON.stringify(a.plan) === JSON.stringify(b.plan);
   const T = teams.teams.map((t) => {
     const lineups = { default: lineup(t.default, t.default && t.default.from_match ? `The most recent eleven: ${day(t.default.date)}, in ${t.default.country}.` : 'The usual eleven.') };
+    const usual = lineup(t.usual, `The usual eleven: the men picked most over the side's last matches, to ${day(t.usual && t.usual.date)}.`);
+    if (usual && !same(usual, lineups.default)) lineups.usual = usual;
     for (const [reg, lu] of Object.entries(t.by_region || {})) {
-      const L = lineup(lu, `The most recent eleven in ${reg === 'asia' ? 'Asia' : reg === 'sena' ? 'England, Australia, South Africa or New Zealand' : 'other conditions'}: ${day(lu.date)}, in ${lu.country}.`);
+      if (!lu || (t.default && lu.from_match === t.default.from_match)) continue;
+      const L = lineup(lu, `The most recent eleven in ${where[reg] || reg}: ${day(lu.date)}, in ${lu.country}.`);
       if (L) lineups[reg] = L;
     }
+    // the eleven the model expects of the side today: its last one if it has just played, else its usual one (models/intl/team.py)
+    const idle = t.last_match && teams.data_to ? daysBetween(t.last_match, teams.data_to) : 0;
     return {
-      name: t.name, short: t.short, region: t.region || null, lineups,
+      name: t.name, short: t.short, region: t.region || null, lineups, first: lineups.usual && idle > (teams.fresh_days || 0) ? 'usual' : 'default', last: t.last_match || null,
       squad: t.squad.map((s) => ({ id: s.id, n: s.name, apps: s.apps, pos: r1(s.bat_pos), use: s.usage ? s.usage.map(r3) : null, rated: sp.batters[s.id] || sp.bowlers[s.id] ? 1 : 0 })),
       rank: t.rating && t.rating.rank,
     };
   }).filter((t) => t.lineups.default);
   // every player a side can field needs a name
-  for (const t of T) for (const s of t.squad) if (!P[s.id]) P[s.id] = { n: s.n, t: t.name, h: 'R', bt: null, bg: null, rb: null, rw: null, pos: s.pos, ba: null, bo: null, mix: null, last: null };
+  for (const t of T) for (const s of t.squad) if (!P[s.id]) P[s.id] = { n: s.n, t: t.name, h: null, bt: null, bg: null, st: null, rb: null, rw: null, pos: s.pos, ba: null, bo: null, mix: null, last: null };
+  // what the age and the records in other cricket of a man without a rating are worth, where the export has them (newcomers.json)
+  const own = {};
+  for (const t of T) for (const s of t.squad) if ((!sp.batters[s.id] || !sp.bowlers[s.id]) && newcomers.men[s.id]) own[s.id] = newcomers.men[s.id];
   const V = venues.venues.filter((v) => sp.venues[v.venue]).map((v) => ({
     id: v.venue, name: v.name, city: v.city || null, country: v.country || sp.venues[v.venue].country || null, n: v.matches, last: v.last_match || null,
     m: venueStats(v, [['rpo', 'all_rpo_mult'], ['wpo', 'all_wpo_mult'], ['rpw', 'all_rpw_mult'], ['spin_wpo', 'spin_wpo_mult'], ['pace_wpo', 'pace_wpo_mult'], ['late_rpw', 'late_rpw_mult']]),
@@ -293,11 +336,12 @@ for (const fmt of ['odi', 'test']) {
     .filter((c) => sp.env[c.name]);
   const game = {
     fmt,
-    meta: { build: meta.build_utc, cutoff: meta.data_cutoff, matches: meta.counts.matches, balls: meta.counts.deliveries_modelled, halfLife: meta.model.half_life_years },
-    teams: T, players: P, venues: V, countries, regionOf: teams.region_of || {},
+    meta: { build: meta.build_utc, cutoff: meta.data_cutoff, matches: meta.counts.matches, balls: meta.counts.deliveries_modelled, halfLife: meta.model.half_life_years, parts: partsOf(sp) },
+    teams: T, players: P, venues: V, countries, regionOf: teams.region_of || {}, own,
+    ...(teams.spin_factors ? { spinFactors: teams.spin_factors } : {}),
   };
   writeFileSync(join(OUT, `${fmt}.game.json`), JSON.stringify(game));
-  manifest.formats[fmt] = { params: copyParams(fmt, fmt), game: `${fmt}.game.json`, meta: game.meta, teams: T.length, venues: V.length, players: Object.keys(P).length };
+  manifest.formats[fmt] = { params: copyParams(fmt, fmt), game: `${fmt}.game.json`, meta: game.meta, teams: T.length, venues: V.length, players: Object.keys(P).length, unrated: Object.keys(own).length };
   manifest.modes = { ...manifest.modes, [fmt]: { sides: T.length, grounds: V.length, countries: countries.length } };
 }
 

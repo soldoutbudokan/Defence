@@ -61,7 +61,7 @@ export function Worm({ lines, xMax, target }) {
   return html`
     <div class="ck-chart" ref=${ref} onPointerMove=${move} onPointerDown=${move} onPointerLeave=${() => setHov(null)}>
       <svg viewBox=${`0 0 ${W} ${H}`} width=${W} height=${H} role="img" aria-label="Runs against overs for each innings">
-        ${geo.yt.map((v) => html`<line class="grid" x1=${m.l} x2=${m.l + iw} y1=${Y(v)} y2=${Y(v)} /><text x=${m.l - 6} y=${Y(v) + 4} text-anchor="end">${v}</text>`)}
+        ${geo.yt.map((v) => html`<line class="gl" x1=${m.l} x2=${m.l + iw} y1=${Y(v)} y2=${Y(v)} /><text x=${m.l - 6} y=${Y(v) + 4} text-anchor="end">${v}</text>`)}
         <line class="axis" x1=${m.l} x2=${m.l + iw} y1=${Y(0)} y2=${Y(0)} />
         ${xt.map((v) => html`<text x=${X(v)} y=${H - 6} text-anchor="middle">${v}</text>`)}
         ${target ? html`<line class="ref" x1=${m.l} x2=${m.l + iw} y1=${Y(target)} y2=${Y(target)} /><text x=${m.l + 4} y=${Y(target) - 5}>target ${target}</text>` : null}
@@ -103,7 +103,7 @@ export function Manhattan({ rows, xMax, bin = 1 }) {
           const y0 = m.t + r * (rowH + 18) + rowH, Y = (v) => y0 - (v / ym) * (rowH - 12);
           return html`<g>
             <text class="strong" x=${m.l} y=${y0 - rowH + 2}>${R.label}</text>
-            ${top.slice(1).map((v) => html`<line class="grid" x1=${m.l} x2=${m.l + iw} y1=${Y(v)} y2=${Y(v)} /><text x=${m.l - 6} y=${Y(v) + 4} text-anchor="end">${v}</text>`)}
+            ${top.slice(1).map((v) => html`<line class="gl" x1=${m.l} x2=${m.l + iw} y1=${Y(v)} y2=${Y(v)} /><text x=${m.l - 6} y=${Y(v) + 4} text-anchor="end">${v}</text>`)}
             ${R.bars.map((b, i) => { const x = m.l + i * slot + (slot - bw) / 2, h = Math.max((b.r / ym) * (rowH - 12), b.r ? 1.5 : 0), rr = Math.min(4, bw / 2, h);
               return html`<path fill=${R.color} fill-opacity=${hov && hov.r === r && hov.i === i ? 0.75 : 1} d=${`M${x} ${y0}v${-(h - rr)}a${rr} ${rr} 0 0 1 ${rr} ${-rr}h${bw - 2 * rr}a${rr} ${rr} 0 0 1 ${rr} ${rr}v${h - rr}z`} />
                 ${Array.from({ length: Math.min(b.w, 4) }, (_, k) => html`<circle class="dotring" cx=${x + bw / 2} cy=${Y(b.r) - 6 - k * 8} r=${Math.min(3.5, Math.max(2.5, bw / 2 + 1))} fill="var(--ink)" />`)}`; })}
@@ -142,7 +142,7 @@ export function WinStory({ pts, marks, colors, names, hasDraw, xMax }) {
   return html`
     <div class="ck-chart" ref=${ref} onPointerMove=${move} onPointerDown=${move} onPointerLeave=${() => setHov(null)}>
       <svg viewBox=${`0 0 ${W} ${H}`} width=${W} height=${H} role="img" aria-label=${`Chance of each result as the match went on, ${names.A} from the bottom and ${names.B} from the top`}>
-        ${[0, 0.25, 0.5, 0.75, 1].map((v) => html`<line class="grid" x1=${m.l} x2=${m.l + iw} y1=${Y(v)} y2=${Y(v)} /><text x=${m.l - 6} y=${Y(v) + 4} text-anchor="end">${Math.round(v * 100)}${v === 1 ? '%' : ''}</text>`)}
+        ${[0, 0.25, 0.5, 0.75, 1].map((v) => html`<line class="gl" x1=${m.l} x2=${m.l + iw} y1=${Y(v)} y2=${Y(v)} /><text x=${m.l - 6} y=${Y(v) + 4} text-anchor="end">${Math.round(v * 100)}${v === 1 ? '%' : ''}</text>`)}
         ${pts.length > 1 ? html`
           <path d=${area(() => 0, aTop)} fill=${colors.A} fill-opacity="0.16" />
           <path d=${area(bBot, () => 1)} fill=${colors.B} fill-opacity="0.16" />

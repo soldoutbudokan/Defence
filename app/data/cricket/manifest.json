@@ -1,21 +1,21 @@
 {
   "source": "soldoutbudokan/BeatingAnything",
-  "commit": "b3c8b5ff0a1ad54751c619c64d816d1fc35b0baa",
+  "commit": "7948ceb432818ce3340ef7b7cf42bde2a171d994",
   "built": "2026-12-29",
   "formats": {
     "t20": {
       "params": {
         "file": "t20.params.json",
         "from": "docs/models/ipl/data/sim_params.json",
-        "sha256": "27113b842538704a81eff64a06810844f396b1dce7bde8b570561f7083d18b81",
-        "bytes": 1031430
+        "sha256": "1287e3205d25c2c1e34e7dd76c40f0da5f1dc587359d73508e05cec4d1a2b670",
+        "bytes": 1188812
       },
       "game": "t20.game.json",
       "meta": {
-        "build": "2026-11-20T00:35:02Z",
-        "cutoff": "2026-11-03",
-        "matches": 10819,
-        "balls": 2366408,
+        "build": "2026-12-29T15:06:10Z",
+        "cutoff": "2026-12-21",
+        "matches": 11060,
+        "balls": 2420862,
         "halfLife": 4,
         "comps": [
           "BBL",
@@ -39,44 +39,74 @@
           "SSM",
           "T20I",
           "T20I-A"
-        ]
+        ],
+        "season": 2026,
+        "parts": {
+          "tables": [
+            "since",
+            "pair",
+            "farm",
+            "had",
+            "mark",
+            "fresh",
+            "spin_ov",
+            "free_hit",
+            "last_ball",
+            "env_spin",
+            "ha"
+          ],
+          "swings": {
+            "match": 10,
+            "inn": 10,
+            "short": 10,
+            "bat": 10,
+            "bowl": 10,
+            "spell": 10,
+            "side": 10
+          },
+          "captain": 149,
+          "next": 30,
+          "declare": false,
+          "lost": true,
+          "strike": true
+        }
       },
       "teams": 24,
-      "venues": 266,
-      "players": 1039,
+      "venues": 267,
+      "players": 1094,
       "derived": {
         "national": [
           "India",
           "Australia",
-          "South Africa",
-          "West Indies",
           "Pakistan",
-          "New Zealand",
+          "South Africa",
           "England",
+          "New Zealand",
+          "West Indies",
           "Sri Lanka",
           "Afghanistan",
           "Bangladesh",
           "Zimbabwe",
-          "United States of America",
-          "Ireland"
+          "United Arab Emirates",
+          "United States of America"
         ],
         "levels": [
           "T20I|2026/27",
           "CPL|2026",
+          "ILT|2026/27",
           "SAT|2025/26",
-          "ILT|2025/26",
-          "BBL|2025/26",
-          "PSL|2026",
           "MLC|2026",
+          "BBL|2026/27",
+          "PSL|2026",
           "LPL|2026",
           "BPL|2025/26",
           "NTB|2026",
+          "SMA|2026/27",
           "CTC|2024/25",
-          "SMA|2024/25",
           "SSM|2025/26",
           "NPL|2026/27",
-          "IPT|2026",
-          "T20I-A|2026/27"
+          "T20I-A|2026/27",
+          "IPT|2026"
         ]
       }
     },
@@ -84,39 +114,103 @@
       "params": {
         "file": "odi.params.json",
         "from": "docs/models/odi/data/sim_params.json",
-        "sha256": "4b45cf567b379ab984561776ce5b5d4ee81b96d7acf9900b80fe19a56e2962c7",
-        "bytes": 902172
+        "sha256": "4c6ec32c42169a3401bc241cb40fd8a98c55719d61c09dc379bafdf48a05e1ad",
+        "bytes": 1009474
       },
       "game": "odi.game.json",
       "meta": {
-        "build": "2026-12-22T01:24:32Z",
-        "cutoff": "2026-12-19",
-        "matches": 2656,
-        "balls": 1249095,
-        "halfLife": 9
+        "build": "2026-12-29T10:08:27Z",
+        "cutoff": "2026-12-21",
+        "matches": 2660,
+        "balls": 1300852,
+        "halfLife": 9,
+        "parts": {
+          "tables": [
+            "since",
+            "pair",
+            "farm",
+            "had",
+            "mark",
+            "fresh",
+            "spin_ov",
+            "free_hit",
+            "last_ball",
+            "ha"
+          ],
+          "swings": {
+            "match": 10,
+            "side": 0,
+            "inn": 10,
+            "short": 10,
+            "bat": 10,
+            "bowl": 10,
+            "spell": 10
+          },
+          "captain": 166,
+          "next": 0,
+          "declare": false,
+          "lost": true,
+          "strike": true
+        }
       },
       "teams": 23,
-      "venues": 128,
-      "players": 833
+      "venues": 126,
+      "players": 835,
+      "unrated": 171
     },
     "test": {
       "params": {
         "file": "test.params.json",
         "from": "docs/models/test/data/sim_params.json",
-        "sha256": "6319d18b9eb8ba8a28a4d15d7830b487d954f693deddbc47cabf7d1abb24b397",
-        "bytes": 463787
+        "sha256": "ca47657341cac6e1bdf250a0c201e9a38c3aea14fe69dd0c6aca0bf21ecee6b3",
+        "bytes": 522615
       },
       "game": "test.game.json",
       "meta": {
-        "build": "2026-12-22T01:24:35Z",
-        "cutoff": "2026-12-09",
-        "matches": 907,
-        "balls": 1746045,
-        "halfLife": 14
+        "build": "2026-12-29T14:55:25Z",
+        "cutoff": "2026-12-17",
+        "matches": 909,
+        "balls": 1750491,
+        "halfLife": 9,
+        "parts": {
+          "tables": [
+            "since",
+            "pair",
+            "farm",
+            "had",
+            "mark",
+            "fresh",
+            "stumps",
+            "setup",
+            "toss",
+            "own",
+            "ha"
+          ],
+          "swings": {
+            "match": 10,
+            "side": 10,
+            "inn": 10,
+            "late": 10,
+            "stage": 10,
+            "late_stage": 10,
+            "short": 10,
+            "bat": 10,
+            "bowl": 10,
+            "spell": 10,
+            "bat_doubt": 10,
+            "bowl_doubt": 10
+          },
+          "captain": 185,
+          "next": 0,
+          "declare": true,
+          "lost": true,
+          "strike": true
+        }
       },
       "teams": 11,
       "venues": 73,
-      "players": 376
+      "players": 378,
+      "unrated": 83
     }
   },
   "engines": {
@@ -126,27 +220,27 @@
     },
     "cricket-sim.cjs": {
       "from": "docs/models/cricket/sim.js",
-      "sha256": "0b37bcf21d930172166a344d92fc365be3bc4e05ae003413428db73e972c438d"
+      "sha256": "2b0d0524b609ecae63bb5092bba9547c387c7cef784f716cb52b4ad0b327f6c4"
     }
   },
   "modes": {
     "ipl": {
       "sides": 10,
-      "grounds": 266
+      "grounds": 267
     },
     "t20i": {
       "sides": 13,
-      "grounds": 266
+      "grounds": 267
     },
     "league": {
       "sides": 24,
-      "grounds": 266,
+      "grounds": 267,
       "levels": 16
     },
     "odi": {
       "sides": 23,
-      "grounds": 128,
-      "countries": 23
+      "grounds": 126,
+      "countries": 24
     },
     "test": {
       "sides": 11,

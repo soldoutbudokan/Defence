@@ -9,7 +9,7 @@
 // every pair but near neighbours (red and crimson, orange and gold) passes that test.
 
 const HUES = {
-  blue: '#2266e9', red: '#d4220d', crimson: '#de2f71', pink: '#f551a1', orange: '#dd7712', gold: '#bf8907',
+  blue: '#2266e9', red: '#d4220d', crimson: '#de2f71', pink: '#f24c9e', orange: '#dd7712', gold: '#bf8907',
   green: '#237c53', teal: '#0ca0c1', purple: '#a07bfd', magenta: '#ab3db0',
 };
 export const FALLBACK = ['#2266e9', '#dd7712'];

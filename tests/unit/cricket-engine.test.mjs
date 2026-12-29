@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { prepare, Match, NC, WICKET, RUNOUT, WIDE, NOBALL } from '../../app/js/cricket/engine.js';
 import { explain } from '../../app/js/cricket/explain.js';
 import { rollOnce, newTally, summarise, Roller, histogram } from '../../app/js/cricket/forecast.js';
-import { assemble, rolesFor } from '../../app/js/cricket/data.js';
+import { assemble, rolesFor, groundPlan } from '../../app/js/cricket/data.js';
 
 const require = createRequire(import.meta.url);
 const IPLSim = require('../fixtures/cricket/upstream/ipl-sim.cjs');
@@ -24,14 +24,24 @@ function load(fmt) {
   return DATA[fmt];
 }
 const other = (k) => (k === 'A' ? 'B' : 'A');
+/** CK_PARITY=8 npm test plays eight times as many matches against the published simulators */
+const MORE = Math.max(1, Number(process.env.CK_PARITY) || 1);
 
 // ------------------------------------------------------------------ sides for the tests
-function t20Sides(seed, useSched = true) {
+/** parameters as an older export had them: no captain, no choice of the next man, no swings */
+function older(raw) { const o = { ...raw }; delete o.captain; delete o.next; delete o.swings; return o; }
+function t20Sides(seed, kind = 'captain') {
   const { game } = load('t20'), teams = game.teams.filter((t) => t.comp === 'IPL');
   const a = teams[seed % teams.length], b = teams[(seed * 7 + 3) % teams.length];
   if (a === b) return null;
-  const side = (t) => { const L = t.lineups.default; return { name: t.name, order: L.order, plan: L.plan, ...(useSched ? { schedule: L.schedule } : {}) }; };
-  return { A: side(a), B: side(b) };
+  const side = (t) => {
+    const L = t.lineups.default, five = L.plan.slice(0, 5).map((x) => x.id), [p, q, r, u, v] = five;
+    if (kind === 'schedule') return { name: t.name, order: L.order, plan: L.plan, schedule: [p, q, p, q, r, u, r, u, v, p, v, q, v, r, v, u, p, q, r, u] };
+    // an older export's plan: whole overs by phase that fill twenty
+    if (kind === 'whole') return { name: t.name, order: L.order, plan: five.map((id, k) => ({ id, pp: [2, 2, 1, 1, 0][k], mid: [1, 1, 2, 2, 3][k], death: 1 })) };
+    return { name: t.name, order: L.order, plan: L.plan, ...(L.impact && seed % 2 ? { extra: [L.impact] } : {}) };
+  };
+  return { A: side(a), B: side(b), ta: a, tb: b };
 }
 function intlSides(fmt, seed) {
   const { game, D } = load(fmt);
@@ -41,7 +51,7 @@ function intlSides(fmt, seed) {
   return { A: pick(ta), B: pick(tb), ta, tb };
 }
 function intlOpts(fmt, seed, s) {
-  const { game, raw } = load(fmt), venues = game.venues, countries = game.countries.map((c) => c.name);
+  const { game, raw, D } = load(fmt), venues = game.venues, countries = game.countries.map((c) => c.name);
   const pitches = Object.keys(raw.conditions.pitch || {}), dews = Object.keys(raw.conditions.dew || {});
   const v = venues[(seed * 11) % venues.length], opts = { n: 1, seed, batFirst: seed % 2 ? 'A' : 'B', diag: 'balls' };
   if (seed % 7 === 0) opts.country = countries[seed % countries.length];
@@ -52,29 +62,35 @@ function intlOpts(fmt, seed, s) {
   if (seed % 9 === 0) opts.home = seed % 2 ? 'A' : 'B';
   if (seed % 4 === 0) { opts.conditions = { pitch: pitches[seed % pitches.length] }; if (dews.length) opts.conditions.dew = dews[seed % dews.length]; }
   if (fmt === 'test' && seed % 5 === 0) opts.overs = [450, 360, 300, 200][seed % 4];
+  if (seed % 3 === 0) opts.toss = seed % 2 ? 'bat' : 'bowl';       // what the winner of the toss chose, where it is known
+  if (fmt === 'test' && seed % 2 === 0 && host && host !== '_default') {      // the attacks as sides bowl in that part of the world
+    for (const k of ['A', 'B']) s[k] = { ...s[k], plan: groundPlan(D, s[k].plan, host, opts.home === k) };
+  }
   return opts;
 }
-const setupOf = (s, opts, extra = {}) => ({ A: s.A, B: s.B, first: opts.batFirst, seed: opts.seed, venue: opts.venue, country: opts.country, home: opts.home, conditions: opts.conditions, overs: opts.overs, env: opts.env, ...extra });
+const setupOf = (s, opts, extra = {}) => ({ A: s.A, B: s.B, first: opts.batFirst, seed: opts.seed, venue: opts.venue, country: opts.country, home: opts.home, conditions: opts.conditions, overs: opts.overs, env: opts.env,
+  toss: opts.toss, ...extra });
 function playOut(m, limit = 60000) { let g = 0; while (!m.done) { assert.ok(!m.need, 'a match on the model\'s captaincy asked for a decision'); assert.ok(++g < limit, 'the match did not end'); m.ball(); } return m; }
 /** everything a scorecard shows, as one string */
 function card(m) {
   return JSON.stringify({ r: m.result, fo: m.fo, balls: m.balls, avail: m.avail,
-    inn: m.innings.map((I) => [I.bat, I.score, I.wk, I.legal, I.end, I.exW, I.exNb, I.exB, I.runs, I.bf, I.out, I.outBy, I.bBalls, I.bRuns, I.bWk, I.bMaid, I.fow]) });
+    inn: m.innings.map((I) => [I.bat, I.score, I.wk, I.legal, I.end, I.exW, I.exNb, I.exB, I.runs, I.bf, I.out, I.outBy, I.bBalls, I.bRuns, I.bWk, I.bMaid, I.fow, I.came]) });
 }
 
 // ------------------------------------------------------------------ parity
-test('T20: the same scorecard as the published simulator, seed for seed', () => {
-  const { raw, game, P } = load('t20'), UP = IPLSim.prepare(raw);
+function t20Parity(raw, P, kind, seeds, wantTies) {
+  const { game } = load('t20'), UP = IPLSim.prepare(raw);
   const venues = game.venues.map((v) => v.id), envs = Object.keys(raw.env), pitches = Object.keys(raw.conditions.pitch), dews = Object.keys(raw.conditions.dew);
   let n = 0, ties = 0;
-  for (let seed = 1; seed <= 420; seed++) {
-    const s = t20Sides(seed, seed % 3 !== 0);
+  for (let seed = 1; seed <= seeds; seed++) {
+    const s = t20Sides(seed, kind === 'captain' && seed % 4 === 0 ? 'schedule' : kind);
     if (!s) continue;
-    const opts = { n: 1, seed, batFirst: seed % 2 ? 'A' : 'B', venue: seed % 5 === 0 ? null : venues[(seed * 13) % venues.length], env: seed % 4 === 0 ? envs[seed % envs.length] : undefined,
+    const opts = { n: 1, seed, batFirst: seed % 2 ? 'A' : 'B', venue: seed % 5 === 0 ? null : (seed % 3 === 0 ? s.ta.home : venues[(seed * 13) % venues.length]), env: seed % 4 === 1 ? envs[seed % envs.length] : undefined,
       conditions: seed % 6 === 0 ? { pitch: pitches[seed % pitches.length], dew: dews[seed % dews.length] } : undefined };
+    opts.home = seed % 3 === 0 ? 'A' : (seed % 11 === 0 ? 'B' : null);
     const up = IPLSim.simMatch(UP, s.A, s.B, opts);
     const m = playOut(new Match(P, setupOf(s, opts)).start(), 3000);
-    const eq = (a, b, what) => assert.ok(a === b || Math.abs(a - b) < 1e-9, `seed ${seed}: ${what}: published ${a}, game ${b}`);
+    const eq = (a, b, what) => assert.ok(a === b || Math.abs(a - b) < 1e-9, `${kind} seed ${seed}: ${what}: published ${a}, game ${b}`);
     for (const side of ['A', 'B']) {
       const I = m.innings.find((x) => x.bat === side && !x.sup), J = m.innings.find((x) => x.bat !== side && !x.sup), S = m.sides[side], u = up[side];
       eq(u.total_mean, I.score, side + ' total'); eq(u.wkts_mean, I.wk, side + ' wickets'); eq(u.fours_mean, I.fours, side + ' fours'); eq(u.sixes_mean, I.sixes, side + ' sixes');
@@ -95,12 +111,21 @@ test('T20: the same scorecard as the published simulator, seed for seed', () => 
     if (m.result.tie) { ties++; assert.equal(m.innings.length, 4, 'a tie is settled by one super over'); }
     n++;
   }
-  assert.ok(n > 350, 'matches played');
-  assert.ok(ties >= 2, `the sample has to reach the super over (had ${ties})`);
+  assert.ok(ties >= wantTies, `the sample has to reach the super over (had ${ties})`);
+  return n;
+}
+test('T20: the same scorecard as the published simulator, seed for seed', () => {
+  const { raw, P } = load('t20');
+  assert.ok(P.captain && P.next && P.sw, 'the published T20 model has a captain, a choice of the next man and swings');
+  assert.ok(t20Parity(raw, P, 'captain', 480 * MORE, 2) > 400, 'matches played');
+});
+test('T20: the same with an older export (a fixed plan, the order as listed, no swings)', () => {
+  const raw = older(load('t20').raw);
+  assert.ok(t20Parity(raw, prepare(raw), 'whole', 90 * MORE, 0) > 70);
 });
 
-function intlParity(fmt, N, want) {
-  const { raw, P } = load(fmt), UP = CricketSim.prepare(raw), pr = new Float64Array(NC);
+function intlParity(fmt, raw, N, want) {
+  const P = prepare(raw), UP = CricketSim.prepare(raw), pr = new Float64Array(NC);
   const seen = {};
   let n = 0;
   for (let seed = 1; seed <= N; seed++) {
@@ -139,30 +164,44 @@ function intlParity(fmt, N, want) {
   for (const k of want) assert.ok(seen[k], `the sample has to include: ${k}`);
   return n;
 }
-test('ODI: the same match as the published simulator at every ball', () => { assert.ok(intlParity('odi', 70, ['overs', 'target', 'allout', 'A', 'B']) > 50); });
-test('Test: the same match as the published simulator at every ball', () => { assert.ok(intlParity('test', 64, ['allout', 'declared', 'target', 'time', 'draw', 'innings', 'followOn', 'A', 'B']) > 50); });
+test('ODI: the same match as the published simulator at every ball', () => { assert.ok(intlParity('odi', load('odi').raw, 70 * MORE, ['overs', 'target', 'allout', 'A', 'B']) > 50); });
+test('Test: the same match as the published simulator at every ball', () => { assert.ok(intlParity('test', load('test').raw, 64 * MORE, ['allout', 'declared', 'target', 'time', 'draw', 'innings', 'followOn', 'A', 'B']) > 50); });
+test('ODI and Test: the same with an older export (a fixed plan or spells by hazard, no swings)', () => {
+  assert.ok(intlParity('odi', older(load('odi').raw), 24 * MORE, ['overs', 'target']) > 15);
+  assert.ok(intlParity('test', older(load('test').raw), 20 * MORE, ['allout', 'declared']) > 12);
+});
 
 // ------------------------------------------------------------------ the explanation is the engine's own sum
 test('the terms shown for a ball add up to the log-odds the engine plays', () => {
   const lg = new Float64Array(NC), pr = new Float64Array(NC);
   let checked = 0;
+  // every kind of term the published models have has to turn up, so that none is left out of the page without notice
+  const WANT = {
+    t20: 'base had free_hit last_ball bf ea since mark pair farm chase env env_ph env_spin v_base v_i2 v_spin c_all c_kind c_inn ha fresh sub sub_ph sub_lh spin_ov w_b w_pp w_de w_lh b_b b_pp b_de b_sp d_match d_side d_inn d_short d_bowl d_spell d_bat',
+    odi: 'base ipw had free_hit last_ball bf ea since mark pair farm chase env env_ph env_spin v_base v_spin v_late w_aw b_aw fresh sub sub_ph sub_lh spin_ov w_b w_pp w_de w_lh b_b b_pp b_de b_sp d_match d_inn d_short d_bowl d_spell d_bat',
+    test: 'base ipw had bf ea since mark pair farm pos setup rr4 tail stumps toss env env_ph env_spin v_base v_spin v_late ha own w_aw b_aw mo spell fresh sub sub_ph sub_lh w_b w_pp w_de w_lh b_b b_pp b_de b_sp d_match d_side d_inn d_stage d_short d_bowl d_wdoubt d_spell d_bat d_bdoubt',
+  };
   for (const fmt of ['t20', 'odi', 'test']) {
-    const { P } = load(fmt);
-    for (let seed = 3; seed <= 8; seed++) {
+    const { P } = load(fmt), keys = new Set();
+    for (let seed = 3; seed <= 9; seed++) {              // seed 9 puts a side at home whatever the ground
       const s = fmt === 't20' ? t20Sides(seed) : intlSides(fmt, seed);
       if (!s) continue;
-      const opts = fmt === 't20' ? { seed, batFirst: 'A', venue: load('t20').game.venues[seed].id, conditions: { pitch: 'slow_low', dew: 'heavy' } } : intlOpts(fmt, seed, s);
+      const opts = fmt === 't20' ? { seed, batFirst: 'A', venue: load('t20').game.venues[seed].id, conditions: { pitch: 'slow_low', dew: 'heavy' }, home: seed % 2 ? 'A' : 'B' } : intlOpts(fmt, seed, s);
       const m = new Match(P, setupOf(s, opts)).start();
       let i = 0;
       while (!m.done) {
-        if (i % (fmt === 'test' ? 7 : 3) === 0) {
+        if (i % (fmt === 'test' ? 7 : 2) === 0 || m.cur.free || m.cur.legal % 6 === 5) {
           const I = m.cur, ex = explain(m);
-          m.logits(I, I.stk, I.bowler, I.ovAdd, lg); m.probs(null, null, pr);
+          for (const t of ex.terms) { keys.add(t.key); assert.ok(Number.isFinite(t.runs) && Number.isFinite(t.wicket), `${fmt}: what ${t.key} is worth`); }
+          for (const t of ex.terms) if (t.group === 'day' && t.key !== 'd_old') assert.ok(t.sd && t.sd.runs >= 0 && t.every, `${fmt}: the usual size of ${t.key}`);
+          m.logits(I, I.stk, I.nst, I.bowler, I.ovAdd, lg); m.probs(null, null, pr);
           for (let c = 0; c < NC; c++) {
             assert.ok(Math.abs(ex.logits[c] - lg[c]) < 1e-9, `${fmt} seed ${seed} ball ${i} outcome ${c}: terms ${ex.logits[c]}, engine ${lg[c]}`);
             assert.ok(Math.abs(ex.probs[c] - pr[c]) < 1e-12);
           }
           assert.equal(ex.terms.every((t) => t.v[5] === 0), true, 'every term is measured against a dot ball');
+          const dv = m.dayVector(I, I.stk, I.bowler), hid = ex.groups.find((g) => g.group === 'day');
+          for (let c = 0; c < NC; c++) assert.ok(Math.abs(dv[c] - (hid ? hid.v[c] : 0)) < 1e-9, `${fmt}: the hidden terms are the day's vector`);
           assert.ok(Math.abs(ex.groups.reduce((a, g) => a + g.v[10], 0) - (I.step >= 14 || I.free ? ex.groups.reduce((a, g) => a + g.v[10], 0) : lg[10])) < 1e-9);
           // a what-if: the other batter, and another bowler of the fielding side
           const F = m.sides[I.fld], alt = F.plan.men.find((x) => x !== I.bowler);
@@ -173,6 +212,8 @@ test('the terms shown for a ball add up to the log-odds the engine plays', () =>
         m.ball(); i++;
       }
     }
+    const missing = WANT[fmt].split(' ').filter((k) => !keys.has(k)), extra = [...keys].filter((k) => WANT[fmt].split(' ').indexOf(k) < 0);
+    assert.deepEqual(missing, [], `${fmt}: terms that never turned up (others seen: ${extra.join(' ')})`);
   }
   assert.ok(checked > 500);
 });
@@ -200,30 +241,51 @@ test('a match saved mid-way and loaded again plays the same balls', () => {
 });
 
 // ------------------------------------------------------------------ a captain who does what the model would is the model
-test('choosing what the model would choose gives the model\'s match (bowlers in limited overs, batters everywhere)', () => {
+/** answer a decision the way the model's own captain is about to */
+function asModel(m) {
+  const n = m.need;
+  if (n.what === 'bowler') m.chooseBowler(n.model);
+  else if (n.what === 'batter') m.chooseBatter(n.model);
+  else if (n.what === 'followon') m.chooseFollowOn(n.model);
+  else if (n.what === 'declare') m.declare();           // he is asked only when the model's captain would
+  else assert.fail('unexpected decision ' + n.what);
+}
+test('choosing what the model would choose gives the model\'s match: bowlers, batters, declarations, the follow-on', () => {
+  const seen = {};
   for (const fmt of ['t20', 'odi', 'test']) {
     const { P } = load(fmt);
-    for (let seed = 21; seed <= 26; seed++) {
-      const s = fmt === 't20' ? t20Sides(seed, seed % 2 === 0) : intlSides(fmt, seed);
+    for (let seed = 21; seed <= (fmt === 'test' ? 21 + 10 * MORE : 26); seed++) {
+      const s = fmt === 't20' ? t20Sides(seed, ['captain', 'schedule', 'whole'][seed % 3]) : intlSides(fmt, seed);
       if (!s) continue;
       const opts = fmt === 't20' ? { seed, batFirst: 'A', venue: null } : intlOpts(fmt, seed, s);
       const auto = playOut(new Match(P, setupOf(s, opts)).start());
-      const bowl = fmt === 'test' ? 'auto' : 'manual';
-      const m = new Match(P, setupOf(s, opts, { control: { A: { bowl, bat: 'manual' }, B: { bowl, bat: 'manual' } } })).start();
+      const manual = { bowl: 'manual', bat: 'manual', declare: 'manual', followOn: 'manual' };
+      const m = new Match(P, setupOf(s, opts, { control: { A: { ...manual }, B: { ...manual } } })).start();
       let g = 0, asked = 0;
       while (!m.done) {
         assert.ok(++g < 80000);
         if (m.need) {
-          asked++;
-          if (m.need.what === 'bowler') m.chooseBowler(m.bowlerOdds()[0].j);
-          else if (m.need.what === 'batter') m.chooseBatter(m.need.options[0]);
-          else assert.fail('unexpected decision ' + m.need.what);
+          asked++; seen[m.need.what] = (seen[m.need.what] || 0) + 1;
+          if (m.need.what === 'bowler') {
+            // the chances shown for the over belong to men who may bowl it, add up to one, and include the man the dice name
+            const odds = m.bowlerOdds(), tot = odds.reduce((a, x) => a + x.p, 0);
+            assert.ok(Math.abs(tot - 1) < 1e-9, `${fmt}: the captain's chances add up (${tot})`);
+            for (const x of odds) assert.equal(m.bowlerBar(m.cur, x.j), '', 'a man with a chance may bowl');
+            assert.ok(odds.some((x) => x.j === m.need.model), 'the model\'s man has a chance');
+          }
+          if (m.need.what === 'batter' && m.need.odds) {
+            assert.ok(Math.abs(m.need.odds.reduce((a, x) => a + x.p, 0) - 1) < 1e-9);
+            assert.deepEqual(m.need.odds.map((x) => x.m), m.need.options);
+          }
+          if (m.need.what === 'declare') assert.ok(m.need.p > 0 && m.need.p <= 1);
+          asModel(m);
         } else m.ball();
       }
       assert.ok(asked > 10);
       assert.equal(card(m), card(auto), `${fmt} seed ${seed}`);
     }
   }
+  assert.ok(seen.bowler && seen.batter && seen.declare, `decisions met: ${JSON.stringify(seen)}`);
 });
 
 // ------------------------------------------------------------------ whatever a captain does, the scorebook stays a scorebook
@@ -255,6 +317,7 @@ test('any legal captaincy leaves a consistent scorecard', () => {
             m.chooseBowler(j);
           } else if (m.need.what === 'batter') { const o = m.need.options; m.chooseBatter(o[rnd(o.length)]); }
           else if (m.need.what === 'followon') m.chooseFollowOn(rnd(2) === 1);
+          else if (m.need.what === 'declare') { if (rnd(2)) m.declare(); else { m.batOn(); assert.ok(!m.need || m.need.what !== 'declare', 'he is asked once an innings'); } }
           else assert.fail(m.need.what);
           continue;
         }
@@ -273,6 +336,8 @@ test('any legal captaincy leaves a consistent scorecard', () => {
         assert.equal(sum(I.bWk), I.out.filter((x) => x === 1).length, 'bowlers\' wickets');
         assert.equal(I.fow.length, I.wk);
         assert.ok(I.wk <= 10 && I.batted.filter(Boolean).length <= S.nb);
+        assert.deepEqual(I.came.slice().sort((a, b) => a - b), I.order.filter((x) => I.batted[x]).sort((a, b) => a - b), 'the men who came in are the men who batted');
+        assert.equal(new Set(I.came).size, I.came.length, 'no one comes in twice');
         if (P.cap && !I.sup) for (let j = 0; j < F.n; j++) assert.ok(I.bOvers[j] <= P.cap, 'over cap');
         if (!I.sup) assert.equal(sum(I.overs.map((o) => o.r)), I.score, 'the over-by-over log adds up');
         if (I.end === 'allout') assert.equal(I.wk, I.allOut);
@@ -298,7 +363,7 @@ test('forecasts play copies and leave the match alone', () => {
         for (let i = 0; i < 6; i++) rollOnce(m, 100 + i, i % 2 === 0, T);
         assert.equal(JSON.stringify(m), before, `${fmt}: a forecast changed the match it started from (${m.need.what})`);
         assert.equal(T.n, 6); assert.equal(T.A + T.B + T.draw + T.tie, 6);
-        if (m.need.what === 'bowler') m.chooseBowler(m.bowlerOdds()[0].j); else if (m.need.what === 'batter') m.chooseBatter(m.need.options[0]); else m.chooseFollowOn(true);
+        asModel(m);
       } else m.ball();
     }
     assert.ok(needsSeen.bowler);
@@ -340,16 +405,35 @@ test('the forecast runner works through its jobs, the most urgent first, and can
 });
 
 test('a forecast that does not know the day redraws it; one that does keeps it', () => {
-  const { P } = load('test'), s = intlSides('test', 4), opts = intlOpts('test', 4, s);
-  const m = new Match(P, setupOf(s, { ...opts, overs: undefined })).start();
-  for (let i = 0; i < 300; i++) m.ball();
-  const f = m.fork(1), sh = JSON.stringify(m.sh), avail = m.avail, er = m.cur.er;
-  f.reshock(f.rng);
-  assert.equal(JSON.stringify(m.sh), sh); assert.equal(m.avail, avail); assert.equal(m.cur.er, er);
-  assert.notEqual(JSON.stringify(f.sh), sh); assert.notEqual(f.cur.er, er);
-  assert.ok(f.avail * 6 > f.balls);
-  const fixed = new Match(P, setupOf(s, { ...opts, overs: 300 })).start().fork(2);
-  fixed.reshock(fixed.rng);
-  assert.equal(fixed.avail, 300, 'overs fixed by the player stay fixed');
+  for (const fmt of ['t20', 'odi', 'test']) {
+    const { P } = load(fmt), s = fmt === 't20' ? t20Sides(4) : intlSides(fmt, 4);
+    const opts = fmt === 't20' ? { seed: 4, batFirst: 'A', venue: null } : { ...intlOpts(fmt, 4, s), overs: undefined };
+    const m = new Match(P, setupOf(s, opts)).start();
+    for (let i = 0; i < (fmt === 't20' ? 50 : 300); i++) m.ball();
+    const I = m.cur, hidden = (x) => JSON.stringify([x.sw, x.doubt, x.cur.sw, x.cur.shock, x.avail]), day = (x) => Array.from(x.dayVector(x.cur, x.cur.stk, x.cur.bowler));
+    const before = hidden(m), dv = day(m), whole = JSON.stringify(m);
+    // told the day, a copy carries every hidden draw with it
+    const x = m.fork(2);
+    assert.equal(hidden(x), before); assert.deepEqual(day(x), dv);
+    // not told, it draws all of them again and leaves the match it came from alone
+    const f = m.fork(1);
+    f.reshock(f.rng);
+    assert.equal(JSON.stringify(m), whole, `${fmt}: the match itself is untouched`);
+    assert.notEqual(hidden(f), before);
+    for (const k of ['match']) assert.notDeepEqual(Array.from(f.sw[k]), Array.from(m.sw[k]), `${fmt}: the match's swing is drawn again`);
+    assert.notDeepEqual(Array.from(f.cur.sw.bat.slice(I.stk * NC, I.stk * NC + NC)), Array.from(I.sw.bat.slice(I.stk * NC, I.stk * NC + NC)), 'the striker\'s day');
+    assert.notDeepEqual(Array.from(f.cur.sw.bowl.slice(I.bowler * NC, I.bowler * NC + NC)), Array.from(I.sw.bowl.slice(I.bowler * NC, I.bowler * NC + NC)), 'the bowler\'s day');
+    assert.notDeepEqual(day(f), dv);
+    // the over's sum is laid again from the new draws: the copy's next ball is the copy's own
+    const lg = new Float64Array(NC), ov = f.overAdd(f.cur, f.cur.bowler, f.cur.ovClock, f.cur.ovBB, new Float64Array(NC));
+    assert.deepEqual(Array.from(f.cur.ovAdd), Array.from(ov));
+    void lg;
+    if (fmt === 'test') {
+      assert.ok(f.avail * 6 > f.balls);
+      const fixed = new Match(P, setupOf(s, { ...opts, overs: 300 })).start().fork(2);
+      fixed.reshock(fixed.rng);
+      assert.equal(fixed.avail, 300, 'overs fixed by the player stay fixed');
+    }
+  }
   void WICKET; void RUNOUT; void WIDE; void NOBALL; void other;
 });

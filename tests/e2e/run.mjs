@@ -1063,7 +1063,7 @@ const ckStart = async (page, mode, { captain = 0, first = 1 } = {}) => {
   await page.locator('.ck-mode', { hasText: mode }).click();
   await page.waitForSelector('.ck-setup');
   await page.locator('.seg-ctl[aria-label="Which side you captain"] button').nth(captain).click();
-  await page.locator('.seg-ctl[aria-label="Toss"] button').nth(first).click();
+  await page.locator('.seg-ctl[aria-label="Batting first"] button').nth(first).click();
   await page.locator('.ck-startbar .btn').click();
   await page.waitForSelector('.ckm');
 };

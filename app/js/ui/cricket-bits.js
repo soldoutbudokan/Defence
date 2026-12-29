@@ -4,7 +4,7 @@ import { html, useEffect, useRef, useState, cx } from './h.js';
 import { I } from './icons.js';
 
 export function Badge({ short, bg, fg, big }) {
-  return html`<span class=${cx('ck-badge', big && 'big')} style=${{ '--bg': bg, '--fg': fg }}>${short}</span>`;
+  return html`<span class=${cx('ck-badge', big && 'lg')} style=${{ '--bg': bg, '--fg': fg }}>${short}</span>`;
 }
 
 /** a panel that rises over the screen to choose something from; closes on Escape or a tap outside */

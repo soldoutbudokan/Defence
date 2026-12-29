@@ -48,8 +48,9 @@ export function Home({ manifest, saved, recent, onMode, onResume, onForget, busy
         <ol>
           <li><b>One model a format.</b> ${f.t20 ? html`The T20 model was fitted to ${f.t20.meta.balls.toLocaleString('en')} deliveries, the ODI model to ${f.odi.meta.balls.toLocaleString('en')}, the Test model to ${f.test.meta.balls.toLocaleString('en')}.` : ''} For every ball each one gives eleven chances: a wide, a no-ball, byes, a wicket, a run out, and 0, 1, 2, 3, 4 or 6 off the bat.</li>
           <li><b>The game is that model, one draw at a time.</b> The scoreboard shows the chances for the next ball and where the draw fell. Tests in this repository check that the engine here plays the same match, ball for ball, as the simulators published with the models.</li>
-          <li><b>You captain.</b> Pick the eleven and its order, choose who bowls each over, send a batter in early, declare. The other side follows the model's own captaincy rules.</li>
+          <li><b>You captain.</b> Pick the eleven and its order, choose who bowls each over and who comes in at each wicket, declare. The other side is led by the model's own captain, a second model fitted to how real captains use their bowlers. At every choice you see what he would do, and how often.</li>
           <li><b>No dials the model cannot feel.</b> It knows who bowls to whom, the state of the match, the ground and the conditions. It has no fields, lines, lengths or intent, so the game has none either.</li>
+          <li><b>A match is more than its balls.</b> The models also draw what nobody can see: how the match, each innings, each spell and each batter will go against expectation. X-ray shows those draws and what they are worth.</li>
           <li><b>The forecast is the same engine run forward</b> a few thousand times from the ball about to be bowled.</li>
         </ol>
         ${manifest ? html`<p class="hint">Model files from ${manifest.source} at ${String(manifest.commit).slice(0, 7)}, cut on ${manifest.built}.</p>` : null}
@@ -140,10 +141,12 @@ function namer(D, L) {
   const nm = data.shortNames(D, L.order.concat(L.plan.map((x) => x.id), L.impact ? [L.impact] : []));
   return (id) => nm.get(id) || data.surname(D, id);
 }
-function PlanTable({ D, lineup }) {
-  const F = data.FORMAT[D.fmt], keys = F.planKeys, sn = namer(D, lineup);
-  return html`<table class="ck-plan"><thead><tr><th>Bowling plan</th>${F.phases.map((p) => html`<th>${p}</th>`)}${D.fmt === 'test' ? null : html`<th>All</th>`}</tr></thead>
-    <tbody>${lineup.plan.map((x) => html`<tr key=${x.id}><td>${sn(x.id)}</td>${keys.map((k) => html`<td class=${cx(!x[k] && 'z')}>${D.fmt === 'test' ? `${Math.round(x[k])}%` : x[k]}</td>`)}${D.fmt === 'test' ? null : html`<td>${keys.reduce((s, k) => s + x[k], 0)}</td>`}</tr>`)}</tbody></table>`;
+/** overs to one place, without a pointless ".0" on a whole number of ten or more */
+const ov1 = (x) => (x >= 9.95 ? x.toFixed(0) : x.toFixed(1));
+function PlanTable({ D, lineup, plan }) {
+  const F = data.FORMAT[D.fmt], keys = F.planKeys, sn = namer(D, lineup), test = D.fmt === 'test', rows = plan || lineup.plan;
+  return html`<table class="ck-plan"><thead><tr><th>${test ? 'Share of the overs' : 'Usual overs'}</th>${F.phases.map((p) => html`<th>${p}</th>`)}${test ? null : html`<th>All</th>`}</tr></thead>
+    <tbody>${rows.map((x) => html`<tr key=${x.id}><td>${sn(x.id)}</td>${keys.map((k) => html`<td class=${cx(!(x[k] >= (test ? 0.5 : 0.05)) && 'z')}>${test ? `${Math.round(x[k])}%` : ov1(x[k])}</td>`)}${test ? null : html`<td>${ov1(keys.reduce((s, k) => s + x[k], 0))}</td>`}</tr>`)}</tbody></table>`;
 }
 function XiSheet({ D, cfg, side, setCfg, onClose }) {
   const s = cfg.sides[side], team = D.teams[s.team], L = s.lineup, comp = data.compOf(D, cfg.mode), impactOn = D.fmt === 't20' && comp && comp.impact;
@@ -168,18 +171,19 @@ function XiSheet({ D, cfg, side, setCfg, onClose }) {
   return html`
     <${Sheet} title=${`${team.name}: the eleven`} onClose=${onClose} foot=${html`${L.edited ? html`<button class="btn small quiet" onClick=${() => setCfg(G.setLineup(D, cfg, side, L.key))}>Back to the model's eleven</button>` : null}<button class="btn small" onClick=${onClose}>Done</button>`}>
       ${choices.length > 1 ? html`<div class="ck-field" style="padding-bottom:8px"><div class="togs">${choices.map((c) => html`<button class="tog" key=${c.key} aria-pressed=${!L.edited && L.key === c.key ? 'true' : 'false'} onClick=${() => setCfg(G.setLineup(D, cfg, side, c.key))}>${c.label}</button>`)}</div></div>` : null}
-      <p class="ck-foot" style="padding:0 2px 6px">${L.edited ? 'Your eleven. The bowling plan below was laid again by the rules the model\'s pipeline uses.' : (team.lineups[L.key].basis || '')}${L.relaid ? ' No Impact Player outside the IPL: the plan was laid again for the eleven.' : ''} The figures are the model's own line for each man in this format.</p>
+      <p class="ck-foot" style="padding:0 2px 6px">${L.edited ? 'Your eleven. The usual overs below were laid again by the rules the model\'s pipeline uses.' : (team.lineups[L.key].basis || '')}${L.relaid ? ' No Impact Player outside the IPL: the bowling was laid again for the eleven.' : ''} The figures are the model's own line for each man in this format.</p>
       <div class="ck-xi">
         ${L.order.map((id, i) => html`<div class="ck-xi-row" key=${id}>
-          <span class="no">${i + 1}</span><span class="who"><span class="nm">${data.playerName(D, id)}</span><span class="meta">${role(D, id)}${data.ratedBat(D, id) ? '' : ' · unrated'}</span></span>
+          <span class="no">${i + 1}</span><span class="man"><span class="nm">${data.playerName(D, id)}</span><span class="meta">${role(D, id)}${data.ratedBat(D, id) ? '' : ' · unrated'}</span></span>
           <span class="figs">${figures(D, id).map((x) => html`<span>${x}</span>`)}</span>
           <span class="acts"><button onClick=${() => move(i, -1)} disabled=${i === 0} aria-label=${`Move ${sn(id)} up the order`}><${I.up} /></button><button onClick=${() => move(i, 1)} disabled=${i === L.order.length - 1} aria-label=${`Move ${sn(id)} down the order`}><${I.down} /></button><button onClick=${() => setSwap(i)} aria-label=${`Replace ${sn(id)}`}><${I.swap} /></button></span>
         </div>`)}
-        ${impactOn ? html`<div class="ck-xi-row impact"><span class="no">+</span><span class="who"><span class="nm">${L.impact ? data.playerName(D, L.impact) : 'No Impact Player'}</span><span class="meta">Impact Player: bats or bowls as a twelfth man</span></span>
+        ${impactOn ? html`<div class="ck-xi-row impact"><span class="no">+</span><span class="man"><span class="nm">${L.impact ? data.playerName(D, L.impact) : 'No Impact Player'}</span><span class="meta">Impact Player: bats or bowls as a twelfth man</span></span>
           <span class="figs">${L.impact ? figures(D, L.impact).map((x) => html`<span>${x}</span>`) : null}</span>
           <span class="acts">${L.impact ? html`<button onClick=${() => apply(L.order, null)} aria-label="Play without an Impact Player"><${I.x} /></button>` : null}<button onClick=${() => setSwap('impact')} aria-label="Choose the Impact Player"><${I.swap} /></button></span></div>` : null}
       </div>
-      <div style="padding-top:12px"><${PlanTable} D=${D} lineup=${L} /></div>
+      <div style="padding-top:12px"><${PlanTable} D=${D} lineup=${L} plan=${G.planAt(D, cfg, side)} /></div>
+      <p class="ck-foot">${D.fmt === 'test' ? `What each man usually bowls with the new, middle-aged and old ball${G.place(D, cfg).host ? `, as sides bowl in ${G.place(D, cfg).host}` : ''}.` : 'What each man usually bowls in each part of an innings.'} The model's captain starts from these and chooses over by over; so do you.</p>
       ${L.filled && L.filled.length ? html`<p class="ck-foot"><span class="ck-tag warn">Short of bowling</span> ${L.filled.map((id) => sn(id)).join(', ')} ${L.filled.length === 1 ? 'fills' : 'fill'} in as part-time bowling.</p>` : null}
       ${gap ? html`<p class="err">${gap}</p>` : null}
     <//>`;
@@ -187,14 +191,14 @@ function XiSheet({ D, cfg, side, setCfg, onClose }) {
 
 function SideCard({ D, cfg, side, onEdit }) {
   const s = cfg.sides[side], team = D.teams[s.team], L = s.lineup, c = teamColor(team.name);
-  const tot = (x) => (D.fmt === 'test' ? 0 : x.pp + x.mid + x.death), sn = namer(D, L);
+  const tot = (x) => (D.fmt === 'test' ? 0 : x.pp + x.mid + x.death), sn = namer(D, L), plan = G.planAt(D, cfg, side);
   return html`
     <div class="panel">
       <div class="row" style="min-height:0"><${Badge} short=${team.short} bg=${c.bg} fg=${c.fg} /><h3 class="grow">${team.name}</h3><button class="btn small quiet" onClick=${onEdit}>Change</button></div>
       <ol class="ck-eleven">${L.order.map((id) => html`<li key=${id}>${data.playerName(D, id)}</li>`)}</ol>
       ${L.impact ? html`<p class="hint">Impact Player: <b>${data.playerName(D, L.impact)}</b></p>` : null}
-      <p class="hint">${D.fmt === 'test' ? `Attack: ${L.plan.map((x) => sn(x.id)).join(', ')}` : `Bowling: ${L.plan.map((x) => `${sn(x.id)} ${tot(x)}`).join(', ')}`}</p>
-      <p class="hint">${L.edited ? 'Your eleven, with the plan laid again.' : (team.lineups[L.key].basis || '')}</p>
+      <p class="hint">${D.fmt === 'test' ? `Attack: ${plan.map((x) => sn(x.id)).join(', ')}` : `Usual overs: ${plan.map((x) => `${sn(x.id)} ${ov1(tot(x))}`).join(', ')}`}</p>
+      <p class="hint">${L.edited ? 'Your eleven, with its bowling laid again.' : (team.lineups[L.key].basis || '')}</p>
     </div>`;
 }
 
@@ -203,7 +207,7 @@ export function Setup({ D, cfg, setCfg, onBack, onStart, extra }) {
   const mode = data.modeOf(cfg.mode), comp = data.compOf(D, cfg.mode), A = D.teams[cfg.sides.A.team], B = D.teams[cfg.sides.B.team];
   const col = useMemo(() => matchColors(A.name, B.name), [A.name, B.name]);
   const venue = data.venueOf(D, cfg.ground.venue), cond = data.conditionChoices(D), envs = D.fmt === 't20' ? data.envChoices(D, cfg.mode) : null;
-  const host = data.hostCountry(D, cfg.ground), home = data.homeSide(D, cfg.ground, A.name, B.name);
+  const host = data.hostCountry(D, cfg.ground), home = data.homeSide(D, cfg.ground, A, B);
   const pickTeam = (side, name) => {
     const other = side === 'A' ? 'B' : 'A';
     let next = cfg;
@@ -217,7 +221,7 @@ export function Setup({ D, cfg, setCfg, onBack, onStart, extra }) {
   const sidePick = (side, team, c, ink) => html`
     <button class="ck-side-pick" onClick=${() => setSheet({ kind: 'team', side })}>
       <${Badge} short=${team.short} bg=${c} fg=${ink} big=${true} /><span class="nm">${team.name}</span>
-      <span class="who">${cfg.user === 'both' || cfg.user === side ? 'You captain' : 'The model captains'}${home === side ? ' · at home' : ''}</span>
+      <span class="cap">${cfg.user === 'both' || cfg.user === side ? 'You captain' : 'The model captains'}${home === side ? ' · at home' : ''}</span>
     </button>`;
   return html`
     <div class="ck-setup">
@@ -231,17 +235,18 @@ export function Setup({ D, cfg, setCfg, onBack, onStart, extra }) {
               <div class="ck-versus">${sidePick('A', A, col.A, col.inkA)}<span class="v">v</span>${sidePick('B', B, col.B, col.inkB)}</div>
               <div class="ck-field"><div class="lab"><b>You captain</b></div>
                 <div class="seg-ctl" role="group" aria-label="Which side you captain">${[['A', A.short], ['B', B.short], ['both', 'Both'], ['none', 'Neither']].map(([v, l]) => html`<button aria-pressed=${cfg.user === v ? 'true' : 'false'} onClick=${() => setCfg({ ...cfg, user: v })}>${l}</button>`)}</div>
-                <p class="hint">${cfg.user === 'none' ? 'Watch the model play itself. You can still stop on any ball and look inside.' : cfg.user === 'both' ? 'Every bowling change for both sides is yours.' : 'The other side follows the model\'s own captaincy.'}</p></div>
+                <p class="hint">${cfg.user === 'none' ? 'Watch the model play itself. You can still stop on any ball and look inside.' : cfg.user === 'both' ? 'Every bowling change and every batter sent in, for both sides, is yours.' : 'The other side is led by the model\'s own captain.'}</p></div>
             </div>
             <div class="panel">
               <h3>Ground</h3>
               <button class="ck-ground" onClick=${() => setSheet({ kind: 'ground' })}>
                 <${I.pin} /><span class="grow"><span class="nm">${venue ? venue.name : (cfg.ground.country ? `Somewhere in ${cfg.ground.country}` : 'Neutral ground')}</span>
-                <span class="d">${venue ? [venue.country, `${venue.n} ${venue.n === 1 ? 'match' : 'matches'} in the data`].filter(Boolean).join(' · ') : 'No ground term: an average one'}${D.fmt !== 't20' ? (home ? ` · ${D.teams[cfg.sides[home].team].name} at home` : ' · nobody at home') : ''}</span></span>
+                <span class="d">${venue ? [venue.country, `${venue.n} ${venue.n === 1 ? 'match' : 'matches'} in the data`].filter(Boolean).join(' · ') : 'No ground term: an average one'}${home ? ` · ${D.teams[cfg.sides[home].team].name} at home` : ' · nobody at home'}</span></span>
                 <${I.caret} />
               </button>
               ${venue ? html`<${GroundFacts} D=${D} venue=${venue} />` : null}
               ${D.fmt !== 't20' && host ? html`<p class="hint">Host country: ${host}. The model has a term for cricket there, and for who is at home.</p>` : null}
+              ${D.fmt === 't20' && home ? html`<p class="hint">${D.teams[cfg.sides[home].team].name} are at their own ground. The model has a small term for that, with bat and with ball.</p>` : null}
             </div>
             <div class="panel">
               <h3>Conditions</h3>
@@ -260,8 +265,8 @@ export function Setup({ D, cfg, setCfg, onBack, onStart, extra }) {
               ${D.fmt === 'test' ? html`<div class="ck-field"><div class="lab"><b>Time</b></div>
                 <div class="togs">${data.TEST_TIME.map((x) => html`<button class="tog" key=${x.key} aria-pressed=${cfg.time === x.key ? 'true' : 'false'} onClick=${() => setCfg({ ...cfg, time: x.key })}>${x.label}</button>`)}</div>
                 <p class="hint">${time.note}</p></div>` : null}
-              <div class="ck-field"><div class="lab"><b>Toss</b></div>
-                <div class="seg-ctl" role="group" aria-label="Toss">${[['coin', 'Toss a coin'], ['A', `${A.short} bat first`], ['B', `${B.short} bat first`]].map(([v, l]) => html`<button aria-pressed=${cfg.toss.how === v ? 'true' : 'false'} onClick=${() => setCfg({ ...cfg, toss: { how: v } })}>${l}</button>`)}</div></div>
+              <div class="ck-field"><div class="lab"><b>Batting first</b></div>
+                <div class="seg-ctl" role="group" aria-label="Batting first">${[['coin', 'Toss a coin'], ['A', A.short], ['B', B.short]].map(([v, l]) => html`<button aria-pressed=${cfg.toss.how === v ? 'true' : 'false'} onClick=${() => setCfg({ ...cfg, toss: { how: v } })}>${l}</button>`)}</div></div>
             </div>
           </div>
           <div class="ck-setup-col">
@@ -271,7 +276,7 @@ export function Setup({ D, cfg, setCfg, onBack, onStart, extra }) {
         </div>
       </div>
       <div class="ck-startbar">
-        ${gapA || gapB ? html`<span class="err">${gapA ? `${A.short}: ${gapA}` : `${B.short}: ${gapB}`}</span>` : html`<span class="seed">A new hidden day is drawn when you start</span>`}
+        ${gapA || gapB ? html`<span class="err">${gapA ? `${A.short}: ${gapA}` : `${B.short}: ${gapB}`}</span>` : html`<span class="seed">New hidden draws are made when you start</span>`}
         <button class="btn" disabled=${!!(gapA || gapB)} onClick=${onStart}>${cfg.toss.how === 'coin' ? 'To the toss' : 'Start the match'}</button>
       </div>
       ${sheet && sheet.kind === 'team' ? html`<${TeamSheet} D=${D} cfg=${cfg} side=${sheet.side} onPick=${(n) => pickTeam(sheet.side, n)} onClose=${() => setSheet(null)} />` : null}
@@ -288,10 +293,12 @@ export function Toss({ D, cfg, oracle, onPlay, onBack }) {
   const [fc, setFc] = useState({}), [flipped, setFlipped] = useState(false);
   const alive = useRef(true);
   const W = D.teams[cfg.sides[won].team], c = teamColor(W.name);
+  // Tests: the model knows what captains who win the toss do in each country, and its captain does as they do
+  const habit = useMemo(() => G.tossHabit(D, cfg), [D, cfg.seed]), host = G.place(D, cfg).host;
   useEffect(() => {
     alive.current = true;
     const t = setTimeout(() => { if (alive.current) setFlipped(true); }, 950);
-    const st = G.tossStates(D, cfg), ids = [];
+    const st = G.tossStates(D, cfg, won), ids = [];
     for (const first of ['A', 'B']) ids.push(oracle.ask(D, st[first], { n: TOSS_N[D.fmt], prio: 6, seed: (cfg.seed ^ (first === 'A' ? 0x1234567 : 0x7654321)) >>> 0 }, (s, done) => { if (alive.current && s && (done || s.n >= 150)) setFc((f) => ({ ...f, [first]: { p: s[won], n: s.n, done } })); }));
     return () => { alive.current = false; clearTimeout(t); ids.forEach((id) => oracle.cancel(id)); };
   }, []);
@@ -300,6 +307,9 @@ export function Toss({ D, cfg, oracle, onPlay, onBack }) {
   const better = bat && bowl ? (bat.p >= bowl.p ? 'bat' : 'bowl') : null;
   const play = (chose) => onPlay({ first: chose === 'bat' ? won : lost, toss: { how: 'coin', won, chose } });
   const gap = bat && bowl ? Math.abs(bat.p - bowl.p) : 0, se = bat && bowl ? Math.sqrt(0.5 / Math.max(bat.n, 1)) : 1;
+  const where = host ? `in ${host}` : 'on neutral ground', times = habit ? Math.round(100 * habit.p) : 0;
+  const custom = habit ? `Test captains who win the toss ${where} bat first ${times} times in 100.` : '';
+  const theirs = habit ? (habit.bat ? 'bat' : 'bowl') : better;
   return html`
     <div class="view"><div class="col">
       <div class="ck-topline"><button class="ck-icon-btn" onClick=${onBack} aria-label="Back to the setup"><${I.left} /></button><h1>The toss</h1></div>
@@ -308,15 +318,19 @@ export function Toss({ D, cfg, oracle, onPlay, onBack }) {
         ${!flipped ? html`<h2>The coin is up</h2><p>While it turns, the model plays the match both ways round.</p>` : html`
           <h2>${W.name} won the toss</h2>
           ${mine ? html`
-            <p>Your call. Under each choice is how often ${W.short} win when the model plays the match out that way.</p>
+            <p>Your call. Under each choice is how often ${W.short} win when the model plays the match out that way.${custom ? ` ${custom}` : ''}</p>
             <div class="ck-tossway">
               <button class=${cx(better === 'bat' && ready && 'best')} onClick=${() => play('bat')}><b>Bat first</b><span>${bat ? `win ${pc(bat.p, 0)}` : 'working it out…'}</span></button>
               <button class=${cx(better === 'bowl' && ready && 'best')} onClick=${() => play('bowl')}><b>Bowl first</b><span>${bowl ? `win ${pc(bowl.p, 0)}` : 'working it out…'}</span></button>
-            </div>` : html`
+            </div>` : habit ? html`
+            <p>${custom} This one will <b>${theirs} first</b>.${ready ? ` Played out both ways, the model has them winning ${pc(bat.p, 0)} batting first and ${pc(bowl.p, 0)} bowling first.` : ''}</p>
+            <button class="btn" style="flex:none;min-width:200px" onClick=${() => play(theirs)}>Play</button>` : html`
             ${ready ? html`<p>They will <b>${better === 'bat' ? 'bat' : 'bowl'} first</b>. The model has them winning ${pc(bat.p, 0)} batting first and ${pc(bowl.p, 0)} bowling first.</p>
               <button class="btn" style="flex:none;min-width:200px" onClick=${() => play(better)}>Play</button>`
               : html`<p>They are making up their mind: the model is playing the match out both ways round${bat || bowl ? ` (${Math.round(50 * (((bat && bat.n) || 0) + ((bowl && bowl.n) || 0)) / TOSS_N[D.fmt])}%)` : ''}.</p>`}`}
-          ${ready ? html`<p class="ck-foot">${gap < 2 * se ? `From ${bat.n} futures each way, the gap is inside the noise: the toss barely matters here.` : `From ${bat.n} futures each way.`} The model has no term for the toss itself. Any gap comes from the ground when chasing${D.fmt === 'test' ? ', the pitch wearing as the match goes on' : ', the dew'} and who bats against whom when.</p>` : null}`}
+          ${ready ? html`<p class="ck-foot">${gap < 2 * se ? `From ${bat.n} futures each way, the gap is inside the noise: the toss barely matters here.` : `From ${bat.n} futures each way.`} ${habit
+            ? 'The Test model has a term for the choice itself: for the first 80 overs a side that chose to bat is played a little differently from one that was put in, because the captain who chose saw something in the pitch. The rest of any gap comes from the pitch wearing and who bats against whom when.'
+            : `The model has no term for the toss itself. Any gap comes from the ground when chasing${D.raw.conditions && D.raw.conditions.dew ? ', the dew' : ''} and who bats against whom when.`}</p>` : null}`}
       </div>
     </div></div>`;
 }

@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { matchColors, teamColor, teamHues, apart, contrast, deltaE, inkOn, HUE_LIST, TEAM_NAMES } from '../../app/js/cricket/colors.js';
 
-const SURFACES = { paper: '#fcfcfa', 'dark card': '#1a2430', board: '#101826', 'board (dark theme)': '#141d2a' };
+// where a side's colour is drawn as a mark: the app's cards in its light and dark looks, and the scoreboard in each.
+// (On a tinted tile a colour only ever fills a badge that carries the side's name.)
+const SURFACES = { card: '#ffffff', 'dark card': '#12151f', board: '#101826', 'board (dark look)': '#141d2a' };
 const game = (f) => JSON.parse(readFileSync(new URL(`../../app/data/cricket/${f}.game.json`, import.meta.url), 'utf8'));
 
 test('colours: every side in the data has colours of its own', () => {

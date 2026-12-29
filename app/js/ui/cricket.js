@@ -4,7 +4,7 @@
 import { html, useState, useEffect, useStore } from './h.js';
 import * as store from '../core/store.js';
 import * as data from '../cricket/data.js';
-import { Game, newConfig, newSeed, readSave, clearSave, saveGame } from '../cricket/game.js';
+import { Game, HANDS, newConfig, newSeed, readSave, clearSave, saveGame } from '../cricket/game.js';
 import { Oracle } from '../cricket/oracle.js';
 import { Home, Setup, Toss } from './cricket-setup.js';
 import { MatchScreen } from './cricket-match.js';
@@ -58,7 +58,10 @@ export function CricketView({ paused, lock, day, limits }) {
       S.D = D; S.game = Game.fromJSON(D, j); S.cfg = S.game.cfg; S.run++; S.screen = 'match';
       oracle.start(D);
       setBusy(null);
-    }).catch((e) => { fail(e); });
+    }).catch((e) => {
+      // a match kept by an older version of the game, or one this device has mangled: it cannot be played on
+      if (/saved match|not a saved/i.test(String(e && e.message))) { clearSave(); setSaved(null); setBusy(null); setError('That match was saved by an older version of the game and cannot be opened. It has been cleared.'); } else fail(e);
+    });
   };
   const keep = (game) => {
     if (!game || !game.done) return;
@@ -72,7 +75,7 @@ export function CricketView({ paused, lock, day, limits }) {
   const fresh = () => {
     const c = S.game.cfg;
     keep(S.game); oracle.cancelAll();
-    S.cfg = { ...c, id: newId(), seed: newSeed(), hands: { bowl: false, declare: false }, toss: { how: c.toss.how === 'coin' ? 'coin' : c.first } };
+    S.cfg = { ...c, id: newId(), seed: newSeed(), hands: { ...HANDS }, toss: { how: c.toss.how === 'coin' ? 'coin' : c.first } };
     S.screen = 'setup'; redraw();
   };
   const forget = () => { clearSave(); setSaved(null); };
