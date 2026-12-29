@@ -37,6 +37,9 @@ const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 const r1 = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 10) / 10);
 const r2 = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 100) / 100);
 const r3 = (x) => (x == null || !isFinite(x) ? null : Math.round(x * 1000) / 1000);
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** '2026-12-19' as '19 December 2026' */
+const day = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : String(d || ''); };
 
 if (!existsSync(join(FROM, 'docs', 'models', 'ipl', 'data', 'sim_params.json'))) {
   console.error(`No BeatingAnything checkout at ${FROM} (pass --from <path>).`);
@@ -88,7 +91,7 @@ const venueStats = (v, keys) => { const o = {}; for (const [k, src] of keys) if 
   }
   const T = teams.teams.map((t) => ({
     name: t.name, short: t.short, comp: 'IPL', home: t.home_venue || null,
-    lineups: { default: { order: t.order.slice(0, 11), impact: t.impact_player || null, plan: t.plan, schedule: t.schedule, basis: `IPL ${t.season}: the twelve most used, later matches weighted more` } },
+    lineups: { default: { order: t.order.slice(0, 11), impact: t.impact_player || null, plan: t.plan, schedule: t.schedule, basis: `IPL ${t.season}: the twelve most used, later matches weighted more.` } },
     squad: t.squad.map((s) => ({ id: s.id, n: s.name, apps: s.apps, pos: r1(s.bat_pos), use: [r2(s.ov_pp), r2(s.ov_mid), r2(s.ov_death)], rated: s.in_pool ? 1 : 0, os: s.overseas ? 1 : 0 })),
     rank: t.rating && t.rating.rank,
   }));
@@ -118,7 +121,7 @@ const venueStats = (v, keys) => { const o = {}; for (const [k, src] of keys) if 
     const xi = modelEleven(cands);
     if (!xi) continue;
     national.push(nationalSide(country, shortOf[country] || country.slice(0, 3).toUpperCase(), cands, xi,
-      `The model's eleven, not a selector's: the five bowlers and six batters its published ratings value most among ${country}'s players seen anywhere since ${sinceText}${capped.length >= 13 ? ' who have played T20 internationals' : ''}. The export does not say who still plays for the country, so a retired name can turn up. Change it as you like.`));
+      `The model's eleven: the five bowlers and six batters its published ratings value most among ${/s$/.test(country) ? `${country}'` : `${country}'s`} players seen since ${sinceText}${capped.length >= 13 ? ' who have played T20 internationals' : ''}.`));
   }
   const strength = (t) => t.squad.filter((q) => t.lineups.default.order.includes(q.id)).reduce((a, q) => a + (q.v || 0), 0);
   national.sort((a, b) => strength(b) - strength(a));
@@ -228,7 +231,7 @@ const venueStats = (v, keys) => { const o = {}; for (const [k, src] of keys) if 
   const comps = [
     { id: 'IPL', mode: 'ipl', name: 'Indian Premier League', params: 't20.params.json', impact: true, envs: iplEnvs, env: sp.default_env, teams: teams.teams.map((t) => t.name), home: venues.home_of || {} },
     { id: 'T20I', mode: 't20i', name: 'T20 Internationals', params: 't20.params.json', impact: false, envs: [t20i].concat(iplEnvs), env: t20i.key, teams: national.map((t) => t.name), home: {},
-      note: 'The published export carries lineups and season terms for the IPL only. National sides here are picked by the model\'s ratings from its own player pool, so they are not real squads, and the T20I level is rebuilt from the league figures it publishes.' },
+      note: 'The published export carries lineups and season terms for the IPL only. National sides here are picked by the model\'s ratings from its own player pool. They are not real squads: the export does not say who still plays for his country, so a retired name can turn up, and any eleven can be changed. The T20I level is rebuilt from the league figures the model publishes.' },
     { id: 'LEAGUE', mode: 'league', name: 'Other T20', params: 't20.params.json', impact: false, envs: leagueEnvs.concat(iplEnvs), env: leagueEnvs[0].key,
       teams: teams.teams.map((t) => t.name).concat(national.map((t) => t.name), [world.name]), home: {},
       note: 'The published export has no squads for other leagues. This mode puts any two sides the model does have at the level of the league you choose.' },
@@ -267,9 +270,9 @@ for (const fmt of ['odi', 'test']) {
   }
   const lineup = (lu, basis) => lu && lu.order && lu.plan ? { order: lu.order.slice(0, 11), plan: lu.plan, date: lu.date || null, country: lu.country || null, basis } : null;
   const T = teams.teams.map((t) => {
-    const lineups = { default: lineup(t.default, t.default && t.default.from_match ? `most recent XI (${t.default.date}, in ${t.default.country})` : 'usual XI') };
+    const lineups = { default: lineup(t.default, t.default && t.default.from_match ? `The most recent eleven: ${day(t.default.date)}, in ${t.default.country}.` : 'The usual eleven.') };
     for (const [reg, lu] of Object.entries(t.by_region || {})) {
-      const L = lineup(lu, `most recent XI in ${reg === 'asia' ? 'Asia' : reg === 'sena' ? 'England, Australia, South Africa or New Zealand conditions' : 'other conditions'} (${lu.date}, in ${lu.country})`);
+      const L = lineup(lu, `The most recent eleven in ${reg === 'asia' ? 'Asia' : reg === 'sena' ? 'England, Australia, South Africa or New Zealand' : 'other conditions'}: ${day(lu.date)}, in ${lu.country}.`);
       if (L) lineups[reg] = L;
     }
     return {

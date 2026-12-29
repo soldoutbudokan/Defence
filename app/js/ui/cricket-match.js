@@ -330,7 +330,7 @@ function Board({ vm, anim, fc, fcx, xray, colors, game, speed, busy }) {
 
 /** the finished match in a few lines: the best two with bat and ball in every innings */
 function Brief({ game, colors }) {
-  const rows = useMemo(() => V.matchSummary(game.D, game.match), [game.rev]);
+  const rows = useMemo(() => V.matchSummary(game.D, game.match), [game.rev]), sup = game.match.innings.filter((x) => x.sup);
   return html`
     <section class="ck-crease ck-brief" aria-label="The match in brief">
       <div class="hd"><span class="ck-kicker">The match in brief</span></div>
@@ -342,6 +342,7 @@ function Brief({ game, colors }) {
             <div>${r.bowl.map((b) => html`<span><span class="n">${b.short}</span><b>${b.wk}/${b.runs}</b> (${V.oversShort(b.balls)})</span>`)}</div>
           </div>
         </div>`)}
+      ${sup.length ? html`<div class="inn sup"><div class="h"><b>Super over</b><span>${sup.map((x) => `${V.teamOf(game.D, game.match, x.bat).short} ${x.score}/${x.wk}`).join(' · ')}</span></div></div>` : null}
     </section>`;
 }
 

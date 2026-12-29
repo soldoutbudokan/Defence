@@ -62,13 +62,19 @@ function scoreOf(r, side) { return (r.lines || []).filter((l) => l.side === side
 function TeamSheet({ D, cfg, side, onPick, onClose }) {
   const teams = data.teamsFor(D, cfg.mode), other = cfg.sides[side === 'A' ? 'B' : 'A'].team, cur = cfg.sides[side].team;
   const groups = D.fmt === 't20' && cfg.mode === 'league' ? [['Franchises', teams.filter((t) => t.comp === 'IPL')], ['National sides (the model\'s pick)', teams.filter((t) => t.comp !== 'IPL')]] : [['', teams]];
+  // one line a side: where the model ranks it among those listed with it, and who opens the batting order
+  const nth = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+  const about = (t, list) => {
+    const ranked = list.filter((x) => x.rank).length, men = t.lineups.default.order.slice(0, 3).map((id) => data.playerName(D, id)).join(', ');
+    return `${t.rank && ranked > 1 ? `The model ranks it ${nth(t.rank)} of ${ranked} · ` : ''}${men}…`;
+  };
   return html`
     <${Sheet} title="Choose a side" onClose=${onClose}>
       ${groups.map(([label, list]) => html`${label ? html`<div class="ck-group">${label}</div>` : null}
         ${list.map((t) => { const c = teamColor(t.name); return html`
           <button class="ck-opt" key=${t.name} aria-pressed=${t.name === cur ? 'true' : 'false'} onClick=${() => onPick(t.name)}>
             <${Badge} short=${t.short} bg=${c.bg} fg=${c.fg} big=${true} />
-            <span class="grow"><span class="t">${t.name}</span><span class="d">${t.name === other ? 'The other side now: choosing it swaps the two' : (t.lineups.default.basis || '')}</span></span>
+            <span class="grow"><span class="t">${t.name}</span><span class="d">${t.name === other ? 'The other side now: choosing it swaps the two' : about(t, list)}</span></span>
           </button>`; })}`)}
     <//>`;
 }
@@ -117,6 +123,13 @@ function role(D, id, k) {
   void k;
   return bits.join(' · ');
 }
+/** the model's published line for a man in this format, in cricket's own terms: what he averages and how fast, and what he costs */
+function figures(D, id) {
+  const p = D.players[id] || {}, out = [];
+  if (p.ba) out.push(`avg ${p.ba[0].toFixed(1)} · SR ${p.ba[1].toFixed(0)}`);
+  if (p.bo) out.push(D.fmt === 'test' ? `bowling avg ${p.bo[1].toFixed(1)}` : `econ ${p.bo[0].toFixed(2)}`);
+  return out;
+}
 function PlanTable({ D, lineup }) {
   const F = data.FORMAT[D.fmt], keys = F.planKeys;
   return html`<table class="ck-plan"><thead><tr><th>Bowling plan</th>${F.phases.map((p) => html`<th>${p}</th>`)}${D.fmt === 'test' ? null : html`<th>All</th>`}</tr></thead>
@@ -137,21 +150,23 @@ function XiSheet({ D, cfg, side, setCfg, onClose }) {
       <${Sheet} title=${out ? `Replace ${data.surname(D, out)} with` : 'Choose the Impact Player'} onClose=${() => setSwap(null)}>
         ${swap !== 'impact' && L.impact ? html`<button class="ck-opt" onClick=${() => { const o = L.order.slice(), imp = L.impact; o[swap] = imp; apply(o, out); setSwap(null); }}><span class="grow"><span class="t">${data.playerName(D, L.impact)}</span><span class="d">The Impact Player: the two change places</span></span></button>` : null}
         ${bench.map((p) => html`<button class="ck-opt" key=${p.id} onClick=${() => put(p.id)}>
-          <span class="grow"><span class="t">${p.n}</span><span class="d">${role(D, p.id)}${p.rated ? '' : ' · unrated'}</span></span>
-          <span class="r">${p.apps != null ? `${p.apps} ${p.apps === 1 ? 'match' : 'matches'}` : ''}</span></button>`)}
+          <span class="grow"><span class="t">${p.n}</span><span class="d">${role(D, p.id)}${p.rated ? '' : ' · unrated'}${p.apps != null ? ` · ${p.apps} ${p.apps === 1 ? 'match' : 'matches'}` : ''}</span></span>
+          <span class="r">${figures(D, p.id).map((x, i) => html`${i ? html`<br />` : ''}${x}`)}</span></button>`)}
         ${!bench.length ? html`<div class="empty">Nobody else in the squad the model has for this side.</div>` : null}
       <//>`;
   }
   return html`
     <${Sheet} title=${`${team.name}: the eleven`} onClose=${onClose} foot=${html`${L.edited ? html`<button class="btn small quiet" onClick=${() => setCfg(G.setLineup(D, cfg, side, L.key))}>Back to the model's eleven</button>` : null}<button class="btn small" onClick=${onClose}>Done</button>`}>
       ${choices.length > 1 ? html`<div class="ck-field" style="padding-bottom:8px"><div class="togs">${choices.map((c) => html`<button class="tog" key=${c.key} aria-pressed=${!L.edited && L.key === c.key ? 'true' : 'false'} onClick=${() => setCfg(G.setLineup(D, cfg, side, c.key))}>${c.label}</button>`)}</div></div>` : null}
-      <p class="ck-foot" style="padding:0 2px 6px">${L.edited ? 'Your eleven. The bowling plan below was laid again by the rules the model\'s pipeline uses.' : (team.lineups[L.key].basis || '')}${L.relaid ? ' No Impact Player outside the IPL: the plan was laid again for the eleven.' : ''}</p>
+      <p class="ck-foot" style="padding:0 2px 6px">${L.edited ? 'Your eleven. The bowling plan below was laid again by the rules the model\'s pipeline uses.' : (team.lineups[L.key].basis || '')}${L.relaid ? ' No Impact Player outside the IPL: the plan was laid again for the eleven.' : ''} The figures are the model's own line for each man in this format.</p>
       <div class="ck-xi">
         ${L.order.map((id, i) => html`<div class="ck-xi-row" key=${id}>
-          <span class="no">${i + 1}</span><span><span class="nm">${data.playerName(D, id)}</span><span class="meta">${role(D, id)}${data.ratedBat(D, id) ? '' : ' · unrated'}</span></span>
+          <span class="no">${i + 1}</span><span class="who"><span class="nm">${data.playerName(D, id)}</span><span class="meta">${role(D, id)}${data.ratedBat(D, id) ? '' : ' · unrated'}</span></span>
+          <span class="figs">${figures(D, id).map((x) => html`<span>${x}</span>`)}</span>
           <span class="acts"><button onClick=${() => move(i, -1)} disabled=${i === 0} aria-label=${`Move ${data.surname(D, id)} up the order`}><${I.up} /></button><button onClick=${() => move(i, 1)} disabled=${i === L.order.length - 1} aria-label=${`Move ${data.surname(D, id)} down the order`}><${I.down} /></button><button onClick=${() => setSwap(i)} aria-label=${`Replace ${data.surname(D, id)}`}><${I.swap} /></button></span>
         </div>`)}
-        ${impactOn ? html`<div class="ck-xi-row impact"><span class="no">+</span><span><span class="nm">${L.impact ? data.playerName(D, L.impact) : 'No Impact Player'}</span><span class="meta">Impact Player: bats or bowls as a twelfth man</span></span>
+        ${impactOn ? html`<div class="ck-xi-row impact"><span class="no">+</span><span class="who"><span class="nm">${L.impact ? data.playerName(D, L.impact) : 'No Impact Player'}</span><span class="meta">Impact Player: bats or bowls as a twelfth man</span></span>
+          <span class="figs">${L.impact ? figures(D, L.impact).map((x) => html`<span>${x}</span>`) : null}</span>
           <span class="acts">${L.impact ? html`<button onClick=${() => apply(L.order, null)} aria-label="Play without an Impact Player"><${I.x} /></button>` : null}<button onClick=${() => setSwap('impact')} aria-label="Choose the Impact Player"><${I.swap} /></button></span></div>` : null}
       </div>
       <div style="padding-top:12px"><${PlanTable} D=${D} lineup=${L} /></div>

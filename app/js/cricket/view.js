@@ -64,6 +64,7 @@ export function testClock(match) {
 export function situation(D, match, { xray = false } = {}) {
   const I = match.cur, P = match.P;
   if (match.done) return { head: resultText(D, match), tail: '' };
+  if (match.need && match.need.what === 'followon') return { head: `${teamOf(D, match, match.need.side).short} lead by ${match.need.lead}`, tail: 'The follow-on is theirs to enforce' };
   if (!I) return { head: '', tail: '' };
   const bat = teamOf(D, match, I.bat), ballsLeft = I.maxOvers < 1e6 ? I.maxOvers * 6 - I.legal : null;
   if (I.sup) return I.target ? { head: `${bat.short} need ${I.target - I.score} from ${plural(ballsLeft, 'ball')}`, tail: 'Super over' } : { head: 'Super over', tail: `${plural(ballsLeft, 'ball')} left` };

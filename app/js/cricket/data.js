@@ -111,11 +111,11 @@ export function modeGap(D, mode) {
   return c && c.teams.length >= 2 ? '' : 'The published model has no sides for this mode yet.';
 }
 
-const REGION_TEXT = { asia: 'in Asia', sena: 'in England, Australia, South Africa or New Zealand', other: 'elsewhere' };
+const REGION_TEXT = { asia: 'in Asia', sena: 'in SENA countries', other: 'elsewhere' };
 export function regionOf(D, country) { return country && D.game.regionOf ? (D.game.regionOf[country] || 'other') : null; }
 /** the lineups a side has on file: [{ key, label, basis }] */
 export function lineupChoices(D, team) {
-  return Object.keys(team.lineups).map((key) => ({ key, label: key === 'default' ? (team.lineups[key].label || 'Latest eleven') : `Latest eleven ${REGION_TEXT[key] || key}`, basis: team.lineups[key].basis || '' }));
+  return Object.keys(team.lineups).map((key) => ({ key, label: key === 'default' ? (team.lineups[key].label || 'Latest eleven') : `Latest ${REGION_TEXT[key] || key}`, basis: team.lineups[key].basis || '' }));
 }
 /** the lineup a side would bring to this ground: its latest in that part of the world when there is one */
 export function lineupKeyFor(D, team, country) {

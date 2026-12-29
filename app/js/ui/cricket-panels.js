@@ -40,7 +40,7 @@ function FeedItem({ it, D, m, fresh, plan }) {
     return html`<div class="ck-note ms">${W(it.j)} has ${it.mark} <small>for ${it.runs}</small></div>`;
   }
   if (it.t === 'oe') {
-    return html`<div class="ck-oe"><span><b>${it.part ? 'Over' : 'End of over'} ${it.o + 1}</b>: ${V.plural(it.r, 'run')}${it.w ? `, ${V.plural(it.w, 'wicket')}` : ''}</span><span><b>${T(bat).short} ${it.s}/${it.wk}</b></span>
+    return html`<div class="ck-oe"><span><b>${it.part ? 'Over' : 'End of over'} ${it.o + 1}</b>: ${V.plural(it.r, 'run')}${it.w ? `, ${V.plural(it.w, 'wicket')}` : ''}</span><span><b>${T(bat).short} ${it.out ? `${it.s} all out` : `${it.s}/${it.wk}`}</b></span>
       <span>${W(it.j)} ${V.oversShort(it.fig[0])}-${it.fig[1]}-${it.fig[2]}-${it.fig[3]}</span>${it.bats.map(([b, r, bf]) => html`<span>${B(b)} ${r} (${bf})</span>`)}
       ${plan != null ? html`<span class="plan">Your call. The model's plan had ${W(plan)}.</span>` : null}</div>`;
   }
@@ -48,6 +48,7 @@ function FeedItem({ it, D, m, fresh, plan }) {
   if (it.t === 'fo') return html`<div class="ck-note big">${T(it.side).name} ${it.enforce ? 'enforce the follow-on' : 'choose to bat again'} <small>lead ${it.lead}; the model's captains enforce ${pc(it.p, 0)} of the time</small></div>`;
   if (it.t === 'end') {
     const ov = V.oversShort(it.legal), how = { allout: `all out in ${ov} overs`, declared: `declared after ${ov} overs`, target: `in ${ov} overs: target reached`, time: `after ${ov} overs, when time ran out`, overs: `in their ${ov} overs` }[it.how] || `${ov} overs`;
+    if (In && In.sup) return html`<div class="ck-note big">${T(it.bat).name} ${it.s}/${it.w} <small>in the super over${it.how === 'allout' ? ', both wickets gone' : it.how === 'target' ? ': target reached' : ''}</small></div>`;
     return html`<div class="ck-note big">${T(it.bat).name} ${it.s}${it.how === 'allout' ? '' : `/${it.w}`} <small>${how}</small></div>`;
   }
   if (it.t === 'res') return html`<div class="ck-note big res">${it.text}</div>`;
@@ -343,7 +344,7 @@ export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names
         <${Legend} items=${[{ c: colors.A, label: full.A, kind: 'sq' }, ...(hasDraw ? [{ c: 'var(--ck-draw)', label: 'Draw', kind: 'sq' }] : []), { c: colors.B, label: full.B, kind: 'sq' }]} />
         <${WinStory} pts=${story.pts} marks=${story.marks} colors=${colors} names=${names} hasDraw=${hasDraw} xMax=${story.xMax} />
         <${Numbers} head=${['Overs', names.A, ...(hasDraw ? ['Draw'] : []), names.B]} rows=${story.pts.map((p) => { const sh = V.shares(p); return [Number.isInteger(p.x) ? p.x : p.x.toFixed(1), sh.A, ...(hasDraw ? [sh.mid] : []), sh.B]; })} />`
-        : html`<p class="lede">The chance of each result, over by over. The line fills in as the match goes on: a forecast for ${P.isT20 ? 'every over' : P.isODI ? 'every two overs' : 'every five overs'}, each one played out in the background.</p>`}
+        : html`<p class="lede">${m.done ? 'This match was put away before its story was worked out, so there is no line to show for it.' : `The chance of each result, over by over. The line fills in as the match goes on: a forecast for ${P.isT20 ? 'every over' : P.isODI ? 'every two overs' : 'every five overs'}, each one played out in the background.`}</p>`}
       <p class="ck-foot">The forecast does not try to read the pitch from the score. For every future it draws the hidden day afresh, so early collapses and fast starts move it less than a commentator would. X-ray shows what knowing the day is worth.</p>
     </div>`;
 }

@@ -198,7 +198,7 @@ export class Game {
     if (I.overs.length <= seen) return;
     this.ovSeen[I.k] = I.overs.length;
     const ov = I.overs[I.overs.length - 1], j = ov.b;
-    const it = { t: 'oe', k: I.k, o: ov.o, r: ov.r, w: ov.w, s: ov.s, wk: ov.k, j, x: ov.x, part: ov.part, fig: [I.bBalls[j], I.bMaid[j], I.bRuns[j], I.bWk[j]], bats: [] };
+    const it = { t: 'oe', k: I.k, o: ov.o, r: ov.r, w: ov.w, s: ov.s, wk: ov.k, out: ov.k >= I.allOut, j, x: ov.x, part: ov.part, fig: [I.bBalls[j], I.bMaid[j], I.bRuns[j], I.bWk[j]], bats: [] };
     if (!I.end) for (const b of [I.stk, I.nst]) if (b >= 0) it.bats.push([b, I.runs[b], I.bf[b]]);
     this.say(it);
   }

@@ -156,7 +156,7 @@ export function App() {
       <nav class="rail" aria-label="Sections">
         <div class="brand"><${I.logo} />Defence</div>
         ${nav()}
-        ${tab === 'cricket' ? html`<div class="keys">
+        ${tab === 'cricket' ? html`<div class="keys ck">
           <div><kbd>B</kbd> ball <kbd>O</kbd> over</div>
           <div><kbd>W</kbd> wicket <kbd>I</kbd> innings</div>
           <div><kbd>1</kbd>–<kbd>9</kbd> bowler <kbd>X</kbd> X-ray</div>
