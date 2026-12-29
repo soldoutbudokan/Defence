@@ -27,7 +27,7 @@ export function Onboarding() {
       ${connect}
       <div class="panel"><h3>What do you want cards about?</h3><${TopicPicker} /></div>`,
     html`<div class="onb-face"><${Shield} mood="side" /></div><h1>Whose posts matter?</h1>
-      <p class="lede">Up to twelve X accounts to read in depth each day: threads, replies, quotes and the links they share. You get a short digest and the best of it as cards.</p>
+      <p class="lede">Up to twelve X accounts. Every new post they make goes in your feed, with threads joined up, and a short digest says what they saw.</p>
       <div class="panel"><${AccountEditor} /></div>`,
     html`<div class="onb-face"><${Shield} mood="happy" /></div><h1>French, in bursts.</h1>
       <p class="lede">Listening, recall and sentence building, three questions at a time. It adjusts until you get about five in six right.</p>

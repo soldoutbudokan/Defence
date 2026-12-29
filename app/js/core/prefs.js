@@ -16,7 +16,7 @@ export function featuresOf(card) {
   const dom = card.domain || domainOf(card.url);
   if (dom) f.push('src:' + dom);
   if (card.sourceType) f.push('type:' + card.sourceType);
-  if (card.account) f.push('acct:' + String(card.account).toLowerCase().replace(/^@/, ''));
+  if (card.account || card.by) f.push('acct:' + String(card.account || card.by).toLowerCase().replace(/^@/, ''));
   return f;
 }
 

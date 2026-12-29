@@ -7,12 +7,12 @@ import { Budget } from './app.js';
 import { Week } from './endcard.js';
 import { I } from './icons.js';
 
-export function Aside({ lock, day, st, due, goto }) {
+export function Aside({ lock, day, st, due }) {
   const now = useNow(1000);
   const p = model.profile();
   const up = model.nextUp(now);
   const next = !up || up.at <= now ? '' : up.kind === 'cards' ? ` More cards at ${clockTime(up.at)}.` : ` Next look for cards about ${clockTime(up.at)}.`;
-  const digest = model.digests()[0];
+  const digest = model.latestDigest(now);
   const mins = Math.round(day.activeMs / 60000);
   return html`
     <div class="panel">
@@ -29,6 +29,5 @@ export function Aside({ lock, day, st, due, goto }) {
         <h3>What your accounts saw</h3>
         ${(digest.clusters || []).slice(0, 1).map((c) => html`<div class="cluster"><span class="label">${c.accounts.length} on the same thing</span><p style="font-size:14px">${c.topic}</p></div>`)}
         ${(digest.accounts || []).filter((a) => a.lines?.length).slice(0, 3).map((a) => html`<p class="hint" style="color:var(--ink-2)"><b>@${a.handle}</b> ${a.lines[0].text}</p>`)}
-        <button class="btn small quiet" onClick=${() => goto('accounts')}>Open the digest</button>
       </div>` : null}`;
 }

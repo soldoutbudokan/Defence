@@ -13,13 +13,15 @@ import { sfx, buzz, flyBolt } from './fx.js';
 import { dress } from './art.js';
 import { Shield } from './mascot.js';
 import { FeedCard } from './feedcard.js';
+import { PostCard } from './postcard.js';
+import { DigestCard } from './digest.js';
 import { EndCard } from './endcard.js';
 import { SrsDrill } from '../drills/srs.js';
 import { FrenchDrill } from '../drills/french.js';
 import { CountDrill } from '../drills/count.js';
 import { GameDrill } from '../drills/games.js';
 
-const DRILLS = { srs: SrsDrill, french: FrenchDrill, count: CountDrill, game: GameDrill };
+const DRILLS = { srs: SrsDrill, french: FrenchDrill, count: CountDrill, game: GameDrill, digest: DigestCard };
 const SLOP_PX = 9;
 const TAP_MS = 290;
 const PAGE = 'cubic-bezier(.2,.75,.2,1)';          // starts at the finger's speed, lands softly
@@ -197,6 +199,10 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
       g.popped = false;
       if (ev) onStreak?.(ev);
       if (r !== 'skip') onToast?.({ text: r === 'alpha' ? 'Marked alpha' : 'Marked slop', kind: r, undo: () => undo(slot) });
+    } else if (slot.type === 'digest') {
+      model.markDigestSeen(slot.digest);
+      setMarks((m) => ({ ...m, [slot.key]: 'done' }));
+      sfx.skip();
     } else {
       model.markDrillDone(slot.type, slot.game, !finished);
       if (!finished) onToast?.({ text: 'Drill skipped', undo: () => { model.unmarkDrill(slot.type); reopen(slot); } });
@@ -336,16 +342,16 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
   return html`
     <div class="deck">
       <div class="segments" aria-label=${`Card ${Math.min(index + 1, slots.length)} of ${slots.length}`}>
-        ${slots.map((s, i) => html`<div key=${s.key} class=${cx('seg', s.type !== 'feed' && 'drill', i < index && 'past', i === index && 'now', marks[s.key])}><i></i></div>`)}
+        ${slots.map((s, i) => html`<div key=${s.key} class=${cx('seg', s.type !== 'feed' && s.type !== 'digest' && 'drill', i < index && 'past', i === index && 'now', marks[s.key])}><i></i></div>`)}
       </div>
       <div class="stage" ref=${stage} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${cancel}>
         ${atEnd
-          ? html`<div class="slot top" key="end"><div class="paper"><${EndCard} trail=${slots.map((s) => ({ type: s.type, mark: marks[s.key] }))} fresh=${fresh} onReload=${reload} played=${slots.length} held=${queue.held} goto=${goto} /></div></div>`
+          ? html`<div class="slot top" key="end"><div class="paper"><${EndCard} trail=${slots.filter((s) => s.type !== 'digest').map((s) => ({ type: s.type, mark: marks[s.key] }))} fresh=${fresh} onReload=${reload} played=${slots.length} held=${queue.held} goto=${goto} /></div></div>`
           : [top, under].filter(Boolean).map((s, i) => html`
             <div class=${cx('slot', i === 0 ? 'top' : 'under')} key=${s.key} style=${{ zIndex: 2 - i }}>
               <div class="paper">
                 ${s.type === 'feed'
-                  ? html`<${FeedCard} card=${s.card} look=${looks.get(s.card.id)} onRate=${(r) => commit(r)} onOpen=${() => { g.opened = { ...(g.opened || {}), [s.card.id]: 1 }; model.noteOpened(); }} />`
+                  ? html`<${s.card.post ? PostCard : FeedCard} card=${s.card} look=${looks.get(s.card.id)} onRate=${(r) => commit(r)} onOpen=${() => { g.opened = { ...(g.opened || {}), [s.card.id]: 1 }; model.noteOpened(); }} />`
                   : html`<${DRILLS[s.type]} slot=${s} active=${i === 0 && !paused} next=${() => commit('skip', 0, true)} />`}
               </div>
             </div>`)}

@@ -55,10 +55,19 @@ jobs:
       - name: Is there anything to do?
         id: ready
         env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
           HAVE: ${{ secrets.X_AUTH_TOKEN != '' && secrets.X_CT0 != '' }}
         run: |
+          go="$HAVE"
           if [ "$HAVE" != "true" ]; then echo "The X cookies are not set yet (X_AUTH_TOKEN, X_CT0). Nothing to do."; fi
-          echo "go=$HAVE" >> "$GITHUB_OUTPUT"
+          # At most two reads a day: a late scheduled run stands down after two reads in the last 11 hours.
+          if [ "$go" = "true" ] && [ "$EVENT" = "schedule" ]; then
+            since="$(date -u -d '11 hours ago' +%Y-%m-%dT%H%M)"
+            n="$(gh api "repos/$GITHUB_REPOSITORY/contents/scans" --jq "[.[].name | select(startswith(\"20\") and . >= \"$since\")] | length" 2>/dev/null)" || n=0
+            if [ "${n:-0}" -ge 2 ]; then echo "Already read twice today."; go=false; fi
+          fi
+          echo "go=$go" >> "$GITHUB_OUTPUT"
 
       - name: Check the pins
         if: steps.ready.outputs.go == 'true'

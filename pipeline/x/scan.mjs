@@ -23,15 +23,17 @@ import dns from 'node:dns';
 import https from 'node:https';
 import net from 'node:net';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { canonicalUrl, domainOf } from '../lib/canon.mjs';
 import { cleanText, looksLikeInjection } from '../lib/sanitize.mjs';
+import { buildPosts } from './posts.mjs';
 import { parseTimeline, threadsOf, linkConversations, embeddedResponses, shapeOf } from './parse.mjs';
 
 export const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
 // Timelines of one account and single posts only: never Home, Search, Bookmarks or Notifications.
 export const GRAPHQL_RE = /^https:\/\/(?:x\.com\/i\/api|api\.x\.com)\/graphql\/[^/]+\/((?:User|Profile)\w*(?:Tweets|Posts|Replies|Originals|Timeline)\w*|TweetDetail\w*|TweetResultByRestId\w*)(?:[/?]|$)/;
+const HOME_RE = /^https:\/\/(?:x\.com\/i\/api|api\.x\.com)\/graphql\/[^/]+\/(Home\w*Timeline\w*)(?:[/?]|$)/;
 const ANY_GRAPHQL_RE = /^https:\/\/(?:x\.com\/i\/api|api\.x\.com)\/graphql\/[^/]+\/([A-Za-z]{1,60})(?:[/?]|$)/;
 export const LINK_UA = 'defence-feed/1.0';
 const LINKS_PER_ACCOUNT = 3;
@@ -396,7 +398,7 @@ function attachCapture(page, state, now = Date.now) {
       }).catch(() => { state.diag.unread++; }));
       return;
     }
-    const m = GRAPHQL_RE.exec(url);
+    const m = (state.home ? HOME_RE : GRAPHQL_RE).exec(url);
     if (!m) return;
     if (status === 429) {
       state.rateLimited = true;
@@ -478,6 +480,18 @@ async function visit(page, state, url, { sleep, random, scrolls }) {
   return stop() || 'ok';
 }
 
+/** The burner's own home page: what X would have shown, for the feed agent to choose from. */
+async function scanHome(page, state, { now, sinceHours, sleep, random, own }) {
+  Object.assign(state, { bodies: [], pending: [], docs: [], home: true });
+  let r;
+  try { r = await visit(page, state, 'https://x.com/home', { sleep, random, scrolls: 5 }); } finally { state.home = false; }
+  const byId = new Map();
+  for (const b of state.bodies) for (const p of parseTimeline(b.json)) if (!byId.has(p.id)) byId.set(p.id, p);
+  const mine = new Set(own.map(lower));
+  const posts = recentPosts([...byId.values()], now() - sinceHours * 3600000).filter((p) => !mine.has(lower(p.author))).slice(0, 100);
+  return { ok: r === 'ok', ...(r === 'ok' ? {} : { error: r }), posts };
+}
+
 /** Scans one account with an already-authenticated page. Returns the account record (+ `auth` / `rateLimited` when stopped). */
 export async function scanAccount(page, state, handle, { now, sinceHours, sleep, random, maxDetail = 3 }) {
   if (!HANDLE_RE.test(handle)) return { handle, ok: false, error: 'invalid-handle', posts: [], threads: [], links: [] };
@@ -515,7 +529,7 @@ export async function scanAccount(page, state, handle, { now, sinceHours, sleep,
  */
 export async function runScan({
   handles, cookies, launch, sinceHours = 30, now = Date.now, sleep = realSleep, random = Math.random,
-  log = () => {}, budgetMs = 10 * 60000, expand = expandLink,
+  log = () => {}, budgetMs = 10 * 60000, expand = expandLink, home = false,
 }) {
   const started = now();
   const out = { scannedAt: started, status: 'ok', auth: 'unknown', accounts: [] };
@@ -537,6 +551,13 @@ export async function runScan({
     attachCapture(page, state, now);
     out.diag = state.diag; // names and counts only: enough to see what changed when a read comes back empty
 
+    if (home) {
+      out.home = await scanHome(page, state, { now, sinceHours, sleep, random, own: handles });
+      if (out.home.error === 'auth') out.status = 'auth';
+      state.rateLimited = false; // the accounts matter more; a limit that still holds shows up there
+      log(`home: ${out.home.ok ? 'ok' : out.home.error} posts=${out.home.posts.length}`);
+      if (out.status === 'ok') await sleep(8000 + random() * 8000);
+    }
     let backedOff = false;
     for (let i = 0; i < handles.length; i++) {
       if (out.status === 'auth' || out.status === 'rate-limited' || now() - started > budgetMs) {
@@ -609,6 +630,12 @@ export function readCookies(env) {
   return { authToken, ct0 };
 }
 
+/** The app's one-line view of a scan: when, how it went, how many accounts were read. No names. */
+export function statusFile(scan) {
+  const accounts = Array.isArray(scan.accounts) ? scan.accounts : [];
+  return { v: 1, docs: { 'reader/x': { at: scan.scannedAt, status: scan.status, read: accounts.filter((a) => a.ok).length, total: accounts.length } } };
+}
+
 async function main() {
   const argv = process.argv.slice(2);
   const args = {};
@@ -645,11 +672,17 @@ async function main() {
     const have = createRequire(import.meta.url)('playwright/package.json').version;
     if (have !== PLAYWRIGHT_VERSION) log(`playwright ${have} is installed; this scan is pinned to ${PLAYWRIGHT_VERSION}`);
   } catch { /* version not readable: carry on */ }
-  const result = await runScan({ handles, cookies, launch: () => chromium.launch({ headless: true }), sinceHours, budgetMs, log });
+  const result = await runScan({ handles, cookies, launch: () => chromium.launch({ headless: true }), sinceHours, budgetMs, log, home: true });
   mkdirSync(dirname(args.out), { recursive: true });
-  const tmp = `${args.out}.tmp`;
-  writeFileSync(tmp, JSON.stringify(result, null, 1) + '\n');
-  renameSync(tmp, args.out);
+  const save = (path, data) => { writeFileSync(`${path}.tmp`, data); renameSync(`${path}.tmp`, path); };
+  save(args.out, JSON.stringify(result, null, 1) + '\n');
+  const postsFile = join(dirname(args.out), 'posts.json');
+  let before = {};
+  try { before = JSON.parse(readFileSync(postsFile, 'utf8')).docs || {}; } catch { /* the first scan */ }
+  const docs = buildPosts(result, before);
+  save(postsFile, JSON.stringify({ v: 1, docs }, null, 1) + '\n');
+  log(`posts for the feed: ${Object.keys(docs).length}`);
+  save(join(dirname(args.out), 'status.json'), JSON.stringify(statusFile(result)) + '\n');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

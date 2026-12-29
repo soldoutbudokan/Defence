@@ -634,7 +634,30 @@ button.train-tile:active:not(:disabled) { transform: translateY(4px); box-shadow
 .chart .P { background: #9ed6ff; color: #04233d; }
 .chart .R { background: #26334d; color: #fff; }
 
+/* A post from X: a band of colour behind the person, and their words on the page. */
+.feed.post .poster { flex: none; }
+.feed.post .pic { flex: none; height: 104px; }
+.feed.post .pic .art { height: 100%; -webkit-mask-image: none; mask-image: none; }
+.feed.post .by { top: auto; bottom: 14px; }
+.feed.post .text { flex: 1 0 auto; justify-content: safe center; padding: 20px 20px 18px; gap: 14px; }
+.post .words { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 17px; line-height: 1.42; text-wrap: pretty; }
+.post.xl .words { font-family: var(--font-display); font-size: clamp(27px, 7.6vw, 33px); line-height: 1.12; font-weight: 750; letter-spacing: -.015em; }
+.post.l .words { font-size: clamp(21px, 5.9vw, 24px); line-height: 1.3; font-weight: 600; letter-spacing: -.005em; }
+.post.m .words { font-size: 18.5px; line-height: 1.4; }
+.post .quoted { margin: 0; border: 1.5px solid var(--line-2); border-radius: 18px; padding: 12px 15px; display: grid; gap: 4px; font-size: 15px; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; white-space: pre-wrap; }
+.post .quoted b { color: var(--ink); font-size: 14px; }
+.post .reposted { font-size: 14px; font-weight: 700; color: var(--ink-3); }
+.post .linked { display: flex; align-items: center; gap: 12px; justify-content: space-between; background: var(--desk-2); border-radius: 18px; padding: 12px 15px; text-decoration: none; color: var(--ink); min-height: 48px; }
+.post .linked b { display: block; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
+.post .linked small { color: var(--ink-3); font-size: 13px; font-weight: 600; }
+.post .linked svg { width: 19px; height: 19px; flex: none; color: var(--link); }
+
 /* digest */
+.digest .drill-body { padding-top: 16px; }
+.digest .btn { flex: 1; }
+.fresh { font-size: 16px; line-height: 1.42; color: var(--ink-2); }
+.saw summary { cursor: pointer; font-weight: 800; font-size: 15px; padding: 12px 0; min-height: 44px; }
+.saw[open] { gap: 12px; text-align: left; }
 .digest-item { display: flex; flex-direction: column; gap: 7px; padding: 14px 0; }
 .digest-item + .digest-item { border-top: 1px solid var(--line); }
 .digest-item .who { background: none; color: var(--ink); padding: 0; font-weight: 800; font-size: 16px; }

@@ -12,7 +12,7 @@ import { baitReasons, languageReasons, looksLikePrediction } from './slop.mjs';
 
 export { SHORTENERS };
 export const SOURCE_TYPES = ['paper', 'blog', 'news', 'hn', 'x', 'release', 'data', 'video', 'thread'];
-export const MAX_PER_RUN = 4;
+export const MAX_PER_RUN = 6;
 export const MIN_SCORE = 0.6;
 export const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
 /** Sized so a whole card fits a phone screen without scrolling. Over-long cards are rejected, never truncated. */

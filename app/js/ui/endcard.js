@@ -7,6 +7,7 @@ import { burstFrom, sfx } from './fx.js';
 import { labelFeature } from '../core/prefs.js';
 import { I } from './icons.js';
 import { safeUrl } from './feedcard.js';
+import { DigestBody } from './digest.js';
 
 // The end of the deck. It says so plainly, says when the next refresh is, and
 // offers nothing else to scroll.
@@ -56,6 +57,7 @@ export function EndCard({ fresh, trail = [], onReload, played, held, goto }) {
     : up?.kind === 'look'
       ? `until the next look for cards, about ${clockTime(next)}. It may find nothing worth showing.`
       : null;
+  const digest = model.latestDigest(now);
   const never = !meta?.lastRunAt && !model.ratings().length;
 
   // What was worth keeping today: the alpha, as a short list to come back to.
@@ -114,6 +116,8 @@ export function EndCard({ fresh, trail = [], onReload, played, held, goto }) {
             ? html`<a href=${u} target="_blank" rel="noopener noreferrer" data-nodrag>${r.title}<${I.ext} /></a>`
             : html`<span>${r.title}</span>`; })}
         </div>` : null}
+
+      ${digest ? html`<details class="kept saw"><summary data-nodrag>What your accounts saw</summary><${DigestBody} d=${digest} /></details>` : null}
 
       ${trouble ? html`<div class="banner">Not syncing: ${store.status.error} <button class="link" onClick=${() => goto?.('settings')}>Fix it in Settings</button></div>` : null}
       ${held?.length ? html`<p class="note">${held.length} ${held.length === 1 ? 'card was' : 'cards were'} held back for matching what you mark as slop (${[...new Set(held.map((h) => labelFeature(h.because)))].slice(0, 3).join(', ')}).</p>` : null}

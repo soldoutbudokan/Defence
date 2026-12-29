@@ -2,7 +2,8 @@ import { html, useState, useStore } from './h.js';
 import * as model from '../core/model.js';
 import * as store from '../core/store.js';
 import { ConnectPanel, ConnectionPanel } from './connect.js';
-import { TopicPicker, LimitsEditor, FrenchLevel, CountLevel, ImportFacts, Switch, Seg } from './controls.js';
+import { ReaderStatus } from './digest.js';
+import { AccountEditor, TopicPicker, LimitsEditor, FrenchLevel, CountLevel, ImportFacts, Switch, Seg } from './controls.js';
 
 export function SettingsView() {
   useStore();
@@ -18,6 +19,10 @@ export function SettingsView() {
       <h1>Settings</h1>
       ${sync.mode === 'local' || (sync.mode === 'github' && sync.sync === 'error') ? html`<${ConnectPanel} />` : sync.mode === 'github' ? html`<${ConnectionPanel} />` : null}
       <div class="panel"><h3>Topics</h3><p class="hint">The feed agent only looks for these.</p><${TopicPicker} /></div>
+      <div class="panel"><h3>X accounts</h3>
+        <p class="hint">Every post they make goes in your feed, except replies to other people. The alpha rate is the share you marked alpha. Muted accounts stay listed but are left out.</p>
+        ${sync.mode === 'github' ? html`<${ReaderStatus} />` : null}
+        <${AccountEditor} withStats /></div>
       <div class="panel"><h3>Lock in mode</h3><${LimitsEditor} />
         <div class="row" style="flex-wrap:wrap"><div class="grow"><div class="t">Instead, I should be</div><div class="d">Shown on the lock screen.</div></div>
           <input class="input" id="set-instead" maxlength="80" value=${p.instead} placeholder="e.g. finishing the model" onInput=${(e) => model.saveProfile({ instead: e.target.value })} /></div></div>

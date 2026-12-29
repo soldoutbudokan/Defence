@@ -68,6 +68,11 @@ export function FeedCard({ card, look, onRate, onOpen }) {
           <span class="dom"><b>${OPEN[card.sourceType] || 'Open the source'}</b><small>${dom}${card.via ? `, via ${card.via}` : ''}</small></span><${I.ext} />
         </a>` : html`<div class="source"><span class="dom"><b>No link</b><small>Source link missing</small></span></div>`}
     </article>
+    <${RateButtons} onRate=${onRate} />`;
+}
+
+export function RateButtons({ onRate }) {
+  return html`
     <div class="actions">
       <button class="act slop" onClick=${() => onRate('slop')} aria-label="Mark as slop"><${I.sweep} />Slop</button>
       <button class="act skip" onClick=${() => onRate('skip')} aria-label="Skip"><${I.next} /></button>

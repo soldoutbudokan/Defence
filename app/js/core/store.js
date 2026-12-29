@@ -16,7 +16,7 @@ import * as gh from './github.js';
 const LS = 'defence:v1:';
 const DIRTY = 'defence:dirty';
 const COLLECTIONS = ['state', 'days', 'ratings', 'cards', 'digests', 'meta', 'srsFacts', 'srsState'];
-const AGENT_OWNED = new Set(['cards', 'digests', 'meta']);   // the app never writes these
+const AGENT_OWNED = new Set(['cards', 'digests', 'meta', 'reader', 'posts', 'home']);   // the app never writes these
 
 const docs = new Map();          // path -> data
 const listeners = new Set();
@@ -329,7 +329,7 @@ function githubBackend(cfg) {
         lastPull = Date.now();
         try {
           await checkOnce();
-          const jobs = [pullFile(gh.FEED_COLS, gh.FEED_FILE)];
+          const jobs = [pullFile(gh.FEED_COLS, gh.FEED_FILE), pullFile(gh.READER_COLS, gh.READER_FILE), pullFile(gh.POSTS_COLS, gh.POSTS_FILE)];
           if (all) for (const c of gh.APP_COLS) jobs.push(pullFile([c], gh.fileOf(c)));
           const got = await Promise.allSettled(jobs);
           if (got.some((g) => g.value)) emit();

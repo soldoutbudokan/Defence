@@ -9,7 +9,6 @@ import { Lock } from './lock.js';
 import { Onboarding, Caught } from './onboarding.js';
 import { needsHomeScreen, ConnectStrip, SyncMark, deviceName } from './connect.js';
 import { TrainView } from './train.js';
-import { AccountsView } from './accounts.js';
 import { ScoreView } from './score.js';
 import { SettingsView } from './settings.js';
 import { Shield } from './mascot.js';
@@ -19,7 +18,6 @@ import { Aside } from './aside.js';
 const TABS = [
   { id: 'deck', label: 'Feed', icon: I.deck },
   { id: 'train', label: 'Train', icon: I.train },
-  { id: 'accounts', label: 'Accounts', icon: I.people },
   { id: 'score', label: 'Score', icon: I.score },
   { id: 'settings', label: 'Settings', icon: I.gear },
 ];
@@ -171,11 +169,9 @@ export function App() {
   const d = model.today();
   const st = model.streakStatus();
   const due = model.dueFacts().length;
-  const digest = model.digests()[0];
-  const digestNew = digest && digest.date === d.date && !(d.digestSeen);
   const nav = (cls) => TABS.map((t) => html`
     <button key=${t.id} class="tab" aria-current=${tab === t.id ? 'page' : null} onClick=${(e) => { setTab(t.id); sfx.tap(); e.currentTarget.blur(); }}>
-      <${t.icon} />${t.label}${t.id === 'accounts' && digestNew ? html`<i class="dot"></i>` : null}${t.id === 'settings' && store.status.mode === 'github' && store.status.sync === 'error' ? html`<i class="dot bad"></i>` : null}
+      <${t.icon} />${t.label}${t.id === 'settings' && store.status.mode === 'github' && store.status.sync === 'error' ? html`<i class="dot bad"></i>` : null}
     </button>`);
 
   return html`
@@ -202,11 +198,10 @@ export function App() {
         ${tab !== 'settings' && html`<${ConnectStrip} goto=${setTab} />`}
         ${tab === 'deck' && html`<${Deck} key=${deckKey} keep=${deckKeep} onToast=${showToast} onStreak=${onStreak} paused=${locked} goto=${setTab} />`}
         ${tab === 'train' && html`<${TrainView} paused=${locked} />`}
-        ${tab === 'accounts' && html`<${AccountsView} />`}
         ${tab === 'score' && html`<${ScoreView} />`}
         ${tab === 'settings' && html`<${SettingsView} />`}
       </main>
-      <aside class="aside"><${Aside} lock=${lock} day=${d} st=${st} due=${due} goto=${setTab} /></aside>
+      <aside class="aside"><${Aside} lock=${lock} day=${d} st=${st} due=${due} /></aside>
       <nav class="tabs" aria-label="Sections">${nav()}</nav>
      </div>
       ${toast && !locked && html`

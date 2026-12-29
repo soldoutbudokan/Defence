@@ -15,8 +15,8 @@ import { parseArgs, readJson } from './validate.mjs';
 
 export const FEED = 'feed/feed.json';
 const DAY = 86400000;
-// What the agent may write: exactly the paths buildOps and digestOps produce.
-const WRITABLE = [/^cards\/c[0-9a-f]{12}$/, /^meta\/(feed|seen)$/, /^digests\/\d{4}-\d{2}-\d{2}$/];
+// What the agent may write: exactly the paths buildOps, digestOps and home.mjs produce.
+const WRITABLE = [/^cards\/c[0-9a-f]{12}$/, /^meta\/(feed|seen)$/, /^digests\/\d{4}-\d{2}-\d{2}$/, /^home\/x\d{1,25}$/];
 
 const docsOf = (file) => {
   if (!existsSync(file)) return {};
@@ -46,6 +46,7 @@ export function applyOps(docs, ops, now = Date.now()) {
   const digests = Object.keys(out).filter((p) => p.startsWith('digests/')).sort().reverse();
   for (const [p, d] of Object.entries(out)) {
     if (p.startsWith('cards/') && now - (d.addedAt || 0) > 8 * DAY) delete out[p];
+    if (p.startsWith('home/') && now - (d.capturedAt || 0) > 5 * DAY) delete out[p];
     if (p.startsWith('digests/') && digests.indexOf(p) >= 10) delete out[p];
   }
   return out;

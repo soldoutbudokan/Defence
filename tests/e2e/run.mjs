@@ -588,20 +588,54 @@ test('a drill skipped by a swipe can be brought back', async (b) => {
   assert.equal((await day(page)).drillsDone || 0, 0, 'a skipped round is not a finished one');
 });
 
-test('accounts: add, mute and remove in settings; digest lines link to posts', async (b) => {
-  const today = '2026-03-10';
-  const seed = { 'state/profile': { ...plain, accounts: [{ handle: 'alice' }, { handle: 'bob' }] },
-    ['digests/' + today]: { date: today, generatedAt: T0 - 3600e3, status: 'ok', whatsNew: 'Bob followed up on yesterday with numbers.', clusters: [{ topic: 'Both on the same benchmark result', accounts: ['alice', 'bob'] }],
-      accounts: [{ handle: 'alice', read: 9, lines: [{ text: 'Posted a worked example of the method.', url: 'https://x.com/alice/status/123', isNew: true }, { text: 'Bad link line.', url: 'javascript:alert(1)' }] }, { handle: 'bob', read: 4, lines: [] }] } };
-  const { page } = await H.open(b, { seed, clock: T0 });
-  await page.getByRole('button', { name: 'Accounts' }).first().click();
-  const v = page.locator('.view');
+const DAY = '2026-03-10';
+const digestDoc = (o = {}) => ({ date: DAY, generatedAt: T0 - 3600e3, status: 'ok', whatsNew: 'Bob followed up on yesterday with numbers.', clusters: [{ topic: 'Both on the same benchmark result', accounts: ['alice', 'bob'] }],
+  accounts: [{ handle: 'alice', read: 9, lines: [{ text: 'Posted a worked example of the method.', url: 'https://x.com/alice/status/123', isNew: true }, { text: 'Bad link line.', url: 'javascript:alert(1)' }] }, { handle: 'bob', read: 4, lines: [] }], ...o });
+const xpost = (id, who, text, o = {}) => ({ kind: 'post', author: who, authorName: who.toUpperCase(), account: who, text, url: `https://x.com/${who}/status/${id}`, at: T0 - 3600e3, capturedAt: T0 - 600e3, ...o });
+
+test('the digest is the first card, links to posts, and is shown once', async (b) => {
+  const seed = { 'state/profile': { ...plain, accounts: [{ handle: 'alice' }, { handle: 'bob' }] }, ['digests/' + DAY]: digestDoc(), ...H.fixtureCards(1, T0) };
+  const { page, errors } = await H.open(b, { seed, clock: T0 });
+  const v = page.locator('.slot.top .digest');
   assert.match(await v.textContent(), /2 of them on the same thing/);
-  assert.match(await v.textContent(), /Nothing today/);
+  assert.match(await v.textContent(), /Nothing today from @bob/);
   assert.match(await v.textContent(), /New since yesterdayBob followed up on yesterday with numbers/);
   assert.equal(await v.locator('a[href="https://x.com/alice/status/123"]').count(), 1);
   assert.equal(await v.locator('a[href^="javascript"]').count(), 0, 'unsafe links are never rendered');
-  await v.locator('input').last().fill('carol'); await page.keyboard.press('Enter');
+  await v.getByRole('button', { name: 'On to the feed' }).click(); await settle(page);
+  assert.equal(await page.locator('.slot.top .feed h2').count(), 1);
+  await page.reload(); await page.locator('.slot.top .feed').waitFor();
+  assert.equal(await page.locator('.digest').count(), 0, 'not shown again');
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  await page.locator('.saw summary').click();
+  assert.match(await page.locator('.saw').textContent(), /worked example of the method/);
+  assert.equal((await day(page)).drillsDone || 0, 0, 'reading the digest is not a drill');
+  assert.deepEqual(errors, []);
+});
+
+test('every post by a chosen account is in the feed, word for word, whatever the ratings say', async (b) => {
+  const seed = { 'state/profile': { ...plain, topics: ['ai'], accounts: [{ handle: 'alice' }, { handle: 'bob' }, { handle: 'mute_me', muted: true }] },
+    'posts/x1': xpost(1, 'alice', 'First line.\n\nSecond line <b>not bold</b>', { at: T0 - 1000, link: { url: 'https://example.org/a', domain: 'example.org', title: 'A page' } }),
+    'posts/x2': xpost(2, 'alice', 'Older one', { at: T0 - 9000 }), 'posts/x3': xpost(3, 'bob', 'Bob speaks', { at: T0 - 8000, quoted: { author: 'carol', text: 'Quoted words' } }),
+    'posts/x4': xpost(4, 'mute_me', 'Muted'), 'posts/x5': xpost(5, 'gone', 'No longer on the list'), 'home/x6': { ...xpost(6, 'dave', 'From the home page'), account: undefined, score: 0.8 } };
+  for (let i = 0; i < 6; i++) seed['ratings/old' + i] = { r: 'slop', at: T0 - 5 * 864e5, f: ['acct:alice', 'src:elsewhere.example'], title: 'x', url: 'https://elsewhere.example/' + i };
+  const { page, errors } = await H.open(b, { seed, clock: T0 });
+  const words = page.locator('.slot.top .post .words');
+  const seen = [];
+  for (let i = 0; i < 4; i++) { seen.push(await words.textContent()); if (i < 3) { await H.swipe(page, i === 1 ? 'right' : 'up', { ms: 0 }); await settle(page); } }
+  assert.deepEqual(seen, ['From the home page', 'First line.\n\nSecond line <b>not bold</b>', 'Bob speaks', 'Older one'], 'one author does not follow itself while another waits');
+  const r = await H.state(page, 'ratings/x1');
+  assert.deepEqual([r.r, r.f.includes('acct:alice'), r.url], ['alpha', true, 'https://x.com/alice/status/1']);
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  assert.equal(await page.locator('.slot.top .end').count(), 1, 'and it still ends');
+  assert.deepEqual(errors, []);
+});
+
+test('accounts: add, mute and remove in settings', async (b) => {
+  const { page } = await H.open(b, { seed: { 'state/profile': { ...plain, accounts: [{ handle: 'alice' }, { handle: 'bob' }] } }, clock: T0 });
+  await page.getByRole('button', { name: 'Settings' }).first().click();
+  const v = page.locator('.view');
+  await v.locator('#add-account').fill('carol'); await page.keyboard.press('Enter');
   await v.getByRole('button', { name: /Mute @?alice/i }).click();
   await v.getByRole('button', { name: /Remove @?bob/i }).click();
   const p = await H.state(page, 'state/profile');
@@ -628,7 +662,7 @@ test('scoreboard adds up the week from the daily records', async (b) => {
 test('layout: nothing overflows sideways at 320, 390 and 1280 wide, in any tab', async (b) => {
   for (const [w, h] of [[320, 568], [390, 844], [1280, 800]]) {
     const { page, ctx } = await H.open(b, { device: { viewport: { width: w, height: h }, hasTouch: w < 900, isMobile: w < 900 }, seed: { ...feedOnly(3), 'state/profile': { ...plain, french: { on: true }, count: { on: true, unlocked: 5 }, games: { on: true } } }, clock: T0 });
-    for (const tab of ['Feed', 'Train', 'Accounts', 'Score', 'Settings']) {
+    for (const tab of ['Feed', 'Train', 'Score', 'Settings']) {
       await page.getByRole('button', { name: tab }).first().click(); await page.clock.runFor(200);
       const over = await page.evaluate(() => { const out = []; const W = document.documentElement.clientWidth; for (const el of document.querySelectorAll('.frame *')) { if (el.closest('.ghosts, .fx, .art')) continue; /* a picture is cropped by its card */ const r = el.getBoundingClientRect(); if (r.width && (r.right > W + 1 || r.left < -1)) out.push(el.className || el.tagName); } return [document.documentElement.scrollWidth - W, out.slice(0, 4)]; });
       assert.ok(over[0] <= 0 && over[1].length === 0, `${w}px ${tab}: overflow ${JSON.stringify(over)}`);

@@ -485,7 +485,7 @@ test('good cards: 18 realistic cards of every kind still pass, one at a time and
   await t.test('they are all different stories to the deduper', () => {
     const { ok, rejected } = helped(GOOD.map((c) => ({ ...c })));
     assert.equal(rejected.filter((r) => /duplicate/.test(r.reasons.join())).length, 0, JSON.stringify(rejected.filter((r) => /duplicate/.test(r.reasons.join()))));
-    assert.equal(ok.length, 4, 'the per-run cap still applies');
+    assert.equal(ok.length, 6, 'the per-run cap still applies');
   });
   await t.test('two different releases from the same source both pass in one batch', () => {
     const a = GOOD[17];

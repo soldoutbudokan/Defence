@@ -105,17 +105,14 @@ Write `digest.json`:
 `date` is the person's local date if the profile gives a time zone, otherwise UTC.
 Use `status: "partial"` when some accounts could not be read.
 
-## Step 4: cards from the accounts (at most two)
+## Step 4: at most one card from what they linked
 
-If something an account shared clears the bar in `agent/REFRESH.md` (read its Steps 4
-and 5; the same rules, fields, length limits and required `sure` note apply), write it up as a card in `cards.json` with
-`"account": "<handle>"`. Prefer linking the primary source the post points to, and put
-the post's own URL in `postUrl`; if the post itself is the source, `url` is the post
-and `sourceType` is `x` or `thread`. Open and read any linked page before writing a
-card about it, and log it in `opened.json` exactly as `agent/REFRESH.md` Step 4
-describes. Posts in the scan, and linked pages the scanner itself fetched without a
-flag, need no log entry: the validator takes them from `--scan`. Most days this is
-zero or one card.
+Every post by these accounts already reaches the feed word for word, so **never write a
+card whose link is a post**. If a page one of them linked clears the bar in
+`agent/REFRESH.md` by itself (its Steps 4 and 5 apply: open it, read it, log it in
+`opened.json`), write one card for that page in `cards.json`, with `"account": "<handle>"`
+and the post's own URL in `postUrl`. Linked pages the scanner itself fetched without a
+flag need no log entry: the validator takes them from `--scan`. Most days there is none.
 
 ## Step 5: validate and store
 

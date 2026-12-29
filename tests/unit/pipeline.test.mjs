@@ -462,15 +462,15 @@ test('validateCards: duplicates within the batch keep the better card', () => {
 
 test('validateCards: per-run cap keeps the top scores', () => {
   const titles = ['Compilers and register allocation heuristics', 'Housing supply elasticity across European cities', 'Vector clocks versus hybrid logical clocks',
-    'Labour share decline measured three ways', 'Garbage collection pauses in large heaps', 'Tokenizer choices and multilingual accuracy'];
-  const scores = [0.61, 0.95, 0.7, 0.9, 0.65, 0.8];
+    'Labour share decline measured three ways', 'Garbage collection pauses in large heaps', 'Tokenizer choices and multilingual accuracy', 'Bridge fatigue sensors after ten winters', 'Soil carbon under no-till farming'];
+  const scores = [0.61, 0.95, 0.7, 0.9, 0.65, 0.8, 0.85, 0.75];
   const cards = titles.map((title, i) => card({ title, url: `https://example.org/p/${i}`, score: scores[i], topic: 'software' }));
   const { ok, rejected } = validate(cards, CTX());
-  assert.deepEqual(ok.map((c) => c.score), [0.95, 0.9, 0.8, 0.7]);
+  assert.deepEqual(ok.map((c) => c.score), [0.95, 0.9, 0.85, 0.8, 0.75, 0.7]);
   assert.equal(rejected.length, 2);
   for (const r of rejected) assert.deepEqual(r.reasons, ['over the per-run cap']);
   assert.deepEqual(rejected.map((r) => r.title).sort(), [titles[0], titles[4]].sort());
-  assert.equal(validate(cards, { ...CTX(), maxPerRun: 99 }).ok.length, 4, 'the cap cannot be raised through ctx');
+  assert.equal(validate(cards, { ...CTX(), maxPerRun: 99 }).ok.length, 6, 'the cap cannot be raised through ctx');
 });
 
 test('validateCards: hostile shapes do not throw', () => {
@@ -735,7 +735,7 @@ test('validate CLI: exit codes', () => {
 // ───────────────────────── sources ─────────────────────────
 
 test('sources: every topic has https feeds, hints and search templates', () => {
-  assert.deepEqual(TOPIC_IDS, ['ai', 'forecasting', 'markets', 'sports', 'finance', 'software', 'science', 'health', 'econ', 'games', 'security', 'startups', 'history']);
+  assert.deepEqual(TOPIC_IDS, ['news', 'ai', 'forecasting', 'markets', 'sports', 'finance', 'software', 'science', 'health', 'econ', 'games', 'security', 'startups', 'history']);
   for (const id of TOPIC_IDS) {
     const s = SOURCES[id];
     assert.ok(s.feeds.length >= 3 && s.feeds.length <= 8, `${id} feeds`);

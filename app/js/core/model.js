@@ -245,6 +245,29 @@ export function storyKey(card) {
   } catch { return 'id:' + card?.id; }
 }
 
+// Posts from X in the shape of a card. `posts` are everything the chosen
+// accounts wrote; `home` are the few the agent picked from the X home page.
+const asCard = (id, d, chosen) => ({
+  ...d, id, post: true, sourceType: 'x', domain: 'x.com', publishedAt: d.at, addedAt: d.capturedAt,
+  title: (d.text || d.quoted?.text || d.link?.title || 'Post').replace(/\s+/g, ' ').slice(0, 90),
+  ...(chosen ? {} : { account: undefined, by: d.author }),
+});
+export function homePicks() { return store.list('home').map(([id, d]) => asCard(id, d, false)); }
+// Newest first, but not the same person twice running while someone else waits.
+export function accountPosts(now = Date.now()) {
+  const on = new Set(profile().accounts.filter((a) => !a.muted).map((a) => a.handle.toLowerCase()));
+  const left = store.list('posts').map(([id, d]) => asCard(id, d, true))
+    .filter((c) => on.has(String(c.account).toLowerCase()) && now - c.addedAt < MAX_AGE_MS && c.author)
+    .sort((a, b) => b.publishedAt - a.publishedAt || (a.id < b.id ? 1 : -1));
+  const out = [];
+  while (left.length) {
+    const last = out[out.length - 1]?.account;
+    const i = left.findIndex((c) => c.account !== last);
+    out.push(...left.splice(Math.max(0, i), 1));
+  }
+  return out;
+}
+
 export function unseenFeed(now = Date.now()) {
   const rated = new Set(store.list('ratings').map(([id]) => id));
   // Stories already rated under another id or link are not shown again.
@@ -253,7 +276,7 @@ export function unseenFeed(now = Date.now()) {
   const topics = new Set(profile().topics);
   const muted = new Set(profile().accounts.filter((a) => a.muted).map((a) => a.handle.toLowerCase()));
   const taken = new Set();
-  const fresh = allCards()
+  const fresh = [...allCards(), ...homePicks()]
     .filter((c) => !rated.has(c.id)
       && (c.addedAt || 0) <= now
       && (now - (c.addedAt || 0)) < MAX_AGE_MS
@@ -266,7 +289,18 @@ export function unseenFeed(now = Date.now()) {
       taken.add(k);
       return true;
     });
-  return prefs.rank(prefModel(), fresh);
+  const picked = prefs.rank(prefModel(), fresh);
+  // Posts by chosen accounts are never held back or ranked away: all of them
+  // come, turn about with the agent's picks.
+  const posts = accountPosts(now).filter((c) => {
+    const k = storyKey(c);
+    if (rated.has(c.id) || seenStories.has(k) || taken.has(k)) return false;
+    taken.add(k);
+    return true;
+  });
+  const shown = [];
+  for (let i = 0; i < Math.max(picked.shown.length, posts.length); i++) shown.push(...picked.shown.slice(i, i + 1), ...posts.slice(i, i + 1));
+  return { shown, held: picked.held };
 }
 
 export function rateCard(card, r, opened = false) {
@@ -345,6 +379,7 @@ export function currentDeck(now = Date.now()) {
   const deck = buildDeck({
     feed: shown, now, done,
     shownThisWindow: d.feedWin?.w === w ? d.feedWin.n : 0,
+    digest: newDigest(now),
     warmup: !(d.drillsDone || 0) && !(d.feedSeen || 0),
     rotate: d.drillsDone || 0,
     drills: { srs: p.srs.on, french: p.french.on, count: p.count.on, game: p.games.on },
@@ -476,6 +511,18 @@ export function addAccount(raw) {
 export function removeAccount(handle) { saveProfile({ accounts: profile().accounts.filter((a) => a.handle !== handle) }); }
 export function toggleMute(handle) { saveProfile({ accounts: profile().accounts.map((a) => (a.handle === handle ? { ...a, muted: !a.muted } : a)) }); }
 
+/**
+ * What the X reader last did. Its workflow runs at 11:23 and 23:23 UTC;
+ * GitHub often starts it late, so times are given as "around".
+ */
+export function readerState(now = Date.now()) {
+  const r = store.get('reader/x');
+  const day = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate());
+  const next = [11, 23, 35].map((h) => day + (h * 60 + 23) * 60000).find((t) => t > now);
+  if (!r || !Number.isFinite(r.at)) return { kind: 'never', next };
+  const kind = r.status === 'auth' ? 'auth' : r.read > 0 ? 'read' : r.status === 'rate-limited' ? 'slow' : 'empty';
+  return { kind, next, at: r.at, read: r.read || 0, total: r.total || 0 };
+}
 export function digests() { return store.list('digests').map(([id, d]) => ({ id, ...d })).sort((a, b) => (a.date < b.date ? 1 : -1)); }
 
 // ---------------------------------------------------------------- scoreboard
@@ -498,3 +545,12 @@ export function week(offset = 0, now = Date.now()) {
 }
 
 export { TOPICS, WINDOW_MS, adaptive };
+
+// The digest worth showing: from the last day, with something in it.
+export function latestDigest(now = Date.now()) {
+  const d = digests()[0];
+  if (!d || !d.generatedAt || now - d.generatedAt > 30 * 3600000) return null;
+  return d.whatsNew || (d.clusters || []).length || (d.accounts || []).some((a) => (a.lines || []).length) ? d : null;
+}
+export function newDigest(now = Date.now()) { const d = latestDigest(now); return d && d.generatedAt > (progress().digestAt || 0) ? d : null; }
+export function markDigestSeen(d) { const p = progress(); p.digestAt = Math.max(p.digestAt || 0, d.generatedAt); saveProgress(p); }

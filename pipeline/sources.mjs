@@ -14,6 +14,23 @@
 const f = (name, url, type = 'blog') => ({ name, url, type });
 
 export const SOURCES = {
+  // apnews.com closed its own feeds in 2024; AP posts its stories to its verified Flipboard account.
+  news: {
+    label: 'World and Canadian news',
+    arxiv: [],
+    feeds: [
+      f('AP top stories', 'https://flipboard.com/@associatedpress/top-stories-u7govdf1z.rss', 'news'),
+      f('CBC top stories', 'https://www.cbc.ca/webfeed/rss/rss-topstories', 'news'),
+      f('CBC world', 'https://www.cbc.ca/webfeed/rss/rss-world', 'news'),
+      f('CNBC top news', 'https://www.cnbc.com/id/100003114/device/rss/rss.html', 'news'),
+      f('CNBC economy', 'https://www.cnbc.com/id/20910258/device/rss/rss.html', 'news'),
+      f('BBC world', 'https://feeds.bbci.co.uk/news/world/rss.xml', 'news'),
+      f('NPR news', 'https://feeds.npr.org/1001/rss.xml', 'news'),
+      f('The Guardian world', 'https://www.theguardian.com/world/rss', 'news'),
+    ],
+    hn: ['ceasefire', 'sanctions', 'tariff', 'tariffs', 'supreme court', 'earthquake', 'general election'],
+    search: ['AP News top stories today', 'CBC News top stories today', 'CNBC top news today', 'world news {month} site:apnews.com OR site:bbc.com'],
+  },
   ai: {
     label: 'AI and machine learning',
     arxiv: ['cs.LG', 'cs.CL', 'cs.AI'],

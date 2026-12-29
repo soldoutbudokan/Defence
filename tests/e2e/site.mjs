@@ -82,6 +82,32 @@ test('connect during setup: cards arrive, a rating is saved, a second device see
   assert.deepEqual([...one.errors, ...two.errors], []);
 });
 
+test('settings say what the X reader is really doing', async (b) => {
+  const hub = hubWithCards();
+  const { page, errors } = await open(b, { hub });
+  await connect(page);
+  await page.getByRole('button', { name: 'Use defaults' }).click();
+  await page.locator('.slot.top .feed').waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await until(() => hub.docs('app/state.json')?.['state/profile']?.onboarded, 'setup saved');
+  const box = page.locator('#reader');
+  const cases = [
+    [null, /Hasn’t run yet[\s\S]*first read is around/],
+    [{ at: Date.now() - 3600e3, status: 'error', read: 0, total: 9 }, /got no posts[\s\S]*tries again around/],
+    [{ at: Date.now() - 3600e3, status: 'auth', read: 0, total: 9 }, /log in again/],
+    [{ at: Date.now() - 60e3, status: 'partial', read: 7, total: 9 }, /Read 7 of 9 accounts/],
+  ];
+  for (const [r, words] of cases) {
+    if (r) hub.put('scans/status.json', { 'reader/x': r });
+    await page.reload();
+    await page.getByRole('button', { name: 'Settings' }).first().click();
+    await box.waitFor();
+    await until(async () => words.test(await box.textContent()), String(words));
+  }
+  assert.ok(!hub.puts.includes('scans/status.json'));
+  assert.deepEqual(errors, []);
+});
+
 test('an unconnected device says so, and the key can be copied from a connected one', async (b) => {
   const hub = hubWithCards();
   const one = await open(b, { hub });
