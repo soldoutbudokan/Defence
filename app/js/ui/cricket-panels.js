@@ -265,7 +265,7 @@ export function WhyPanel({ game, rev, xray, colors, setXray }) {
         </div>
       </div>
       ${ex.rules.map((r) => html`<p class="ck-foot"><span class="ck-tag">Law</span> ${r}</p>`)}
-      <p class="ck-foot">A bar to the right is more runs, or more chance of a wicket; its colour says whom that helps. The terms compound, so a group's bar is its share of the whole move: what it adds, averaged over every order the groups could be added in. The rows add up exactly. Tap one for the terms inside it. ${ex.rated.bat ? '' : `${sN} has no rating of his own: a typical batter in his place stands in. `}${ex.rated.bowl ? '' : `${bN} has no rating of his own: a typical bowler of his kind stands in.`}</p>
+      <p class="ck-foot">A bar to the right is more runs, or more chance of a wicket; its colour says whom that helps. The terms compound, so a group's bar is its share of the whole move: what it adds, averaged over every order the groups could be added in. ${!xray && groups.some((g) => g.group === 'day') ? 'With the hidden row counted, the rows add up exactly.' : 'The rows add up exactly.'} Tap one for the terms inside it. ${ex.rated.bat ? '' : `${sN} has no rating of his own: a typical batter in his place stands in. `}${ex.rated.bowl ? '' : `${bN} has no rating of his own: a typical bowler of his kind stands in.`}</p>
     </div>
     <${DayCard} game=${game} rev=${rev} ex=${ex} whatIf=${whatIf} xray=${xray} setXray=${setXray} colors=${colors} />`;
 }

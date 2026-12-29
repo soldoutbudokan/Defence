@@ -151,9 +151,13 @@ function playThrough(mode, seed, user) {
     }
     // a saved copy carries on the same
     if (!g.done && reloaded < 3 && rnd(6) === 0) {
-      const again = G.Game.fromJSON(D, JSON.parse(JSON.stringify(g)));
+      const kept = JSON.parse(JSON.stringify(g)), again = G.Game.fromJSON(D, kept);
       assert.equal(JSON.stringify(again.match), JSON.stringify(g.match));
       assert.equal(again.pick, g.pick); assert.equal(again.feed.length, Math.min(g.feed.length, 260));
+      // it is tied to the build of the models it was played on: on any other it is refused, in words the page can show
+      assert.equal(kept.build, D.game.meta.build);
+      assert.throws(() => G.Game.fromJSON(D, { ...kept, build: '2001-01-01T00:00:00Z' }), /saved match/);
+      assert.throws(() => G.Game.fromJSON(D, { ...kept, build: undefined }), /saved match/);
       again.snaps = g.snaps;          // forecasts still owed are not saved; the test keeps them to check the whole story
       g = again; reloaded++;
     }

@@ -402,11 +402,13 @@ export class Game {
       done: m.done, user: this.cfg.user, winner: m.result ? m.result.winner : null, ground: v ? v.name : (this.cfg.ground.country || 'Neutral ground'), seed: this.cfg.seed };
   }
   toJSON() {
-    return { v: GAME_V, id: this.id, at: Date.now(), cfg: this.cfg, match: this.match.toJSON(), feed: this.feed.slice(-FEED_KEEP), hist: this.hist, pick: this.pick, pickKey: this.pickKey, seq: this.seq, fid: this.fid,
+    return { v: GAME_V, build: buildOf(this.D), id: this.id, at: Date.now(), cfg: this.cfg, match: this.match.toJSON(), feed: this.feed.slice(-FEED_KEEP), hist: this.hist, pick: this.pick, pickKey: this.pickKey, seq: this.seq, fid: this.fid,
       ovSeen: this.ovSeen, lastSnap: this.lastSnap, day: this.day, foSaid: this.foSaid, sum: this.summary() };
   }
   static fromJSON(D, j) {
     if (!j || j.v !== GAME_V || j.cfg.fmt !== D.fmt) throw new Error('not a saved match of this kind');
+    // a match is played on one build of the models: its hidden draws and its odds mean nothing on another
+    if ((j.build || null) !== buildOf(D)) throw new Error('that saved match was played on another build of the models');
     const g = new Game(D, j.cfg);
     g.match = Match.fromJSON(D.P, j.match);
     g.match.log = true; g.match.events = [];
@@ -418,6 +420,9 @@ export class Game {
     return g;
   }
 }
+
+/** which build of the models a format's data came from */
+export const buildOf = (D) => (D && D.game && D.game.meta && D.game.meta.build) || null;
 
 // ---------------------------------------------------------------- the copy kept on this device
 function ls() { try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; } }

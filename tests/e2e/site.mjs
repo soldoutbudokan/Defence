@@ -78,6 +78,30 @@ test('Rikken plays offline, with its AI running under the policy', async (b) => 
   assert.deepEqual(outside, []); assert.deepEqual(errors, []);
 });
 
+test('cricket plays offline: the models, and the worker that forecasts with them, run under the policy', async (b) => {
+  const { ctx, page, errors, outside } = await open(b);
+  page.setDefaultTimeout(20000);
+  await page.getByRole('button', { name: 'Use defaults' }).click();
+  await page.locator('.frame').waitFor();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await until(() => page.evaluate(async () => { for (const k of await caches.keys()) if ((await (await caches.open(k)).keys()).some((r) => r.url.endsWith('test.params.json'))) return true; return false; }), 'the models stored', 30000);
+  await ctx.setOffline(true);
+  await page.reload();
+  await page.locator('.tab:visible', { hasText: 'Cricket' }).first().click();
+  await page.locator('.ck-mode', { hasText: 'Indian Premier League' }).click();
+  await page.waitForSelector('.ck-setup');
+  await page.locator('.seg-ctl[aria-label="Which side you captain"] button').nth(3).click();
+  await page.locator('.seg-ctl[aria-label="Batting first"] button').nth(1).click();
+  await page.locator('.ck-startbar .btn').click();
+  await page.waitForSelector('.ckm');
+  // the win chance on the board comes from the worker: it only shows if the worker played the match out
+  await page.locator('.ck-win:not(.wait)').first().waitFor({ timeout: 30000 });
+  assert.match(await page.locator('.ck-win:not(.wait)').first().getAttribute('aria-label'), /^Forecast: \w+ \d+%, \w+ \d+%/);
+  await page.locator('.ck-go .btn', { hasText: 'Over' }).click();
+  await page.waitForFunction(() => !document.querySelector('.ck-go .btn.stop') && document.querySelectorAll('.ck-ball').length >= 6, null, { timeout: 30000 });
+  assert.deepEqual(outside, []); assert.deepEqual(errors, []);
+});
+
 test('French is spoken from recordings, online and off, and nothing plays the browser voice', async (b) => {
   const { ctx, page, errors, outside } = await open(b);
   const spy = () => {

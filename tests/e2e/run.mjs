@@ -1174,7 +1174,7 @@ test('cricket: the captain chooses the bowler, and the odds follow the choice', 
 
 test('cricket: the controls stay put for a single ball, and a second press bowls the next at once', async (b) => {
   const { page, errors } = await ckOpen(b, H.DESKTOP);
-  await ckStart(page, 'Indian Premier League', { captain: 0, first: 1 });
+  await ckStart(page, 'Indian Premier League', { captain: 3, first: 1 });       // the model captains both: no wicket stops the over to ask who comes in
   const ball = page.locator('.ck-go .btn', { hasText: 'Ball' });
   await ball.waitFor();
   await page.locator('.ck-speed button').first().click();                    // the slowest show: about a second and a half a ball
@@ -1219,6 +1219,155 @@ test('cricket: on a phone the match fits the screen and the controls stay in rea
     assert.deepEqual(errors, []);
     await ctx.close();
   }
+});
+
+test('cricket: a wicket falls and the captain sends in the next man, with the model\'s odds beside each', async (b) => {
+  const { page, errors } = await ckOpen(b, H.DESKTOP);
+  await ckStart(page, 'Indian Premier League', { captain: 0, first: 1 });       // our side bats
+  await ckSkip(page, 'next wicket');
+  const men = page.locator('.ck-bowlers[aria-label="Next batter"] .ck-bchip');
+  await men.first().waitFor();
+  assert.ok(await men.count() >= 2, 'more than one man could come in');
+  assert.match(await page.locator('.ck-nextin').textContent(), /1 down\. Your call: who comes in\?/);
+  const odds = (await page.locator('.ck-bowlers[aria-label="Next batter"] .pct').allTextContents()).map((t) => (t.includes('<') ? 0.5 : parseFloat(t)));
+  assert.ok(Math.abs(odds.reduce((a, x) => a + x, 0) - 100) <= odds.length * 0.5 + 1, `the model's odds for the men add up: ${odds.join(' ')}`);
+  assert.equal(await page.locator('.ck-bowlers[aria-label="Next batter"] .ck-mdot').count(), 1, 'one man is the model\'s own pick');
+  // send in someone the model's captain did not
+  const other = page.locator('.ck-bowlers[aria-label="Next batter"] .ck-bchip:not(:has(.ck-mdot))').first();
+  const name = (await other.locator('.n').textContent()).trim();
+  await other.click();
+  assert.equal(await other.getAttribute('aria-checked'), 'true');
+  await page.locator('.ck-go .btn', { hasText: 'Ball' }).click();
+  const note = page.locator('.ck-note', { hasText: 'comes in' }).first();
+  await note.waitFor();
+  assert.match(await note.textContent(), /your call: the model's captain would have sent .+, and sends yours (<1|\d+)% of the time/);
+  assert.ok((await note.textContent()).includes(`${name} comes in`) || (await note.locator('span').first().textContent()).includes(name), `${name} is the man who came in`);
+  assert.deepEqual(errors, []);
+});
+
+// A fresh Test, kept on the device, whose first innings reaches the point where the model's captain would declare.
+const ckDeclaringTest = (page) => page.evaluate(async () => {
+  const at = (f) => new URL(`js/cricket/${f}`, document.baseURI).href;
+  const G = await import(at('game.js')), data = await import(at('data.js'));
+  const D = await data.loadFormat('test'), base = G.newConfig(D, 'test');
+  for (let i = 0; i < 80; i++) {
+    const cfg = { ...base, id: `e2e-${i}`, user: 'A', first: 'A', toss: { how: 'set' }, seed: (5000 + i * 7919) >>> 0 };
+    const g = G.Game.create(D, cfg), mk = g.mark('innings');
+    for (let n = 0; n < 200000 && !g.tick(mk).stop; n++);
+    if (g.need && g.need.what === 'declare') { G.saveGame(G.Game.create(D, cfg)); return { seed: cfg.seed, score: g.match.cur.score, wk: g.match.cur.wk }; }
+  }
+  return null;
+});
+const ckCarryOn = async (page) => {
+  await page.reload(); await page.waitForSelector('.frame');
+  await page.locator('.tab:visible', { hasText: 'Cricket' }).first().click();
+  await page.locator('.ck-resume .btn', { hasText: 'Carry on' }).click();
+  await page.waitForSelector('.ckm');
+};
+
+test('cricket: in a Test a skip stops where the model\'s captain would declare, and the call is the captain\'s', async (b) => {
+  const { page, errors } = await ckOpen(b, H.DESKTOP);
+  const found = await ckDeclaringTest(page);
+  assert.ok(found, 'a Test whose first innings reaches a declaration');
+  const at = `${found.score}/${found.wk}`;
+  // bat on: he is told once, and the innings goes on to its end without another question
+  await ckCarryOn(page);
+  await ckSkip(page, 'end of the innings');
+  const ask = page.locator('.ck-prompt[aria-label="Declaration"]');
+  await ask.waitFor();
+  assert.match(await ask.textContent(), /The model's captain would declare here/);
+  assert.match(await ask.textContent(), /calls them in (<1|\d+)% of the time/);
+  assert.ok((await ask.textContent()).includes(`are ${at}`), `the prompt gives the score, ${at}`);
+  assert.equal(await page.locator('.ck-go').count(), 0, 'nothing can be bowled until he answers');
+  await ask.locator('.btn', { hasText: 'Bat on' }).click();
+  await page.locator('.ck-note', { hasText: `bat on at ${at}` }).waitFor();
+  assert.match(await page.locator('.ck-note', { hasText: `bat on at ${at}` }).textContent(), /your call: the model's captain would have declared/);
+  await ckSkip(page, 'end of the innings');
+  assert.equal(await ask.count(), 0, 'asked once an innings');
+  assert.equal(await page.locator('.ck-note', { hasText: /declare at/ }).count(), 0, 'nothing was declared for him');
+  // the same match again, and this time he takes the model's advice
+  assert.ok(await ckDeclaringTest(page));
+  await ckCarryOn(page);
+  await ckSkip(page, 'end of the innings');
+  await ask.locator('.btn', { hasText: `Declare at ${at}` }).click();
+  const dec = page.locator('.ck-note', { hasText: `declare at ${at}` });
+  await dec.waitFor();
+  assert.match(await dec.textContent(), /your call, and the model's captain's/);
+  assert.deepEqual(errors, []);
+});
+
+test('cricket: the Why table is a sum that adds up once the hidden draws are shown', async (b) => {
+  const { page, errors } = await ckOpen(b, H.DESKTOP);
+  await ckStart(page, 'One-Day International', { captain: 3, first: 1 });           // the model captains both: nothing stops to ask
+  await page.locator('.ck-go .btn', { hasText: 'Over' }).click();
+  await page.waitForFunction(() => !document.querySelector('.ck-go .btn.stop') && document.querySelectorAll('.ck-ball').length >= 6, null, { timeout: 30000 });
+  await page.locator('.ck-tabs button', { hasText: 'Why' }).click();
+  await page.locator('.ck-why-row').first().waitFor();
+  assert.equal(await page.locator('.ck-why-row .ck-locked').count(), 1, 'the hidden draws are one locked row');
+  assert.match(await page.locator('.ck-why').locator('xpath=..').textContent(), /With the hidden row counted, the rows add up exactly/);
+  await page.locator('.ck-xray').first().click();
+  await page.waitForFunction(() => !document.querySelector('.ck-why-row .ck-locked'));
+  const led = await page.evaluate(() => {
+    const num = (t) => Number(t.replace('−', '-').replace('+', '').replace('%', ''));
+    const all = [...document.querySelector('.ck-why').children].filter((x) => x.classList.contains('ck-why-row')), rows = all.slice(0, all.findIndex((x) => x.classList.contains('ck-total')) + 1);
+    const two = (r, q) => [...r.querySelectorAll(q)].map((x) => num(x.textContent));
+    return { start: two(rows[0], '.ck-abs'), total: two(rows[rows.length - 1], '.ck-abs'), mid: rows.slice(1, -1).map((r) => two(r, '.ck-dv .num')), names: rows.map((r) => r.querySelector('.t').textContent) };
+  });
+  assert.equal(led.names[0], 'Where it starts'); assert.equal(led.names[led.names.length - 1], 'This ball');
+  assert.ok(led.mid.length >= 8 && led.mid.every((x) => x.length === 2 && x.every(Number.isFinite)), JSON.stringify(led));
+  const runs = led.start[0] + led.mid.reduce((a, x) => a + x[0], 0), wkt = led.start[1] + led.mid.reduce((a, x) => a + x[1], 0);
+  assert.ok(Math.abs(runs - led.total[0]) <= 0.005 * (led.mid.length + 2) + 1e-9, `runs: ${led.start[0]} and the rows make ${runs.toFixed(3)}, the ball is ${led.total[0]}`);
+  assert.ok(Math.abs(wkt - led.total[1]) <= 0.05 * (led.mid.length + 2) + 1e-9, `wicket: ${led.start[1]} and the rows make ${wkt.toFixed(2)}, the ball is ${led.total[1]}`);
+  // the top of the panel and the scoreboard give the same ball
+  assert.equal(parseFloat(await page.locator('.ck-next-h .exp b').first().textContent()), led.total[0]);
+  assert.deepEqual(errors, []);
+});
+
+test('cricket: the toss in a Test says what each choice is worth and what captains there do', async (b) => {
+  const { page, errors } = await ckOpen(b, H.DESKTOP);
+  await page.locator('.ck-mode', { hasText: 'Test match' }).click();
+  await page.waitForSelector('.ck-setup');
+  await page.locator('.seg-ctl[aria-label="Which side you captain"] button').nth(2).click();     // both: whoever wins it, the call is ours
+  await page.locator('.seg-ctl[aria-label="Batting first"] button').nth(0).click();
+  await page.locator('.ck-startbar .btn').click();
+  await page.locator('.ck-tossway button').first().waitFor();
+  assert.match(await page.locator('.ck-toss').textContent(), /Test captains who win the toss (in [A-Z][A-Za-z ]+|on neutral ground) bat first \d+ times in 100\./);
+  await page.locator('.ck-toss .ck-foot').waitFor({ timeout: 120000 });          // both ways round have been played out
+  const worth = await page.locator('.ck-tossway button span').allTextContents();
+  assert.ok(worth.length === 2 && worth.every((t) => /^win \d+%$/.test(t)), worth.join(' | '));
+  const won = (await page.locator('.ck-toss h2').textContent()).replace(' won the toss', '');
+  await page.locator('.ck-tossway button', { hasText: 'Bowl first' }).click();
+  await page.waitForSelector('.ckm');
+  assert.equal((await page.locator('.ck-note.toss').textContent()).trim(), `${won} won the toss and chose to bowl`);
+  assert.deepEqual(errors, []);
+});
+
+test('cricket: a match kept by an older game, or played on older models, is dropped in words', async (b) => {
+  // an older shape of save: gone before the page shows it
+  const old = await ckOpen(b, H.DESKTOP);
+  await old.page.evaluate(() => localStorage.setItem('defence:cricket:save', JSON.stringify({ v: 1, cfg: { fmt: 't20' }, match: {} })));
+  await old.page.reload(); await old.page.waitForSelector('.frame');
+  await old.page.locator('.tab:visible', { hasText: 'Cricket' }).first().click();
+  await old.page.waitForSelector('.ck-modes');
+  assert.equal(await old.page.locator('.ck-resume').count(), 0);
+  assert.equal(await old.page.evaluate(() => localStorage.getItem('defence:cricket:save')), null);
+  assert.deepEqual(old.errors, []);
+  await old.ctx.close();
+  // today's shape, from another build of the models: offered, refused when opened, and cleared
+  const { page, errors } = await ckOpen(b, H.DESKTOP);
+  await ckStart(page, 'Indian Premier League', { captain: 3, first: 1 });
+  await page.locator('.ck-go .btn', { hasText: 'Over' }).click();
+  await page.waitForFunction(() => !document.querySelector('.ck-go .btn.stop') && document.querySelectorAll('.ck-ball').length >= 6, null, { timeout: 30000 });
+  await page.locator('.ck-icon-btn[aria-label="Match options"]').click();
+  await page.locator('.ck-menu [role="menuitem"]', { hasText: 'Save and leave' }).click();
+  await page.locator('.ck-resume').waitFor();
+  await page.evaluate(() => { const j = JSON.parse(localStorage.getItem('defence:cricket:save')); j.build = '2001-01-01T00:00:00Z'; localStorage.setItem('defence:cricket:save', JSON.stringify(j)); });
+  await page.locator('.ck-resume .btn', { hasText: 'Carry on' }).click();
+  await page.locator('.err[role="alert"]').waitFor();
+  assert.match(await page.locator('.err[role="alert"]').textContent(), /cannot be carried on\. It has been cleared\./);
+  assert.equal(await page.locator('.ck-resume').count(), 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem('defence:cricket:save')), null);
+  assert.deepEqual(errors, []);
 });
 
 // ------------------------------------------------------------------ runner

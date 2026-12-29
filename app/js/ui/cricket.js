@@ -60,7 +60,7 @@ export function CricketView({ paused, lock, day, limits }) {
       setBusy(null);
     }).catch((e) => {
       // a match kept by an older version of the game, or one this device has mangled: it cannot be played on
-      if (/saved match|not a saved/i.test(String(e && e.message))) { clearSave(); setSaved(null); setBusy(null); setError('That match was saved by an older version of the game and cannot be opened. It has been cleared.'); } else fail(e);
+      if (/saved match|not a saved/i.test(String(e && e.message))) { clearSave(); setSaved(null); setBusy(null); setError('That match was saved on an earlier version of the game or of its models, and cannot be carried on. It has been cleared.'); } else fail(e);
     });
   };
   const keep = (game) => {
