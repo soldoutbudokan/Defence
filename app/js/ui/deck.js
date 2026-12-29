@@ -24,6 +24,7 @@ import { GameDrill } from '../drills/games.js';
 const DRILLS = { srs: SrsDrill, french: FrenchDrill, count: CountDrill, game: GameDrill, digest: DigestCard };
 const SLOP_PX = 9;
 const TAP_MS = 290;
+const FLICK_MS = 100;
 const PAGE = 'cubic-bezier(.2,.75,.2,1)';          // starts at the finger's speed, lands softly
 const SPRING = window.CSS?.supports?.('animation-timing-function', 'linear(0, 1)')
   ? 'linear(0, .17 7%, .55 18%, .86 29%, 1.02 40%, 1.058 49%, 1.045 60%, 1.012 74%, .998 86%, 1)' : 'cubic-bezier(.2,1.35,.4,1)';
@@ -269,8 +270,10 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
     g.active = false;
     if (!g.axis) { tapped(e); return; }
     const dx = e.clientX - g.x0 + g.baseX, dy = e.clientY - g.y0 + g.base;
-    const a = g.samples[0], b = g.samples[g.samples.length - 1];
-    const dt = Math.max(1, b.t - a.t);
+    // Speed at the moment of letting go. A finger that has come to rest sends
+    // no more moves, so a drag that was held still is not a flick.
+    const b = g.samples[g.samples.length - 1], a = g.samples.find((s) => e.timeStamp - s.t <= FLICK_MS) || b;
+    const dt = Math.max(16, e.timeStamp - a.t);
     const vx = (b.x - a.x) / dt, vy = (b.y - a.y) / dt;
     const isFeed = top?.type === 'feed';
     const w = stage.current.offsetWidth;
