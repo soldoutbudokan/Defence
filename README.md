@@ -22,6 +22,10 @@ short drills in between, and a hard stop.
   here while still letting a single tweet link open.
 - **Scoreboard.** Minutes, interceptions, cards reviewed, French and counting
   progress, cards marked alpha, week by week.
+- **Cricket.** A captain's game played on the BeatingAnything ball-by-ball models:
+  IPL, T20I, other T20 leagues, ODIs and Tests at any ground the models know. Every
+  ball shows the model's odds, why they are what they are, and what they do to the
+  result. See `docs/cricket.md`.
 
 ## How it is put together
 
@@ -32,6 +36,7 @@ pipeline/    scripts the feed agent runs: harvest, validate, schedule; the X rea
 agent/       the feed agent's instructions
 docs/        setup guides
 tests/       unit tests (node --test) and browser tests (Playwright)
+tools/       the dev server; the script that copies the cricket models' data in
 ```
 
 The app is a static page. It runs in two ways:
@@ -102,6 +107,7 @@ A run that finds nothing good stores nothing, and the app says so.
 | iPhone Shortcut | `docs/iphone-shortcut.md` |
 | Read your X accounts | `docs/x-reader.md` |
 | Feed refresh schedule | `docs/feed-agent.md` |
+| Cricket: the game and its data | `docs/cricket.md` |
 
 ## Development
 
@@ -116,5 +122,6 @@ The unit tests cover the scheduler (checked against the reference FSRS
 implementation), the blackjack engine (every basic-strategy cell is checked against an
 exact expected-value calculation), the brain-game generators, the French answer
 checker, lock-in timing, the preference model, the extension's rules and the pipeline.
-The browser tests drive the real app at phone and desktop sizes with a controlled
-clock.
+The cricket engine is checked against the published simulators it is rewritten from,
+seed for seed and ball for ball. The browser tests drive the real app at phone and
+desktop sizes with a controlled clock.
