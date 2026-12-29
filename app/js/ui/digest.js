@@ -48,6 +48,7 @@ export function ReaderStatus({ now = Date.now() }) {
     never: [`Hasn’t run yet. It needs two cookies from your burner, saved once in your private repository. Already added them? The first read is ${next}.`, 'How to connect it'],
     read: [`Read ${r.read} of ${r.total} accounts ${ago(r.at, now)}. Next read ${next}.`],
     empty: [`Ran ${ago(r.at, now)} and got no posts. X may have changed its pages, or the cookies may have expired. It tries again ${next}.`, 'Check the setup'],
+    blocked: [`X refused to load for it ${ago(r.at, now)}, so there are no posts from your accounts. New cookies are unlikely to help.`, 'What this means'],
     slow: [`X asked it to slow down. Your cookies are probably fine. It tries again ${next}.`],
     auth: ['X wants the burner to log in again. Save two new cookies and it picks up from there.', 'How to replace them'],
   }[r.kind];

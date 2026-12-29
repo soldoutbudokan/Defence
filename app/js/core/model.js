@@ -520,7 +520,7 @@ export function readerState(now = Date.now()) {
   const day = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate());
   const next = [11, 23, 35].map((h) => day + (h * 60 + 23) * 60000).find((t) => t > now);
   if (!r || !Number.isFinite(r.at)) return { kind: 'never', next };
-  const kind = r.status === 'auth' ? 'auth' : r.read > 0 ? 'read' : r.status === 'rate-limited' ? 'slow' : 'empty';
+  const kind = r.status === 'auth' ? 'auth' : r.status === 'blocked' && !r.read ? 'blocked' : r.read > 0 ? 'read' : r.status === 'rate-limited' ? 'slow' : 'empty';
   return { kind, next, at: r.at, read: r.read || 0, total: r.total || 0 };
 }
 export function digests() { return store.list('digests').map(([id, d]) => ({ id, ...d })).sort((a, b) => (a.date < b.date ? 1 : -1)); }

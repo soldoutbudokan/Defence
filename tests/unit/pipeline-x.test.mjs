@@ -1073,3 +1073,16 @@ test('runScan reads the home page first, and carries on if it fails', async () =
     assert.ok(!out.accounts[0].posts.some((p) => p.id === '555'));
   }
 });
+
+test('runScan: a page X refuses ends the run at once', async () => {
+  for (const home of [true, false]) {
+    const record = { gotos: [] }; const logs = [];
+    const routes = (url) => ({ responses: [{ url, status: 403, text: 'Just a moment', headers: { 'cf-mitigated': 'challenge' } }] });
+    const out = await runScan({ ...SCAN_OPTS(routes, record, { log: (m) => logs.push(m) }), home });
+    assert.equal(out.status, 'blocked');
+    assert.equal(record.gotos.length, 1, 'one request, no second try');
+    assert.ok(out.accounts.length === 3 && out.accounts.every((a) => !a.ok));
+    assert.match(logs.join('\n'), /challenge=1/);
+    assert.equal(statusFile(out).docs['reader/x'].status, 'blocked');
+  }
+});

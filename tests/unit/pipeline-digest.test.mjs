@@ -93,6 +93,7 @@ test('digest: a logged-out or rate-limited scan cannot be reported as a quiet da
   assert.deepEqual([out(empty).status, out(empty).statusNote], ['error', UNCONFIRMED_NOTE]);
   assert.equal(scanTrouble({ ...empty, auth: 'ok' }), null, 'a confirmed session with nothing posted is a quiet day');
   assert.equal(scanTrouble({ ...empty, accounts: [{ handle: 'alice', ok: true, timeline: 12, posts: [] }] }), null, 'old posts were seen: logged in, just quiet');
+  assert.equal(scanTrouble({ ...empty, status: 'blocked' }), 'blocked');
   assert.equal(scanTrouble(scan), null);
   assert.equal(out({ status: 'ok' }).status, 'ok');
   assert.ok(!('statusNote' in out({ status: 'ok' })));

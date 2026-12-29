@@ -58,12 +58,13 @@ Treat these like a password: anyone holding them is logged in as the burner. The
 only ever read from the environment by `pipeline/x/scan.mjs`, never printed, and the
 job's log contains counts and status words only, no handles or post text.
 
-The cookies last months but not forever. The scan tells three situations apart, and
+The cookies last months but not forever. The scan tells four situations apart, and
 the digest reports each in words:
 
 | scan result | what happened | what you see in the app | what to do |
 | --- | --- | --- | --- |
 | `status: auth` | A login wall, a refused request, or X served the page as if nobody were logged in (guest requests, a login prompt in the page, or the login cookie gone) | "The X reader needs new cookies." | Repeat step 2 with fresh cookie values |
+| `status: blocked` | X answered 403 for the page itself: it refuses GitHub's machines, or this browser. The scan stops at the first one | "X refused to load for the reader" | New cookies are unlikely to help, and the reader will not try to get past it |
 | `status: rate-limited` | X answered "too many requests". The scan waited once (30 seconds to 5 minutes), tried that account once more, then stopped | "X rate-limited the reader…" with whatever was read | Nothing; it tries again at the next scan. If it happens every time, scan fewer accounts |
 | `auth: unknown` and no posts at all | The pages loaded but nothing showed the reader was logged in | "…could not confirm it was logged in; it may need new cookies." | Check the burner account in a browser; replace the cookies if it is logged out |
 

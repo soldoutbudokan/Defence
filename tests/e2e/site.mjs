@@ -94,6 +94,7 @@ test('settings say what the X reader is really doing', async (b) => {
   const cases = [
     [null, /Hasn’t run yet[\s\S]*first read is around/],
     [{ at: Date.now() - 3600e3, status: 'error', read: 0, total: 9 }, /got no posts[\s\S]*tries again around/],
+    [{ at: Date.now() - 3600e3, status: 'blocked', read: 0, total: 9 }, /refused to load/],
     [{ at: Date.now() - 3600e3, status: 'auth', read: 0, total: 9 }, /log in again/],
     [{ at: Date.now() - 60e3, status: 'partial', read: 7, total: 9 }, /Read 7 of 9 accounts/],
   ];

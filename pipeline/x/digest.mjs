@@ -19,6 +19,7 @@ import { digestOps } from '../lib/dbops.mjs';
 import { canonicalUrl } from '../lib/canon.mjs';
 
 export const AUTH_NOTE = 'The X reader needs new cookies.';
+export const BLOCKED_NOTE = 'X refused to load for the reader, so nothing was read. New cookies are unlikely to help.';
 export const RATE_NOTE = 'X rate-limited the reader; accounts it did not reach will be read at the next scan.';
 export const UNCONFIRMED_NOTE = 'The X reader saw no posts at all. X may have changed its pages, or the cookies may have expired.';
 
@@ -30,12 +31,13 @@ export function scanUrls(scan) {
 }
 
 /**
- * What the scan itself says about being logged in: 'auth', 'rate-limited', 'unconfirmed' or null.
+ * What the scan itself says about being logged in: 'blocked', 'auth', 'rate-limited', 'unconfirmed' or null.
  * 'unconfirmed': the scan could not tie any timeline response to a session and not one post of any
  * age was seen on any account, which is what a logged-out shell looks like.
  */
 export function scanTrouble(scan) {
   if (!scan || typeof scan !== 'object') return null;
+  if (scan.status === 'blocked') return 'blocked';
   if (scan.status === 'auth' || scan.auth === 'logged-out') return 'auth';
   if (scan.status === 'rate-limited') return 'rate-limited';
   const accounts = Array.isArray(scan.accounts) ? scan.accounts.filter((a) => a && typeof a === 'object') : [];
@@ -70,6 +72,7 @@ export function run({ digest, scan, now = Date.now() }) {
     input = { ...digest, accounts: accounts.filter((a) => a !== null) };
     const trouble = scanTrouble(scan);
     if (trouble === 'auth') input = { ...input, status: 'error', statusNote: AUTH_NOTE };
+    else if (trouble === 'blocked') input = { ...input, status: scan.accounts.some((a) => a && a.ok) ? 'partial' : 'error', statusNote: BLOCKED_NOTE };
     else if (trouble === 'unconfirmed') input = { ...input, status: 'error', statusNote: UNCONFIRMED_NOTE };
     else if (trouble === 'rate-limited') {
       input = { ...input, status: scan.accounts && scan.accounts.some((a) => a && a.ok) ? 'partial' : 'error', statusNote: RATE_NOTE };

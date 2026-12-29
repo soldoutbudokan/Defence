@@ -7,7 +7,8 @@
 // It only listens to the GraphQL responses the web app makes anyway. It never logs in with a
 // password and never retries in a loop.
 //
-// Output `status`: ok | partial | auth | rate-limited | error, and `auth`: ok | logged-out | unknown.
+// Output `status`: ok | partial | blocked | auth | rate-limited | error, and `auth`: ok | logged-out | unknown.
+//   blocked       X answered 403 for a page: it refuses this machine or browser. The run stops at once.
 //   auth          login wall, 401/403, or a logged-out shell (guest-token timeline requests, a login
 //                 prompt in the page, or the auth cookie gone). The run stops; the cookies need replacing.
 //   rate-limited  X answered 429. The run waits once (Retry-After, 30 s to 5 min), retries that one
@@ -369,7 +370,7 @@ export function retryAfterMs(headers, nowMs) {
 }
 
 const tally = (o, k) => { if (k in o || Object.keys(o).length < 60) o[k] = (o[k] || 0) + 1; };
-const newDiag = () => ({ ops: {}, pages: {}, embedded: 0, unread: 0, session: 0, articles: 0, shape: [] });
+const newDiag = () => ({ ops: {}, pages: {}, embedded: 0, unread: 0, challenge: 0, session: 0, articles: 0, shape: [] });
 
 function keepBody(state, op, json) {
   state.bodies.push({ op, json });
@@ -389,6 +390,12 @@ function attachCapture(page, state, now = Date.now) {
     if (isDocument(res, url)) {
       tally(state.diag.pages, String(status));
       if (status === 429) { state.rateLimited = true; return; }
+      // X turned the page itself away. That is an answer: the run ends here, and nothing tries to get past it.
+      if (status === 403) {
+        state.blocked = true;
+        if (/challenge/i.test(String(headerOf(res, 'cf-mitigated') || ''))) state.diag.challenge++;
+        return;
+      }
       if (status !== 200) return;
       // Since November 2026 the first page of posts is written into the HTML instead of being fetched.
       state.docs.push(Promise.resolve().then(() => res.text()).then((html) => {
@@ -461,10 +468,11 @@ export async function loggedOutShell(page, state) {
 
 async function visit(page, state, url, { sleep, random, scrolls }) {
   const n0 = state.bodies.length + state.pending.length;
-  const stop = () => (state.rateLimited ? 'rate-limited' : state.auth ? 'auth' : null);
+  const stop = () => (state.blocked ? 'blocked' : state.rateLimited ? 'rate-limited' : state.auth ? 'auth' : null);
   try { await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }); } catch { return stop() || 'nav-error'; }
   const walled = () => { try { return isAuthWall(page.url()); } catch { return false; } };
-  const got = await waitFor(() => state.rateLimited || state.auth || walled() || state.pending.length + state.bodies.length > n0, 20000, sleep);
+  const got = await waitFor(() => state.blocked || state.rateLimited || state.auth || walled() || state.pending.length + state.bodies.length > n0, 20000, sleep);
+  if (state.blocked) return 'blocked';
   if (state.rateLimited) return 'rate-limited';
   if (state.auth || walled() || await loggedOutShell(page, state)) { state.auth = true; return 'auth'; }
   await noteState(page, state);
@@ -507,14 +515,14 @@ export async function scanAccount(page, state, handle, { now, sinceHours, sleep,
   if (first !== 'ok') return fail(first);
   await sleep(2000 + random() * 3000);
   const second = await visit(page, state, `https://x.com/${handle}/with_replies`, { sleep, random, scrolls: 1 + Math.floor(random() * 2) });
-  if (second === 'auth' || second === 'rate-limited') return fail(second);
+  if (['auth', 'rate-limited', 'blocked'].includes(second)) return fail(second);
 
   const since = now() - sinceHours * 3600000;
   const targets = selectDetailTargets(recentPosts(ownPosts(parseAll(), handle), since), handle, { max: maxDetail });
   for (const t of targets) {
     await sleep(2500 + random() * 3500);
     const r = await visit(page, state, `https://x.com/${handle}/status/${t.id}`, { sleep, random, scrolls: 1 });
-    if (r === 'auth' || r === 'rate-limited') return fail(r);
+    if (['auth', 'rate-limited', 'blocked'].includes(r)) return fail(r);
   }
   const all = parseAll();
   const acc = assembleAccount(handle, all, { now: now(), sinceHours });
@@ -553,14 +561,14 @@ export async function runScan({
 
     if (home) {
       out.home = await scanHome(page, state, { now, sinceHours, sleep, random, own: handles });
-      if (out.home.error === 'auth') out.status = 'auth';
+      if (out.home.error === 'auth' || out.home.error === 'blocked') out.status = out.home.error;
       state.rateLimited = false; // the accounts matter more; a limit that still holds shows up there
       log(`home: ${out.home.ok ? 'ok' : out.home.error} posts=${out.home.posts.length}`);
       if (out.status === 'ok') await sleep(8000 + random() * 8000);
     }
     let backedOff = false;
     for (let i = 0; i < handles.length; i++) {
-      if (out.status === 'auth' || out.status === 'rate-limited' || now() - started > budgetMs) {
+      if (['auth', 'rate-limited', 'blocked'].includes(out.status) || now() - started > budgetMs) {
         if (out.status === 'ok') out.status = 'partial';
         out.accounts.push(blank(handles[i], 'not-reached'));
         continue;
@@ -583,13 +591,14 @@ export async function runScan({
         if (acc.rateLimited) out.status = 'rate-limited';
       }
       if (acc.auth) out.status = 'auth';
+      if (acc.error === 'blocked') out.status = 'blocked';
       delete acc.auth; delete acc.rateLimited;
       out.accounts.push(acc);
       log(`account ${i + 1}/${handles.length}: ${acc.ok ? 'ok' : acc.error} posts=${acc.posts.length} threads=${acc.threads.length}`);
     }
     out.auth = out.status === 'auth' ? 'logged-out' : state.authed ? 'ok' : 'unknown';
   } catch {
-    out.status = out.status === 'auth' ? 'auth' : 'error';
+    out.status = ['auth', 'blocked'].includes(out.status) ? out.status : 'error';
     for (const h of handles) if (!out.accounts.some((a) => a.handle === h)) out.accounts.push(blank(h, 'not-reached'));
   } finally {
     try { if (browser) await browser.close(); } catch { /* nothing to do */ }
@@ -610,7 +619,7 @@ export async function runScan({
   if (out.status === 'auth') out.auth = 'logged-out';
   if ((out.status === 'ok' || out.status === 'partial') && out.accounts.length && !out.accounts.some((a) => a.ok)) out.status = 'error';
   else if (out.status === 'ok' && out.accounts.some((a) => !a.ok)) out.status = 'partial';
-  if (out.diag) log(`embedded=${out.diag.embedded} unread=${out.diag.unread} session-pages=${out.diag.session} articles=${out.diag.articles} pages=${JSON.stringify(out.diag.pages)} ops=${JSON.stringify(out.diag.ops)}`);
+  if (out.diag) log(`embedded=${out.diag.embedded} unread=${out.diag.unread} challenge=${out.diag.challenge} session-pages=${out.diag.session} articles=${out.diag.articles} pages=${JSON.stringify(out.diag.pages)} ops=${JSON.stringify(out.diag.ops)}`);
   log(`links: fetched=${fetched} flagged=${flagged}`);
   log(`status: ${out.status} auth: ${out.auth}`);
   return out;
