@@ -16,12 +16,12 @@ function FeedItem({ it, D, m, fresh, plan }) {
   const In = it.k ? m.innings[it.k - 1] : null, bat = In ? In.bat : null, fld = In ? In.fld : null;
   const B = (x) => V.shortName(D, m, bat, x), W = (x) => V.shortName(D, m, fld, x), T = (s) => V.teamOf(D, m, s);
   if (it.t === 'toss') {
-    if (it.how === 'coin' && it.won) return html`<div class="ck-note big">${T(it.won).name} won the toss and chose to ${it.chose === 'bat' ? 'bat' : 'bowl'}</div>`;
-    return html`<div class="ck-note big">${T(it.first).name} bat first</div>`;
+    if (it.how === 'coin' && it.won) return html`<div class="ck-note toss">${T(it.won).name} won the toss and chose to ${it.chose === 'bat' ? 'bat' : 'bowl'}</div>`;
+    return null;
   }
   if (it.t === 'inn') {
-    const label = it.sup ? `${T(it.bat).name}: super over` : V.inningsLabel(D, m, In);
-    return html`<div class="ck-note big">${label}${it.fo ? html` <small>following on</small>` : ''}${it.target ? html` <small>need ${it.target} to win</small>` : ''}</div>`;
+    const label = it.sup ? `${T(it.bat).name}: super over` : m.P.isTest ? V.inningsLabel(D, m, In) : `${T(it.bat).name} innings`;
+    return html`<div class="ck-note big inn"><i style=${{ background: `var(--ck-${it.bat === 'A' ? 'a' : 'b'})` }}></i>${label}${it.fo ? html` <small>following on</small>` : ''}${it.target ? html` <small>need ${it.target} to win</small>` : ''}</div>`;
   }
   if (it.t === 'ov') return html`<div class="ck-ovh"><b>Over ${it.o + 1}</b><span>${V.fullName(D, m, fld, it.j)}</span><span class="sp"></span>${it.model != null ? html`<span class="ck-tag model">the model's plan had ${W(it.model)}</span>` : null}</div>`;
   if (it.t === 'in') return html`<div class="ck-note"><span>${V.fullName(D, m, bat, it.m)} comes in</span></div>`;
@@ -47,8 +47,8 @@ function FeedItem({ it, D, m, fresh, plan }) {
   if (it.t === 'dec') return html`<div class="ck-note big">${T(it.bat).name} declare at ${it.s}/${it.w}${it.manual ? '' : html` <small>the model's captain declares ${pc(it.p, 0)} of the time from there, each over</small>`}</div>`;
   if (it.t === 'fo') return html`<div class="ck-note big">${T(it.side).name} ${it.enforce ? 'enforce the follow-on' : 'choose to bat again'} <small>lead ${it.lead}; the model's captains enforce ${pc(it.p, 0)} of the time</small></div>`;
   if (it.t === 'end') {
-    const how = { allout: 'all out', declared: 'declared', target: 'target reached', time: 'time ran out', overs: 'overs completed' }[it.how] || '';
-    return html`<div class="ck-note big">${T(it.bat).name} ${it.s}${it.how === 'allout' ? '' : `/${it.w}`} <small>${V.oversShort(it.legal)} overs, ${how}</small></div>`;
+    const ov = V.oversShort(it.legal), how = { allout: `all out in ${ov} overs`, declared: `declared after ${ov} overs`, target: `in ${ov} overs: target reached`, time: `after ${ov} overs, when time ran out`, overs: `in their ${ov} overs` }[it.how] || `${ov} overs`;
+    return html`<div class="ck-note big">${T(it.bat).name} ${it.s}${it.how === 'allout' ? '' : `/${it.w}`} <small>${how}</small></div>`;
   }
   if (it.t === 'res') return html`<div class="ck-note big res">${it.text}</div>`;
   return null;
@@ -94,7 +94,7 @@ export function CardPanel({ game, rev, colors }) {
     const tag = (w) => { count[w.side] = (count[w.side] || 0) + 1; return P.isTest ? `${V.teamOf(D, m, w.side).short} ${count[w.side] === 1 ? '1st' : '2nd'}` : V.teamOf(D, m, w.side).short; };
     const total = {}; for (const w of worms) total[w.side] = (total[w.side] || 0) + 1;
     const seen = {};
-    const lines = worms.map((w) => { seen[w.side] = (seen[w.side] || 0) + 1; const last = w.pts[w.pts.length - 1]; return { key: w.k, label: tag(w), color: colors[w.side], dim: P.isTest && seen[w.side] < total[w.side], pts: w.pts, wk: w.wk, end: `${last.s}/${last.w}` }; });
+    const lines = worms.map((w) => { seen[w.side] = (seen[w.side] || 0) + 1; const last = w.pts[w.pts.length - 1]; return { key: w.k, label: tag(w), color: colors[w.side], dim: P.isTest && seen[w.side] < total[w.side], pts: w.pts, wk: w.wk, end: V.scoreText(m.innings[w.k - 1]) }; });
     let far = 0; for (const w of worms) far = Math.max(far, w.pts[w.pts.length - 1].o);
     const xMax = P.isT20 ? 20 : P.isODI ? 50 : Math.max(30, Math.ceil(far / 10) * 10), bin = Math.max(1, Math.ceil(xMax / 60));
     const c2 = {};
@@ -118,7 +118,7 @@ export function CardPanel({ game, rev, colors }) {
         <tbody>
           ${sc.bat.map((b) => html`<tr key=${b.m} class=${cx(b.atCrease && !In.end && 'live')}><td><span class="nm">${b.name}${b.atCrease && !In.end && b.onStrike ? ' *' : ''}</span><span class="how">${b.how}</span></td><td><b>${b.runs}</b></td><td>${b.bf}</td><td>${b.f4}</td><td>${b.s6}</td><td class="dim">${b.sr == null ? '' : b.sr.toFixed(1)}</td></tr>`)}
           <tr><td><span class="nm">Extras</span><span class="how">${V.plural(sc.exW, 'wide')}, ${V.plural(sc.exNb, 'no-ball')}, ${V.plural(sc.exB, 'bye or leg-bye', 'byes and leg-byes')}</span></td><td><b>${sc.extras}</b></td><td></td><td></td><td></td><td></td></tr>
-          <tr class="tot"><td>Total <span class="how" style="display:inline;margin-left:6px">${sc.overs} overs, ${sc.rr.toFixed(2)} an over</span></td><td colspan="5">${sc.total}</td></tr>
+          <tr class="tot"><td>Total <span class="how" style="display:inline;margin-left:6px">${sc.overs} ov, RR ${sc.rr.toFixed(2)}</span></td><td colspan="5">${sc.total}</td></tr>
         </tbody>
       </table>
       ${sc.dnb.length ? html`<p class="ck-fow"><b>${In.end ? 'Did not bat' : 'To come'}:</b> ${sc.dnb.join(', ')}</p>` : null}
@@ -135,9 +135,9 @@ export function CardPanel({ game, rev, colors }) {
     </div>` : null}
     ${charts.lines.some((L) => L.pts.length > 1) ? html`<div class="ck-card">
       <h3>Runs against overs <small>dots are wickets</small></h3>
-      <${Legend} items=${charts.lines.map((L) => ({ c: L.color, label: L.label }))} />
+      <${Legend} items=${charts.lines.map((L) => ({ c: L.color, label: L.label, dim: L.dim }))} />
       <${Worm} lines=${charts.lines} xMax=${charts.xMax} target=${charts.target} />
-      <h3 style="margin-top:6px">${charts.bin > 1 ? `Runs every ${charts.bin} overs` : 'Runs an over'} <small>red dots are wickets</small></h3>
+      <h3 style="margin-top:6px">${charts.bin > 1 ? `Runs every ${charts.bin} overs` : 'Runs an over'} <small>dots above a column are wickets</small></h3>
       <${Manhattan} rows=${charts.rows} xMax=${charts.xMax} bin=${charts.bin} />
       <${Numbers} head=${['Innings', 'Over', 'Runs', 'Wkts']} rows=${charts.rows.flatMap((r) => r.bars.map((b) => [r.label, charts.bin > 1 ? `${b.o}-${b.o2}` : b.o, b.r, b.w]))} />
     </div>` : null}`;
@@ -151,8 +151,21 @@ function mults(v) {
   return out.sort((a, b) => b.a - a.a).slice(0, 5).sort((a, b) => a.c - b.c);
 }
 function Diverge({ v, max, pos, neg, text }) {
-  const w = Math.min(1, Math.abs(v) / max) * 100;
-  return html`<span class="ck-dv"><span class="neg">${v < 0 ? html`<i style=${{ width: `${w}%`, '--c': neg }}></i>` : null}</span><span class="pos">${v >= 0 ? html`<i style=${{ width: `${w}%`, '--c': pos }}></i>` : null}</span><span class=${cx('num', v < 0 ? 'r' : 'l')}>${text}</span></span>`;
+  const w = Math.min(1, Math.abs(v) / max) * 100, none = Number(text.replace('−', '-')) === 0;
+  return html`<span class="ck-dv"><span class="neg">${v < 0 && !none ? html`<i style=${{ width: `${w}%`, '--c': neg }}></i>` : null}</span><span class="pos">${v >= 0 && !none ? html`<i style=${{ width: `${w}%`, '--c': pos }}></i>` : null}</span><span class=${cx('num', v < 0 ? 'r' : 'l', none && 'z')}>${text}</span></span>`;
+}
+const cap = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
+/** a group of terms in one line */
+function groupLine(g, ctx) {
+  const t = g.terms, sh = t.map((x) => x.short);
+  if (g.group === 'situation') return [t[0].label, ...sh.slice(1)].join(' · ');
+  if (g.group === 'chase' || g.group === 'position' || g.group === 'wear') return t.map((x) => x.label).join(' · ');
+  if (g.group === 'season') return `${ctx.level}${t.length > 1 ? `, and ${sh[1]}` : ''}`;
+  if (g.group === 'host') return `${t[0].label}${t.length > 1 ? `: ${sh.slice(1).join(', ')}` : ''}`;
+  if (g.group === 'ground') return `${ctx.ground}${t.length > 1 ? `, ${sh.slice(1).join(', ')}` : ''}`;
+  if (g.group === 'conditions') return ctx.conditions || cap(sh.join(', '));
+  if (g.group === 'type') return [t[0].label, ...sh.slice(1)].join(', ');
+  return cap(sh.join(', '));
 }
 export function WhyPanel({ game, rev, xray, colors, setXray }) {
   const D = game.D, m = game.match, Ic = m.cur, P = m.P;
@@ -168,7 +181,12 @@ export function WhyPanel({ game, rev, xray, colors, setXray }) {
       <${DayCard} m=${m} day=${day} xray=${xray || m.done} setXray=${setXray} done=${m.done} />`;
   }
   const F = m.sides[Ic.fld], bat = Ic.bat, fld = Ic.fld, batC = colors[bat], fldC = colors[fld];
-  const groups = ex.groups.filter((g) => g.group !== 'day' || true);
+  const groups = ex.groups, cfg = game.cfg, venue = data.venueOf(D, cfg.ground.venue), cond = data.conditionChoices(D);
+  const condBits = [cond.pitch && cond.pitch.find((x) => x.key === (cfg.conditions.pitch || 'normal')), cond.dew && cond.dew.find((x) => x.key === (cfg.conditions.dew || 'normal'))].filter(Boolean);
+  const ctx = { level: D.fmt === 't20' ? data.envLabel(D, cfg.env) : '', ground: venue ? venue.name : 'An average ground',
+    conditions: condBits.map((x, i) => `${i === 0 ? 'Pitch' : 'dew'}: ${x.label.toLowerCase()}`).join(', ') };
+  const sN = V.shortName(D, m, bat, stk), bN = V.shortName(D, m, fld, j);
+  const title = (g) => (g.group === 'batter' ? `${sN} himself` : g.group === 'bowler' ? `${bN} himself` : g.group === 'settled' ? `How long ${sN} has been in` : g.group === 'matchup' ? `${sN} against ${bN}` : g.label);
   const maxR = Math.max(0.08, ...groups.filter((g) => xray || g.group !== 'day').map((g) => Math.abs(g.runs))), maxW = Math.max(0.004, ...groups.filter((g) => xray || g.group !== 'day').map((g) => Math.abs(g.wicket)));
   const bowlers = []; for (let x = 0; x < F.n; x++) if (F.plan.men.indexOf(x) >= 0 || Ic.bOvers[x] > 0 || x === j) bowlers.push(x);
   const set = (patch) => { setWhat({ k: Ic.k, stk, j, ...patch }); setOpen(null); };
@@ -189,24 +207,25 @@ export function WhyPanel({ game, rev, xray, colors, setXray }) {
       </div>
       <${Legend} items=${[{ c: batC, label: `helps ${V.teamOf(D, m, bat).short} (batting)`, kind: 'sq' }, { c: fldC, label: `helps ${V.teamOf(D, m, fld).short} (bowling)`, kind: 'sq' }]} />
       <div class="ck-why">
-        <div class="ck-why-h"><span>What</span><span>Runs off the ball</span><span>Wicket chance</span></div>
+        <div class="ck-why-h"><span>What</span><span>Runs off the ball</span><span>Wicket chance, points</span><span></span></div>
         ${groups.map((g) => {
-          const hide = g.group === 'day' && !xray;
+          const hide = g.group === 'day' && !xray, isOpen = open === g.group && !hide;
           return html`
-          <button class="ck-why-row" key=${g.group} aria-expanded=${open === g.group ? 'true' : 'false'} onClick=${() => setOpen(open === g.group ? null : g.group)} disabled=${hide}>
-            <span><span class="t">${g.label}</span><span class="d">${hide ? 'A draw the model keeps hidden' : g.terms.map((t) => t.label).join(' · ')}</span></span>
+          <button class=${cx('ck-why-row', isOpen && 'open')} key=${g.group} aria-expanded=${isOpen ? 'true' : 'false'} onClick=${() => setOpen(open === g.group ? null : g.group)} disabled=${hide}>
+            <span class="what"><span class="t">${title(g)}</span><span class="d">${hide ? 'A draw the model keeps to itself' : groupLine(g, ctx)}</span></span>
             ${hide ? html`<span class="ck-locked"><${I.lock} />X-ray shows it</span>` : html`
-              <${Diverge} v=${g.runs} max=${maxR} pos=${batC} neg=${fldC} text=${signed(g.runs)} />
-              <${Diverge} v=${g.wicket} max=${maxW} pos=${fldC} neg=${batC} text=${`${signed(100 * g.wicket, 1)}`} />`}
+              <span class="cell"><span class="lab">runs</span><${Diverge} v=${g.runs} max=${maxR} pos=${batC} neg=${fldC} text=${signed(g.runs)} /></span>
+              <span class="cell"><span class="lab">wicket</span><${Diverge} v=${g.wicket} max=${maxW} pos=${fldC} neg=${batC} text=${`${signed(100 * g.wicket, 1)}`} /></span>
+              <span class="car" aria-hidden="true"><${I.caret} /></span>`}
           </button>
-          ${open === g.group && !hide ? html`<div class="ck-why-more">
+          ${isOpen ? html`<div class="ck-why-more">
             ${g.terms.map((t) => html`<div class="ck-term" key=${t.key}><span class="tl">${t.label}</span><span class="ck-mults">${mults(t.v).map((x) => html`<span class=${cx('ck-mult', x.x > 1 ? 'up' : 'dn')}>${x.name} <b>×${x.x.toFixed(2)}</b></span>`)}${mults(t.v).length ? '' : html`<span class="ck-mult">no change worth showing</span>`}</span></div>`)}
-            <p class="ck-foot">Each figure multiplies the odds of that outcome against a dot ball. They compound across terms, which is why the bars above do not simply add up.</p>
+            <p class="ck-foot">Each figure multiplies the odds of that outcome against a dot ball. The terms compound, which is why the bars do not simply add up.</p>
           </div>` : null}`;
         })}
       </div>
       ${ex.rules.map((r) => html`<p class="ck-foot"><span class="ck-tag">Law</span> ${r}</p>`)}
-      <p class="ck-foot">Wicket figures are percentage points. ${ex.rated.bat ? '' : `${V.shortName(D, m, bat, stk)} has no rating of his own: a typical batter in his place stands in. `}${ex.rated.bowl ? '' : `${V.shortName(D, m, fld, j)} has no rating of his own: a typical bowler of his kind stands in.`}</p>
+      <p class="ck-foot">A bar to the right is more runs, or more chance of a wicket; its colour says whom that helps. Tap a row for the terms inside it. ${ex.rated.bat ? '' : `${sN} has no rating of his own: a typical batter in his place stands in. `}${ex.rated.bowl ? '' : `${bN} has no rating of his own: a typical bowler of his kind stands in.`}</p>
     </div>
     <${DayCard} m=${m} day=${day} xray=${xray} setXray=${setXray} />`;
 }
@@ -234,6 +253,17 @@ export function DayCard({ m, day, xray, setXray, done }) {
 }
 
 // ---------------------------------------------------------------- the forecast
+/** who wins, as one bar split by chance, with the numbers under it */
+function Split({ f, full, hasDraw, thin }) {
+  const mid = f.draw + f.tie, sh = V.shares(f), show = hasDraw || sh.hasMid, midName = hasDraw ? 'draw' : 'tie';
+  return html`
+    <div class=${cx('ck-wp', thin && 'x')}>
+      <div class="bar" role="img" aria-label=${`${full.A} ${sh.A}, ${show ? `${midName} ${sh.mid}, ` : ''}${full.B} ${sh.B}`}>
+        <i class="a" style=${{ flexGrow: Math.max(f.A, 0.0001) }}></i>${mid > 0.004 ? html`<i class="d" style=${{ flexGrow: mid }}></i>` : null}<i class="b" style=${{ flexGrow: Math.max(f.B, 0.0001) }}></i>
+      </div>
+      <div class="names"><span><b>${sh.A}</b>${thin ? '' : ` ${full.A}`}</span><span class="mid">${show ? html`${midName} <b>${sh.mid}</b>` : ''}</span><span>${thin ? '' : `${full.B} `}<b>${sh.B}</b></span></div>
+    </div>`;
+}
 export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names, liveN }) {
   const D = game.D, m = game.match, P = m.P, Ic = m.cur, hasDraw = P.isTest;
   const story = useMemo(() => {
@@ -257,29 +287,16 @@ export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names
     <div class="ck-card">
       <h3>${fc && fc.final ? 'How it went' : 'Who wins from here'}</h3>
       ${fc && fc.final ? html`
-        <p class="lede"><b>${V.resultText(D, m)}.</b>${turn.first ? ` Before a ball was bowled the model had ${full.A} at ${pc(turn.first.A, 0)}${hasDraw ? `, ${full.B} at ${pc(turn.first.B, 0)} and the draw at ${pc(turn.first.draw, 0)}` : ` and ${full.B} at ${pc(turn.first.B, 0)}`}.` : ''}</p>
+        <p class="lede"><b>${V.resultText(D, m)}.</b>${turn.first ? ((sh) => ` Before a ball was bowled the model had ${full.A} at ${sh.A}${hasDraw ? `, ${full.B} at ${sh.B} and the draw at ${sh.mid}` : ` and ${full.B} at ${sh.B}`}.`)(V.shares(turn.first)) : ''}</p>
         ${turn.best ? html`<p class="lede">The biggest swing came between overs ${ov(turn.best.a.x)} and ${ov(turn.best.b.x)} of the match: ${turn.best.d > 0 ? full.A : full.B} went from ${pc(turn.best.d > 0 ? turn.best.a.A : turn.best.a.B, 0)} to ${pc(turn.best.d > 0 ? turn.best.b.A : turn.best.b.B, 0)}.</p>` : null}`
       : fc ? html`
-        <div class="ck-wp">
-          <div class="bar" role="img" aria-label=${`${full.A} ${pc(fc.A, 0)}, ${hasDraw ? `draw ${pc(fc.draw, 0)}, ` : ''}${full.B} ${pc(fc.B, 0)}`}>
-            <div class="a" style=${{ flexGrow: Math.max(fc.A, 0.0001) }}><span>${pc(fc.A, 0)}</span></div>
-            ${mid > 0.004 ? html`<div class="d" style=${{ flexGrow: mid }}><span>${pc(mid, 0)}</span></div>` : null}
-            <div class="b" style=${{ flexGrow: Math.max(fc.B, 0.0001) }}><span>${pc(fc.B, 0)}</span></div>
-          </div>
-          <div class="names"><span>${full.A}</span><span class="mid">${mid > 0.004 ? (hasDraw ? 'draw' : 'tie') : ''}</span><span>${full.B}</span></div>
-        </div>
+        <${Split} f=${fc} full=${full} hasDraw=${hasDraw} />
         ${html`
           <p class="lede">The model played the rest of this match <b>${fc.n.toLocaleString('en')}</b> times from the ball about to be bowled${fc.done ? '' : html` (of ${liveN.toLocaleString('en')}, still counting)`}, its own captains in charge of both sides. One standard error is about <b>${(100 * fc.se).toFixed(1)}</b> points.${P.isT20 && fc.sup > 0.002 ? ` ${pc(fc.sup)} of them went to a super over.` : ''}</p>
           ${!fc.done ? html`<div class="ck-progress"><i style=${{ width: `${Math.min(100, 100 * fc.n / liveN)}%` }}></i></div>` : null}`}
         ${xray && fcx && !fc.final ? html`
-          <div class="ck-wp x">
-            <div class="bar" role="img" aria-label=${`Knowing the hidden day: ${full.A} ${pc(fcx.A, 0)}, ${full.B} ${pc(fcx.B, 0)}`}>
-              <div class="a" style=${{ flexGrow: Math.max(fcx.A, 0.0001) }}><span>${pc(fcx.A, 0)}</span></div>
-              ${fcx.draw + fcx.tie > 0.004 ? html`<div class="d" style=${{ flexGrow: fcx.draw + fcx.tie }}><span>${pc(fcx.draw + fcx.tie, 0)}</span></div>` : null}
-              <div class="b" style=${{ flexGrow: Math.max(fcx.B, 0.0001) }}><span>${pc(fcx.B, 0)}</span></div>
-            </div>
-            <div class="names"><span class="mid">X-ray: the same forecast, knowing the day's hidden draws</span></div>
-          </div>` : null}` : html`<p class="lede">Playing the match out…</p><div class="ck-progress"><i style="width:8%"></i></div>`}
+          <div class="ck-xr"><span class="ck-kicker">X-ray</span><span>The same forecast, told the day's hidden draws</span></div>
+          <${Split} f=${fcx} full=${full} hasDraw=${hasDraw} thin=${true} />` : null}` : html`<p class="lede">Playing the match out…</p><div class="ck-progress"><i style="width:8%"></i></div>`}
     </div>
     ${live ? html`
       <div class="ck-card">
@@ -296,12 +313,12 @@ export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names
         </div>` : null}
       </div>` : null}
     <div class="ck-card">
-      <h3>The story so far <small>chance of each result, by overs of the match</small></h3>
+      <h3>${m.done ? 'The story of the match' : 'The story so far'}</h3>
       ${story.pts.length > 1 ? html`
         <${Legend} items=${[{ c: colors.A, label: full.A, kind: 'sq' }, ...(hasDraw ? [{ c: 'var(--ck-draw)', label: 'Draw', kind: 'sq' }] : []), { c: colors.B, label: full.B, kind: 'sq' }]} />
         <${WinStory} pts=${story.pts} marks=${story.marks} colors=${colors} names=${names} hasDraw=${hasDraw} xMax=${story.xMax} />
-        <${Numbers} head=${['Overs', names.A, ...(hasDraw ? ['Draw'] : []), names.B]} rows=${story.pts.map((p) => [Number.isInteger(p.x) ? p.x : p.x.toFixed(1), pc(p.A, 0), ...(hasDraw ? [pc(p.draw, 0)] : []), pc(p.B, 0)])} />`
-        : html`<p class="lede">The line fills in as the match goes on: a forecast for ${P.isT20 ? 'every over' : P.isODI ? 'every two overs' : 'every five overs'}, each one played out in the background.</p>`}
+        <${Numbers} head=${['Overs', names.A, ...(hasDraw ? ['Draw'] : []), names.B]} rows=${story.pts.map((p) => { const sh = V.shares(p); return [Number.isInteger(p.x) ? p.x : p.x.toFixed(1), sh.A, ...(hasDraw ? [sh.mid] : []), sh.B]; })} />`
+        : html`<p class="lede">The chance of each result, over by over. The line fills in as the match goes on: a forecast for ${P.isT20 ? 'every over' : P.isODI ? 'every two overs' : 'every five overs'}, each one played out in the background.</p>`}
       <p class="ck-foot">The forecast does not try to read the pitch from the score. For every future it draws the hidden day afresh, so early collapses and fast starts move it less than a commentator would. X-ray shows what knowing the day is worth.</p>
     </div>`;
 }

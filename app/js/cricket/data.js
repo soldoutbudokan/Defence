@@ -16,9 +16,9 @@ export const MODES = [
 export const modeOf = (id) => MODES.find((m) => m.id === id) || MODES[0];
 
 export const FORMAT = {
-  t20: { name: 'T20', overs: 20, cap: 4, phases: ['Powerplay', 'Middle', 'Death'], phaseOvers: [6, 9, 5], phaseCap: [3, 4, 3], planKeys: ['pp', 'mid', 'death'], minBowlers: 5 },
-  odi: { name: 'ODI', overs: 50, cap: 10, phases: ['Overs 1-10', 'Overs 11-40', 'Overs 41-50'], phaseOvers: [10, 30, 10], phaseCap: [5, 10, 5], planKeys: ['pp', 'mid', 'death'], minBowlers: 5 },
-  test: { name: 'Test', overs: 0, cap: 0, phases: ['New ball', 'Middle', 'Old ball'], phaseOvers: null, phaseCap: null, planKeys: ['nb', 'mid', 'old'], minBowlers: 4 },
+  t20: { name: 'T20', overs: 20, cap: 4, phases: ['Powerplay', 'Middle', 'Death'], phaseShort: ['P', 'M', 'D'], phaseOvers: [6, 9, 5], phaseCap: [3, 4, 3], planKeys: ['pp', 'mid', 'death'], minBowlers: 5 },
+  odi: { name: 'ODI', overs: 50, cap: 10, phases: ['Overs 1-10', 'Overs 11-40', 'Overs 41-50'], phaseShort: ['P', 'M', 'D'], phaseOvers: [10, 30, 10], phaseCap: [5, 10, 5], planKeys: ['pp', 'mid', 'death'], minBowlers: 5 },
+  test: { name: 'Test', overs: 0, cap: 0, phases: ['New ball', 'Middle', 'Old ball'], phaseShort: ['N', 'M', 'O'], phaseOvers: null, phaseCap: null, planKeys: ['nb', 'mid', 'old'], minBowlers: 4 },
 };
 
 const PITCH = {

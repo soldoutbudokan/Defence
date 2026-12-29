@@ -12,7 +12,7 @@ const FEED_KEEP = 260, FEED_MAX = 900;
 const STRIDE = { t20: 1, odi: 2, test: 5 };          // overs between points of the win-probability story
 const NOVERS = { overs5: 5, overs10: 10, session: 30, day: 90 };
 export const STEPS = {
-  t20: [['ball', 'Ball'], ['over', 'Over'], ['wicket', 'To the next wicket'], ['innings', 'To the end of the innings'], ['match', 'To the end of the match']],
+  t20: [['ball', 'Ball'], ['over', 'Over'], ['overs5', '5 overs'], ['wicket', 'To the next wicket'], ['innings', 'To the end of the innings'], ['match', 'To the end of the match']],
   odi: [['ball', 'Ball'], ['over', 'Over'], ['overs5', '5 overs'], ['wicket', 'To the next wicket'], ['innings', 'To the end of the innings'], ['match', 'To the end of the match']],
   test: [['ball', 'Ball'], ['over', 'Over'], ['overs10', '10 overs'], ['wicket', 'To the next wicket'], ['session', '30 overs (a session)'], ['day', '90 overs (a day)'], ['innings', 'To the end of the innings'], ['match', 'To the end of the match']],
 };
@@ -265,7 +265,11 @@ export class Game {
       if (m.need.what === 'bowler' && !(mark.long && mark.n > 0)) this.commit(); else this.autoDecide();
       if (m.done || m.need) return { ev: null, stop: true };
     }
+    // while the captain skips ahead the model's captain also decides when his side declares
+    const I0 = m.cur, lend = mark.long && I0 && m.ctl[I0.bat].declare === 'manual' ? m.ctl[I0.bat] : null;
+    if (lend) lend.declare = 'auto';
     m.ball(); mark.n++;
+    if (lend) lend.declare = 'manual';
     this.after();
     const stop = this.reached(mark);
     this.snap(false);

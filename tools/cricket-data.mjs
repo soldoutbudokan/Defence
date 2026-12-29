@@ -118,7 +118,7 @@ const venueStats = (v, keys) => { const o = {}; for (const [k, src] of keys) if 
     const xi = modelEleven(cands);
     if (!xi) continue;
     national.push(nationalSide(country, shortOf[country] || country.slice(0, 3).toUpperCase(), cands, xi,
-      `The model's eleven: the five bowlers and six batters its published ratings value most among ${country}'s players seen since ${sinceText}${capped.length >= 13 ? ' who play internationals' : ''}.`));
+      `The model's eleven, not a selector's: the five bowlers and six batters its published ratings value most among ${country}'s players seen anywhere since ${sinceText}${capped.length >= 13 ? ' who have played T20 internationals' : ''}. The export does not say who still plays for the country, so a retired name can turn up. Change it as you like.`));
   }
   const strength = (t) => t.squad.filter((q) => t.lineups.default.order.includes(q.id)).reduce((a, q) => a + (q.v || 0), 0);
   national.sort((a, b) => strength(b) - strength(a));
@@ -228,7 +228,7 @@ const venueStats = (v, keys) => { const o = {}; for (const [k, src] of keys) if 
   const comps = [
     { id: 'IPL', mode: 'ipl', name: 'Indian Premier League', params: 't20.params.json', impact: true, envs: iplEnvs, env: sp.default_env, teams: teams.teams.map((t) => t.name), home: venues.home_of || {} },
     { id: 'T20I', mode: 't20i', name: 'T20 Internationals', params: 't20.params.json', impact: false, envs: [t20i].concat(iplEnvs), env: t20i.key, teams: national.map((t) => t.name), home: {},
-      note: 'The published export carries lineups and season terms for the IPL only. National sides here are the model\'s own pick from its player pool, and the T20I level is rebuilt from the league figures it publishes.' },
+      note: 'The published export carries lineups and season terms for the IPL only. National sides here are picked by the model\'s ratings from its own player pool, so they are not real squads, and the T20I level is rebuilt from the league figures it publishes.' },
     { id: 'LEAGUE', mode: 'league', name: 'Other T20', params: 't20.params.json', impact: false, envs: leagueEnvs.concat(iplEnvs), env: leagueEnvs[0].key,
       teams: teams.teams.map((t) => t.name).concat(national.map((t) => t.name), [world.name]), home: {},
       note: 'The published export has no squads for other leagues. This mode puts any two sides the model does have at the level of the league you choose.' },

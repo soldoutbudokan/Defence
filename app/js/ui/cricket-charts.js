@@ -4,6 +4,7 @@
 import { html, useRef, useState, useMemo, cx } from './h.js';
 import { useWidth } from './cricket-bits.js';
 import { histogram } from '../cricket/forecast.js';
+import { shares } from '../cricket/view.js';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const PH = () => (typeof window !== 'undefined' && window.innerWidth < 900);
@@ -28,7 +29,7 @@ export function Numbers({ head, rows, label = 'Numbers' }) {
     <tbody>${rows.map((r) => html`<tr>${r.map((c) => html`<td>${c}</td>`)}</tr>`)}</tbody></table></div></details>`;
 }
 export function Legend({ items }) {
-  return html`<div class="ck-legend">${items.map((it) => html`<span><i class=${it.kind || ''} style=${{ '--c': it.c }}></i>${it.label}</span>`)}</div>`;
+  return html`<div class="ck-legend">${items.map((it) => html`<span><i class=${it.kind || ''} style=${{ '--c': it.c, opacity: it.dim ? 0.5 : 1 }}></i>${it.label}</span>`)}</div>`;
 }
 
 function pointerX(e, el) { const r = el.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width }; }
@@ -43,7 +44,7 @@ export function Worm({ lines, xMax, target }) {
     let top = 40, far = 0;
     for (const L of lines) for (const p of L.pts) { if (p.s > top) top = p.s; if (p.o > far) far = p.o; }
     if (target && target > top) top = target;
-    const xm = Math.max(xMax || 0, Math.ceil(far / 5) * 5, 5), yt = ticks(top, 4), ym = yt[yt.length - 1];
+    const xm = Math.max(xMax || 0, Math.ceil(far / 5) * 5, 5), yt = ticks(top, 5), ym = yt[yt.length - 1];
     return { xm, yt, ym };
   }, [lines, xMax, target]);
   const iw = Math.max(W - m.l - m.r, 40), ih = H - m.t - m.b;
@@ -81,7 +82,12 @@ export function Worm({ lines, xMax, target }) {
 export function Manhattan({ rows, xMax, bin = 1 }) {
   const ref = useRef(null), W = useWidth(ref), rowH = 62, m = { l: 34, r: 8, t: 14, b: 20 };
   const [hov, setHov] = useState(null);
-  const top = useMemo(() => { let t = 6 * bin; for (const R of rows) for (const b of R.bars) if (b.r > t) t = b.r; return ticks(t, 2); }, [rows, bin]);
+  const top = useMemo(() => {
+    let t = 6 * bin; for (const R of rows) for (const b of R.bars) if (b.r > t) t = b.r;
+    const step = [5, 10, 20, 25, 50, 100, 200].find((x) => t / x <= 3) || 500, out = [];
+    for (let v = 0; v < t + step * 0.999; v += step) out.push(v);
+    return out;
+  }, [rows, bin]);
   const ym = top[top.length - 1], H = m.t + rows.length * (rowH + 18) + m.b - 8, iw = Math.max(W - m.l - m.r, 40);
   const n = Math.max(1, Math.ceil(xMax / bin)), slot = iw / n, bw = clamp(slot - 2, 1.5, 24);
   const move = (e) => {
@@ -100,7 +106,7 @@ export function Manhattan({ rows, xMax, bin = 1 }) {
             ${top.slice(1).map((v) => html`<line class="grid" x1=${m.l} x2=${m.l + iw} y1=${Y(v)} y2=${Y(v)} /><text x=${m.l - 6} y=${Y(v) + 4} text-anchor="end">${v}</text>`)}
             ${R.bars.map((b, i) => { const x = m.l + i * slot + (slot - bw) / 2, h = Math.max((b.r / ym) * (rowH - 12), b.r ? 1.5 : 0), rr = Math.min(4, bw / 2, h);
               return html`<path fill=${R.color} fill-opacity=${hov && hov.r === r && hov.i === i ? 0.75 : 1} d=${`M${x} ${y0}v${-(h - rr)}a${rr} ${rr} 0 0 1 ${rr} ${-rr}h${bw - 2 * rr}a${rr} ${rr} 0 0 1 ${rr} ${rr}v${h - rr}z`} />
-                ${Array.from({ length: Math.min(b.w, 4) }, (_, k) => html`<circle class="dotring" cx=${x + bw / 2} cy=${Y(b.r) - 6 - k * 8} r=${Math.min(3.5, Math.max(2.5, bw / 2 + 1))} fill="var(--bad)" />`)}`; })}
+                ${Array.from({ length: Math.min(b.w, 4) }, (_, k) => html`<circle class="dotring" cx=${x + bw / 2} cy=${Y(b.r) - 6 - k * 8} r=${Math.min(3.5, Math.max(2.5, bw / 2 + 1))} fill="var(--ink)" />`)}`; })}
             <line class="axis" x1=${m.l} x2=${m.l + iw} y1=${y0} y2=${y0} />
           </g>`;
         })}
@@ -115,7 +121,7 @@ export function Manhattan({ rows, xMax, bin = 1 }) {
 // ---------------------------------------------------------------- the story of the forecast
 /** pts: [{ x (overs of the match), A, B, draw }]; marks: [{ x, label }] where an innings began */
 export function WinStory({ pts, marks, colors, names, hasDraw, xMax }) {
-  const ref = useRef(null), W = useWidth(ref), H = PH() ? 170 : 200, m = { l: 34, r: 12, t: 16, b: 24 };
+  const ref = useRef(null), W = useWidth(ref), H = PH() ? 170 : 200, m = { l: 38, r: 12, t: 16, b: 24 };
   const [hov, setHov] = useState(null);
   const iw = Math.max(W - m.l - m.r, 40), ih = H - m.t - m.b;
   const xm = Math.max(xMax || 1, pts.length ? pts[pts.length - 1].x : 1, 1);
@@ -136,7 +142,7 @@ export function WinStory({ pts, marks, colors, names, hasDraw, xMax }) {
   return html`
     <div class="ck-chart" ref=${ref} onPointerMove=${move} onPointerDown=${move} onPointerLeave=${() => setHov(null)}>
       <svg viewBox=${`0 0 ${W} ${H}`} width=${W} height=${H} role="img" aria-label=${`Chance of each result as the match went on, ${names.A} from the bottom and ${names.B} from the top`}>
-        ${[0, 0.25, 0.5, 0.75, 1].map((v) => html`<line class="grid" x1=${m.l} x2=${m.l + iw} y1=${Y(v)} y2=${Y(v)} /><text x=${m.l - 6} y=${Y(v) + 4} text-anchor="end">${Math.round(v * 100)}</text>`)}
+        ${[0, 0.25, 0.5, 0.75, 1].map((v) => html`<line class="grid" x1=${m.l} x2=${m.l + iw} y1=${Y(v)} y2=${Y(v)} /><text x=${m.l - 6} y=${Y(v) + 4} text-anchor="end">${Math.round(v * 100)}${v === 1 ? '%' : ''}</text>`)}
         ${pts.length > 1 ? html`
           <path d=${area(() => 0, aTop)} fill=${colors.A} fill-opacity="0.16" />
           <path d=${area(bBot, () => 1)} fill=${colors.B} fill-opacity="0.16" />
@@ -153,10 +159,10 @@ export function WinStory({ pts, marks, colors, names, hasDraw, xMax }) {
         ${pts.length > 1 ? html`<text class="strong" x=${m.l + 6} y=${Y(0) - 7}>${names.A}</text><text class="strong" x=${m.l + 6} y=${Y(1) + 14}>${names.B}</text>` : null}
       </svg>
       <${Tip} at=${hov ? { x: clamp(X(hov.x), 84, W - 84), y: m.t + 22 } : null}>
-        ${hov ? html`<div class="h">After ${Number.isInteger(hov.x) ? hov.x : hov.x.toFixed(1)} overs of the match</div>
-          <div><i class="k" style=${{ background: colors.B }}></i><b>${Math.round(hov.B * 100)}%</b> ${names.B}</div>
-          ${hasDraw ? html`<div><i class="k" style="background:var(--ck-draw)"></i><b>${Math.round((1 - hov.A - hov.B) * 100)}%</b> draw</div>` : null}
-          <div><i class="k" style=${{ background: colors.A }}></i><b>${Math.round(hov.A * 100)}%</b> ${names.A}</div>` : null}
+        ${hov ? ((sh) => html`<div class="h">${hov.x === 0 ? 'Before a ball was bowled' : `After ${Number.isInteger(hov.x) ? hov.x : hov.x.toFixed(1)} ${hov.x === 1 ? 'over' : 'overs'} of the match`}</div>
+          <div><i class="k" style=${{ background: colors.B }}></i><b>${sh.B}</b> ${names.B}</div>
+          ${hasDraw ? html`<div><i class="k" style="background:var(--ck-draw)"></i><b>${sh.mid}</b> draw</div>` : null}
+          <div><i class="k" style=${{ background: colors.A }}></i><b>${sh.A}</b> ${names.A}</div>`)(shares({ A: hov.A, B: hov.B, draw: 1 - hov.A - hov.B })) : null}
       <//>
     </div>`;
 }
@@ -164,7 +170,7 @@ export function WinStory({ pts, marks, colors, names, hasDraw, xMax }) {
 // ---------------------------------------------------------------- where an innings will finish
 /** sorted: final scores of the innings in play across the futures; refs: [{ v, label }] */
 export function ScoreSpread({ sorted, color, refs = [] }) {
-  const ref = useRef(null), W = useWidth(ref), H = 132, m = { l: 8, r: 8, t: 26, b: 24 };
+  const ref = useRef(null), W = useWidth(ref), H = 142, m = { l: 8, r: 8, t: 36, b: 24 };
   const [hov, setHov] = useState(null);
   const bins = useMemo(() => histogram(sorted, PH() ? 22 : 30), [sorted]);
   if (!bins.length) return html`<div class="ck-chart" ref=${ref}></div>`;
@@ -172,14 +178,23 @@ export function ScoreSpread({ sorted, color, refs = [] }) {
   const X = (v) => m.l + ((v - lo) / (hi - lo)) * iw, slot = iw / bins.length, bw = clamp(slot - 2, 1.5, 24), n = sorted.length;
   const move = (e) => { const p = pointerX(e, ref.current), i = clamp(Math.floor((p.x - m.l) / slot), 0, bins.length - 1); setHov({ i, b: bins[i], x: m.l + (i + 0.5) * slot }); };
   const labels = []; { const raw = Math.max(hi - lo, 1) / 5, mag = 10 ** Math.floor(Math.log10(raw)), q = raw / mag, st = (q <= 1 ? 1 : q <= 2 ? 2 : q <= 5 ? 5 : 10) * mag; for (let v = Math.ceil(lo / st) * st; v <= hi; v += st) labels.push({ v, a: 'middle' }); }
-  const shown = refs.filter((r) => r.v >= lo && r.v <= hi);
+  const shown = refs.filter((r) => r.v >= lo && r.v <= hi).map((r) => ({ ...r, x: X(r.v), w: r.label.length * (r.strong ? 6.9 : 6.2) + 6 })).sort((a, b) => a.x - b.x);
+  // one label: beside its line, on the side with room. Two: back to back; if they would still collide or leave the chart, stacked.
+  shown.forEach((r, i) => { r.side = r.x + r.w > W - 2 ? -1 : 1; r.row = 0; if (shown.length === 2) r.side = i === 0 ? -1 : 1; });
+  if (shown.length === 2) {
+    const [a, b] = shown;
+    if (a.x - a.w < 2) a.side = 1;
+    if (b.x + b.w > W - 2) b.side = -1;
+    const span = (r) => (r.side > 0 ? [r.x, r.x + r.w] : [r.x - r.w, r.x]), sa = span(a), sb = span(b);
+    if (sa[1] > sb[0] - 4 && sb[1] > sa[0] - 4) b.row = 1;
+  }
   return html`
     <div class="ck-chart" ref=${ref} onPointerMove=${move} onPointerDown=${move} onPointerLeave=${() => setHov(null)}>
       <svg viewBox=${`0 0 ${W} ${H}`} width=${W} height=${H} role="img" aria-label="How often the innings finished on each score across the futures played out">
         ${bins.map((b, i) => { const h = Math.max((b.n / top) * ih, b.n ? 1.5 : 0), x = m.l + i * slot + (slot - bw) / 2, y0 = m.t + ih, rr = Math.min(4, bw / 2, h);
           return b.n ? html`<path fill=${color} fill-opacity=${hov && hov.i === i ? 0.75 : 1} d=${`M${x} ${y0}v${-(h - rr)}a${rr} ${rr} 0 0 1 ${rr} ${-rr}h${bw - 2 * rr}a${rr} ${rr} 0 0 1 ${rr} ${rr}v${h - rr}z`} />` : null; })}
         <line class="axis" x1=${m.l} x2=${m.l + iw} y1=${m.t + ih} y2=${m.t + ih} />
-        ${shown.map((r, i) => { const x = X(r.v), right = x > W - 90; return html`<line class="ref" x1=${x} x2=${x} y1=${m.t - 10 + (i % 2) * 0} y2=${m.t + ih} /><text class=${cx(r.strong && 'strong')} x=${x + (right ? -5 : 5)} y=${m.t - 12 + i * 12} text-anchor=${right ? 'end' : 'start'}>${r.label}</text>`; })}
+        ${shown.map((r) => html`<line class="ref" x1=${r.x} x2=${r.x} y1=${m.t - 22 + r.row * 13} y2=${m.t + ih} /><text class=${cx(r.strong && 'strong')} x=${r.x + r.side * 5} y=${m.t - 13 + r.row * 13} text-anchor=${r.side > 0 ? 'start' : 'end'}>${r.label}</text>`)}
         ${labels.map((l) => html`<line class="axis" x1=${X(l.v)} x2=${X(l.v)} y1=${m.t + ih} y2=${m.t + ih + 4} /><text x=${X(l.v)} y=${H - 5} text-anchor=${l.a}>${l.v}</text>`)}
       </svg>
       <${Tip} at=${hov ? { x: clamp(hov.x, 76, W - 76), y: m.t + 12 } : null}>

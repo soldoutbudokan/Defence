@@ -111,7 +111,7 @@ function playThrough(mode, seed, user) {
     if (m.cur && m.cur.bowler >= 0 && shown++ % 5 === 0) {
       const ex = explain(m), p = m.probs();
       assert.ok(Math.abs(V.showProbs(p).reduce((a, b) => a + b, 0) - 1) < 1e-9);
-      assert.ok(ex.groups.length >= 5); for (const gr of ex.groups) { clean(gr.label, 'group'); for (const t of gr.terms) clean(t.label, 'term'); assert.ok(Number.isFinite(gr.runs) && Number.isFinite(gr.wicket)); }
+      assert.ok(ex.groups.length >= 5); for (const gr of ex.groups) { clean(gr.label, 'group'); for (const t of gr.terms) { clean(t.label, 'term'); clean(t.short, 'term in short'); assert.ok(t.short.length <= t.label.length + 2, `${t.short} | ${t.label}`); } assert.ok(Number.isFinite(gr.runs) && Number.isFinite(gr.wicket)); }
       const c = V.crease(D, m); assert.ok(c.men.length === 2 && c.men[0].settled.frac >= 0 && c.men[0].settled.frac <= 1); clean(c.phase, 'phase'); clean(c.men[0].settled.text, 'settled');
       const s = V.situation(D, m, { xray: rnd(2) === 1 }); clean(s.head, 'situation'); clean(s.tail, 'situation tail');
       const d = V.dayEffect(m); assert.ok(d && Number.isFinite(d.runs) && Math.abs(d.runs) < 1);
@@ -191,4 +191,43 @@ test('the toss can be weighed both ways, and the same seed gives the same day', 
   g.setHands({ bowl: false });
   const mk = g.mark('over'); while (!g.tick(mk).stop) { /* to the end of the over */ }
   assert.equal(g.need.what, 'bowler');
+});
+
+test('the chances of each result are whole percentages that add up to 100', () => {
+  let x = 7; const r = () => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return x / 4294967296; };
+  for (let i = 0; i < 4000; i++) {
+    const kind = i % 4, a = r(), d = kind === 0 ? 0 : kind === 1 ? r() * 0.004 : kind === 2 ? r() : r() * 0.02, A = a * (1 - d), B = (1 - a) * (1 - d);
+    const sh = V.shares(kind === 3 ? { A, B, tie: d } : { A, B, draw: d });
+    assert.equal(sh.n[0] + sh.n[1] + sh.n[2], 100);
+    assert.equal(sh.hasMid, d >= 0.005);
+    if (!sh.hasMid) assert.equal(sh.n[1], 0, 'a middle too small to show takes no share');
+    for (const [v, n] of [[A, sh.n[0]], [B, sh.n[2]]]) assert.ok(Math.abs(100 * v - n) < 1.51, `${v} shown as ${n}`);
+  }
+  assert.deepEqual([V.shares({ A: 0.165, B: 0.835 }).A, V.shares({ A: 0.165, B: 0.835 }).B], ['17%', '83%']);
+  const edge = V.shares({ A: 0.9972, B: 0.0028 });
+  assert.equal(edge.A, '>99%'); assert.equal(edge.B, '<1%');
+  const over = V.shares({ A: 1, B: 0, draw: 0, tie: 0 });
+  assert.equal(over.A, '100%'); assert.equal(over.B, '0%');
+  assert.equal(V.shares({ A: 0.6, B: 0.398, draw: 0.002 }).mid, '<1%');
+});
+
+test('while the captain skips ahead in a Test, the model\'s captain declares for him', () => {
+  const D = load('test'), base = G.newConfig(D, 'test');
+  let declared = 0, top = 0;
+  for (let i = 0; i < 40; i++) {
+    const g = G.Game.create(D, { ...base, user: 'A', first: 'A', toss: { how: 'set' }, seed: (5000 + i * 7919) >>> 0 });
+    assert.equal(g.match.ctl.A.declare, 'manual');
+    const mk = g.mark('innings'); let n = 0;
+    while (!g.tick(mk).stop) assert.ok(++n < 200000);
+    const I = g.match.innings[0];
+    if (I.end === 'declared') { declared++; assert.ok(g.feed.some((x) => x.t === 'dec' && x.k === 1 && !x.manual), 'the commentary says whose call it was'); }
+    top = Math.max(top, I.score);
+    assert.equal(g.match.ctl.A.declare, 'manual', 'the decision is his again afterwards');
+  }
+  assert.ok(declared >= 3, `declared ${declared} of 40`);
+  assert.ok(top < 1100, `largest first innings ${top}`);
+  // ball by ball the decision stays with him: nothing is declared unless he says so
+  const g = G.Game.create(D, { ...base, user: 'A', first: 'A', toss: { how: 'set' }, seed: 630601 });
+  for (let o = 0; o < 260 && g.match.cur.k === 1 && !g.match.cur.end; o++) { const mk = g.mark('over'); let n = 0; while (!g.tick(mk).stop) assert.ok(++n < 40); }
+  assert.ok(g.match.innings[0].end !== 'declared');
 });

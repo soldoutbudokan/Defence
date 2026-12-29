@@ -27,7 +27,7 @@ function buildVM(game, xray) {
   const D = game.D, m = game.match, P = m.P, Ic = m.cur, need = m.need;
   const teams = ['A', 'B'].map((s) => {
     const t = V.teamOf(D, m, s), inns = m.innings.filter((x) => x.bat === s && !x.sup), sup = m.innings.filter((x) => x.bat === s && x.sup);
-    return { side: s, name: t.name, short: t.short, batting: !!Ic && Ic.bat === s, user: game.isUser(s),
+    return { side: s, name: t.name, short: t.short, batting: !!Ic && Ic.bat === s, user: game.isUser(s), won: !!(m.done && m.result && m.result.winner === s),
       inns: inns.map((x) => ({ k: x.k, score: x.score, wk: x.wk, out: x.wk >= x.allOut, dec: x.end === 'declared', overs: V.oversShort(x.legal), live: x === Ic })),
       sup: sup.map((x) => ({ k: x.k, score: x.score, wk: x.wk, live: x === Ic, overs: V.oversShort(x.legal) })) };
   });
@@ -46,7 +46,7 @@ function buildVM(game, xray) {
     need: need ? { what: need.what, side: need.side, lead: need.lead, p: need.p } : null, mine, mineBowl, pick: game.pick,
     bat: Ic ? Ic.bat : null, fld: Ic ? Ic.fld : null, k: Ic ? Ic.k : 0, sup: !!(Ic && Ic.sup), inn: Ic ? Ic.inn : 0, over: Ic ? Ic.o : 0, lio: Ic ? Ic.lio : 0,
     nextIn: wait.length ? { m: wait[0], name: V.shortName(D, m, Ic.bat, wait[0]), n: wait.length } : null,
-    canDeclare: game.canDeclare(), lead: Ic ? Ic.lead0 + Ic.score : 0, score: Ic ? V.scoreText(Ic) : '',
+    canDeclare: game.canDeclare(), declP: game.canDeclare() ? m.declareChance() : 0, lead: Ic ? Ic.lead0 + Ic.score : 0, score: Ic ? V.scoreText(Ic) : '',
     result: m.done ? V.resultText(D, m) : '', clock: game.clock() };
 }
 
@@ -216,7 +216,7 @@ function Score({ inn, big }) {
 function TeamRow({ t, color, ink, sup }) {
   const live = t.inns.find((x) => x.live), supLive = t.sup.find((x) => x.live), cur = supLive || live, past = t.inns.filter((x) => x !== cur);
   return html`
-    <div class=${cx('ck-team', (cur || t.batting) && 'live')}>
+    <div class=${cx('ck-team', (cur || t.batting || t.won) && 'live', t.won && 'won')}>
       <${Badge} short=${t.short} bg=${color} fg=${ink} />
       <span class="nm">${t.name}${t.user ? html` <span class="you">you</span>` : null}</span>
       ${cur || t.inns.length ? html`
@@ -232,15 +232,15 @@ function TeamRow({ t, color, ink, sup }) {
 }
 function WinBar({ fc, fcx, xray, names, hasDraw, busy }) {
   if (!fc) return html`<div class="ck-win wait" aria-label="Working out the forecast"><div class="lab"><span>Forecast</span><span class="mid">playing the match out…</span><span></span></div><div class="bar"><i style="flex:1"></i></div></div>`;
-  const mid = fc.draw + fc.tie;
+  const sh = V.shares(fc), shx = fcx ? V.shares(fcx) : null, midName = hasDraw ? 'draw' : 'tie';
   const bar = (f) => html`<div class="bar" aria-hidden="true"><i class="a" style=${{ flexGrow: Math.max(f.A, 0.0001) }}></i>${f.draw + f.tie > 0.004 ? html`<i class="d" style=${{ flexGrow: f.draw + f.tie }}></i>` : null}<i class="b" style=${{ flexGrow: Math.max(f.B, 0.0001) }}></i></div>`;
   return html`
-    <div class=${cx('ck-win', busy && 'stale')} role="group" aria-label=${`Forecast: ${names.A} ${pc(fc.A, 0)}, ${names.B} ${pc(fc.B, 0)}${hasDraw ? `, draw ${pc(fc.draw, 0)}` : ''}`}>
-      <div class="lab"><span><b>${names.A} ${pc(fc.A, 0)}</b></span>
-        <span class="mid">${fc.final ? 'Result' : (hasDraw || mid >= 0.005 ? `${hasDraw ? 'draw' : 'tie'} ${pc(mid, 0)}` : 'win chance')}</span>
-        <span><b>${names.B} ${pc(fc.B, 0)}</b></span></div>
+    <div class=${cx('ck-win', busy && 'stale')} role="group" aria-label=${`Forecast: ${names.A} ${sh.A}, ${names.B} ${sh.B}${hasDraw || sh.hasMid ? `, ${midName} ${sh.mid}` : ''}`}>
+      <div class="lab"><span><b>${names.A} ${sh.A}</b></span>
+        <span class="mid">${fc.final ? 'Result' : (hasDraw || sh.hasMid ? `${midName} ${sh.mid}` : 'win chance')}</span>
+        <span><b>${names.B} ${sh.B}</b></span></div>
       ${bar(fc)}
-      ${xray && fcx ? html`<div class="lab x"><span>${pc(fcx.A, 0)}</span><span class="mid">knowing the day's hidden draws${hasDraw ? `, draw ${pc(fcx.draw, 0)}` : ''}</span><span>${pc(fcx.B, 0)}</span></div>${bar(fcx)}` : null}
+      ${xray && fcx ? html`<div class="lab x"><span>${shx.A}</span><span class="mid">knowing the day's hidden draws${hasDraw ? `, draw ${shx.mid}` : ''}</span><span>${shx.B}</span></div>${bar(fcx)}` : null}
     </div>`;
 }
 const KEY = ['Dot', '1', '2', '3', '4', '6', 'Wkt', 'Extra'];
@@ -259,7 +259,7 @@ function NextBall({ vm, anim, speed }) {
       </div>
       <div class="ck-lane">
         <p class=${cx('ck-roll', showing && 'off')}>${vm.draw
-          ? html`Last ball: the draw fell at <b>${(vm.draw.x * 100).toFixed(1)}</b> of 100, in the <b>${V.SHOW[vm.draw.seg].label}</b> band (${pc(vm.draw.p)} wide)`
+          ? html`Last ball: the draw fell at <b>${(vm.draw.x * 100).toFixed(1)}%</b>, in the <b>${V.SHOW[vm.draw.seg].label}</b> band (${pc(vm.draw.p)} wide)`
           : 'Each band is one outcome, as wide as its chance. The draw is one point on the line.'}</p>
         <div class=${cx('ck-pin', (!anim || !showing) && 'none')} style=${{ left: `${(x * 100).toFixed(3)}%` }} aria-hidden="true">
           <span class="stem"></span>
@@ -325,11 +325,11 @@ function Crease({ vm, game, anim, onPromote, busy }) {
           <span class="sub"><${Pips} s=${b.settled} /><span class="st">${b.settled.early ? 'new at the crease' : `in for ${b.settled.text}`}</span><span class="by"><span class="x46">${b.f4}×4 ${b.s6}×6</span>${b.bf ? html`<span class="sr-rate"><span class="x46"> · </span>SR ${b.sr.toFixed(0)}</span>` : ''}</span></span>
         </div>`)}
       ${bw ? html`
-        <div class="ck-bowl">
+        <div class=${cx('ck-bowl', pend && 'pend')}>
           <span class="nm">${bw.name}${pend ? html`<span class="ck-tag" style="margin-left:8px">to bowl</span>` : ''}</span><span class="fig">${bw.balls ? `${V.oversShort(bw.balls)}-${bw.maidens}-${bw.runs}-${bw.wk}` : html`<small>yet to bowl</small>`}</span>
           <span class="sub"><span>${bw.kind || (bw.spin ? 'Spin' : 'Pace')}</span>${c.bowler ? html`<${Tokens} list=${c.tokens} fresh=${fresh} ghost=${Math.max(0, 6 - c.ball)} />` : null}<span class="sp"></span>${bw.balls ? html`<span>econ ${bw.econ.toFixed(2)}</span>` : null}</span>
         </div>` : null}
-      ${vm.nextIn ? html`<div class="ck-nextin"><span>Next in: <b>${vm.nextIn.name}</b></span><span class="sp"></span>${canPromote ? html`<button class="ck-link" disabled=${busy} onClick=${onPromote}>Change</button>` : null}</div>` : null}
+      ${vm.nextIn ? html`<div class=${cx('ck-nextin', canPromote && 'can')}><span>Next in: <b>${vm.nextIn.name}</b></span><span class="sp"></span>${canPromote ? html`<button class="ck-link" disabled=${busy} onClick=${onPromote}>Change</button>` : null}</div>` : null}
     </section>`;
 }
 
@@ -360,15 +360,15 @@ function Dock({ vm, game, running, speed, setSpeed, go, stop, act, pickBowler, m
   return html`
     ${rows ? html`
       <div class="ck-ask">
-        <div class="q"><b>Over ${vm.over + 1}: who bowls?</b><span>${fmt === 'test' ? 'Percentages are how often the model\'s captain would turn to each' : (top ? html`<i class="ck-mdot"></i>the model's plan` : '')}</span><button class="ck-link" onClick=${openCompare}>Compare</button></div>
-        <div class="ck-bowlers" role="radiogroup" aria-label="Bowler for the over">
-          ${shown.map((r, i) => html`<button key=${r.j} class="ck-bchip" role="radio" aria-checked=${r.isPick ? 'true' : 'false'} aria-pressed=${r.isPick ? 'true' : 'false'} disabled=${!!r.bar} title=${r.bar ? `${r.short} ${r.bar}` : `${r.name}${i < 9 ? ` (key ${i + 1})` : ''}`} onClick=${() => pickBowler(r.j)}>
+        <div class="q"><b>Over ${vm.over + 1}: who bowls?</b><span>${fmt === 'test' ? '' : (top ? html`<i class="ck-mdot"></i>the model's plan` : '')}</span><button class="ck-link" onClick=${openCompare}>Compare</button></div>
+        <div class="ck-bowlers" role="radiogroup" aria-label="Bowler for the over" onWheel=${(e) => { const el = e.currentTarget; if (el.scrollWidth > el.clientWidth + 1 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY; }}>
+          ${shown.map((r, i) => html`<button key=${r.j} class="ck-bchip" role="radio" aria-checked=${r.isPick ? 'true' : 'false'} aria-pressed=${r.isPick ? 'true' : 'false'} disabled=${!!r.bar} title=${r.bar ? `${r.short} ${r.bar}` : `${r.name}, ${(r.kind || (r.spin ? 'spin' : 'pace')).toLowerCase()}${i < 9 ? ` (key ${i + 1})` : ''}`} onClick=${() => pickBowler(r.j)}>
             <span class="n">${top && top.j === r.j && fmt !== 'test' ? html`<i class="ck-mdot" title="The model's plan"></i>` : null}${r.short}</span>
-            <span class="f">${r.bar ? (r.bar === 'bowled the last over' ? 'just bowled' : 'bowled out') : (fmt === 'test' ? `${r.balls ? `${V.oversShort(r.balls)}-${r.maidens}-${r.runs}-${r.wk}` : 'yet to bowl'}${r.model >= 0.005 ? ` · ${pc(r.model, 0)}` : ''}` : `${r.balls ? `${V.oversShort(r.balls)}-${r.runs}-${r.wk}` : 'yet to bowl'} · ${r.left} left`)}</span>
+            <span class="f">${r.bar ? (r.bar === 'bowled the last over' ? 'just bowled' : 'bowled out') : (fmt === 'test' ? `${r.balls ? `${V.oversShort(r.balls)}-${r.maidens}-${r.runs}-${r.wk}` : 'yet to bowl'} · model ${r.model >= 0.005 ? pc(r.model, 0) : '<1%'}` : `${r.balls ? `${V.oversShort(r.balls)}-${r.runs}-${r.wk}` : 'yet to bowl'} · ${r.left} left`)}</span>
           </button>`)}
         </div>
       </div>` : null}
-    ${vm.canDeclare ? html`<div class="ck-decl"><span>${vm.inn === 1 ? `${vm.score} on the board` : (vm.lead >= 0 ? `Lead of ${vm.lead}` : `${-vm.lead} behind`)}.</span><button class="ck-link" onClick=${() => { if (window.confirm(`Declare at ${vm.score}?`)) act(() => game.declare()); }}>Declare</button></div>` : null}
+    ${vm.canDeclare && vm.declP >= 0.01 ? html`<div class="ck-decl"><span>${vm.inn === 1 ? `${vm.score} on the board` : `Lead of ${vm.lead}`}. The model's captain would declare now <b>${pc(vm.declP, 0)}</b> of the time.</span><button class="ck-link" onClick=${() => { if (window.confirm(`Declare at ${vm.score}?`)) act(() => game.declare()); }}>Declare</button></div>` : null}
     <div class="ck-go">
       <button class="btn" onClick=${() => go('ball')} title="Bowl one ball (B or Space)">Ball</button>
       <button class="btn quiet" onClick=${() => go('over')} title="Bowl the over (O or Enter)">Over</button>
@@ -394,6 +394,7 @@ function MoreMenu({ game, vm, onClose, act, onExit, onNew }) {
         <div class="rowsw"><div class="grow">I choose the bowlers<small>Off: the model's captain rotates them</small></div><${Switch} on=${!hands.bowl} onChange=${(v) => act(() => game.setHands({ bowl: !v }))} label="I choose the bowlers" /></div>
         ${D.fmt === 'test' ? html`<div class="rowsw"><div class="grow">I decide declarations<small>And whether to enforce the follow-on</small></div><${Switch} on=${!hands.declare} onChange=${(v) => act(() => game.setHands({ declare: !v }))} label="I decide declarations" /></div>` : null}
         <div class="sep"></div>` : null}
+      ${vm.canDeclare ? html`<button role="menuitem" onClick=${() => { onClose(); if (window.confirm(`Declare at ${vm.score}?`)) act(() => game.declare()); }}>Declare at ${vm.score}</button><div class="sep"></div>` : null}
       <button role="menuitem" onClick=${onExit}>Save and leave</button>
       <button role="menuitem" onClick=${() => { if (vm.done || window.confirm('Leave this match unfinished and set up a new one?')) onNew(); }}>New match</button>
       <div class="note">Seed ${game.cfg.seed}. The same seed is the same hidden day.</div>
@@ -408,13 +409,13 @@ function BowlerSheet({ game, vm, onPick, onClose }) {
   const lowR = [best(0, true), best(1, true)], hiW = [best(0, false), best(1, false)];
   return html`
     <${Sheet} title=${`Over ${vm.over + 1}: the bowlers`} onClose=${onClose} wide=${true} foot=${html`<button class="btn small" onClick=${onClose}>Done</button>`}>
-      <p class="ck-foot" style="padding:0 2px 8px">What the model expects from one ball of each bowler to each batter as things stand: runs off the ball, and the chance of a wicket. The best figure in each column is in bold.${fmt === 'test' ? '' : ` Under Plan, the overs the model's plan gives each man in the ${F.phases.join(', ').toLowerCase()}.`}</p>
+      <p class="ck-foot" style="padding:0 2px 8px">What the model expects from one ball of each bowler to each batter as things stand: runs off the ball, and the chance of a wicket. The best figure in each column is in bold.${fmt === 'test' ? ' Model is how often its own captain would turn to each man now.' : ` Plan is the overs the model's plan gives each man: ${F.phases.map((x, i) => `${F.phaseShort[i]} for ${x.toLowerCase()}`).join(', ')}. Struck through means he has bowled them.`}</p>
       <div class="ck-cmp-wrap"><table class="ck-cmp">
         <thead><tr><th>Bowler</th>${bats.map((b) => html`<th colspan="2">to ${b}</th>`)}<th>${fmt === 'test' ? 'Model' : 'Plan'}</th></tr>
-          <tr class="units"><th></th>${bats.map(() => html`<th>runs</th><th>wicket</th>`)}<th>${fmt === 'test' ? 'would pick' : 'overs'}</th></tr></thead>
+          <tr class="units"><th></th>${bats.map(() => html`<th>runs</th><th>wicket</th>`)}<th class="plan">${fmt === 'test' ? 'would pick' : F.phases.map((ph, i) => html`<span title=${ph}>${F.phaseShort[i]}</span>`)}</th></tr></thead>
         <tbody>${rows.map((r) => html`
           <tr key=${r.j} class=${cx(r.isPick && 'sel', r.bar && 'bar')} onClick=${() => { if (!r.bar) onPick(r.j); }}>
-            <td><button class="nm" disabled=${!!r.bar} aria-pressed=${r.isPick ? 'true' : 'false'}>${r.short}</button><span class="sub">${r.bar ? r.bar : `${r.kind || (r.spin ? 'Spin' : 'Pace')} · ${r.balls ? `${V.oversShort(r.balls)}-${r.maidens}-${r.runs}-${r.wk}` : 'yet to bowl'}${r.rated ? '' : ' · unrated'}`}</span></td>
+            <td><button class="nm" disabled=${!!r.bar} aria-pressed=${r.isPick ? 'true' : 'false'}>${r.short}</button><span class="sub">${r.bar ? r.bar : `${r.kind || (r.spin ? 'Spin' : 'Pace')}${r.balls ? ` · ${V.oversShort(r.balls)}-${r.maidens}-${r.runs}-${r.wk}` : ''}${r.rated ? '' : ' · unrated'}`}</span></td>
             ${bats.map((_, k) => { const v = r.vs[k]; return v ? html`<td class=${cx(!r.bar && v.runs === lowR[k] && 'best')}>${v.runs.toFixed(2)}</td><td class=${cx(!r.bar && v.wicket === hiW[k] && 'best')}>${pc(v.wicket)}</td>` : html`<td></td><td></td>`; })}
             <td class="plan">${fmt === 'test' ? (r.model >= 0.005 ? pc(r.model, 0) : '') : (r.planned ? r.planned.map((q, i) => html`<span class=${cx(r.phaseDone[i] >= q && q > 0 && 'done')}>${q}</span>`) : html`<span class="dim">none</span>`)}</td>
           </tr>`)}</tbody>

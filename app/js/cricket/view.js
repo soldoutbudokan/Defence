@@ -31,6 +31,18 @@ export function inningsLabel(D, match, I) {
   if (!match.P.isTest) return t.name;
   return `${t.name}, ${match.innings.filter((x) => x.bat === I.bat && x.k <= I.k).length === 1 ? 'first' : 'second'} innings`;
 }
+/** the chances of each result as whole percentages that add up to 100, with "<1%" and ">99%" for what is small but alive.
+ *  f: { A, B, draw, tie } as shares of one. Returns text for A, B and the middle (draw and tie together); the middle
+ *  takes a share only when it is worth showing (half a point or more). */
+export function shares(f) {
+  const mid0 = (f.draw || 0) + (f.tie || 0), hasMid = mid0 >= 0.005;
+  const raw = [f.A || 0, hasMid ? mid0 : 0, f.B || 0], tot = raw[0] + raw[1] + raw[2] || 1;
+  const v = raw.map((x) => (100 * x) / tot), out = v.map(Math.floor);
+  const order = [0, 2, 1].sort((a, b) => (v[b] - out[b]) - (v[a] - out[a]));
+  for (let i = 0, left = 100 - out[0] - out[1] - out[2]; left > 0; i++, left--) out[order[i % 3]]++;
+  const text = (i) => (out[i] === 0 && v[i] > 0.0001 ? '<1%' : out[i] === 100 && v[i] < 99.9999 ? '>99%' : `${out[i]}%`);
+  return { A: text(0), mid: !hasMid && mid0 > 0.000001 ? '<1%' : text(1), B: text(2), hasMid, n: out };
+}
 export function scoreText(I) { return I.wk >= I.allOut ? String(I.score) : `${I.score}/${I.wk}`; }
 export function scoreFull(match, I) {
   const dec = I.end === 'declared' ? ' dec' : '';
@@ -112,7 +124,7 @@ export function crease(D, match) {
 }
 export function phaseName(P, I) {
   if (I.sup) return 'Super over';
-  if (P.isTest) return ['New ball', 'Middle-aged ball', 'Old ball'][I.ph];
+  if (P.isTest) { const age = I.o % 80; return I.ph === 0 ? (age ? `New ball, ${age} ${age === 1 ? 'over' : 'overs'} old` : 'New ball') : I.ph === 1 ? `Ball ${age} overs old` : `Old ball, ${age} overs`; }
   if (P.isT20) return ['Powerplay', 'Middle overs', 'Death overs'][I.ph];
   return ['Overs 1-10', 'Overs 11-40', 'Overs 41-50'][I.ph];
 }
