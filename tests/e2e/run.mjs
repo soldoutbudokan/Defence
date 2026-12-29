@@ -589,6 +589,93 @@ test('a drill skipped by a swipe can be brought back', async (b) => {
   assert.equal((await day(page)).drillsDone || 0, 0, 'a skipped round is not a finished one');
 });
 
+test('a skipped exercise comes back once at the end, and a second skip ends the round', async (b) => {
+  const { page, errors } = await H.open(b, { seed: { 'state/profile': { ...plain, french: { on: true } }, ...H.fixtureCards(4, T0) }, clock: T0 });
+  const segs = () => page.locator('.segments .seg').count();
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page); await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  const n = await segs();
+  await page.locator('.slot.top .skip-btn').click(); await settle(page);
+  assert.equal(await segs(), n + 1);
+  assert.equal(await page.locator('.slot.top .drill').count(), 0, 'on to the next card');
+  await page.getByRole('button', { name: 'Undo' }).click(); await settle(page);
+  assert.equal(await segs(), n, 'undo takes the copy away'); assert.equal(await page.locator('.slot.top .drill').count(), 1);
+  await page.locator('.slot.top .skip-btn').click(); await settle(page);
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page); await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  assert.equal(await page.locator('.slot.top .k-french').count(), 1, 'French is back');
+  await page.locator('.slot.top .skip-btn').click(); await settle(page);
+  assert.equal(await page.locator('.slot.top .end').count(), 1, 'and the round still ends');
+  const d = await day(page);
+  assert.equal(d.french || 0, 0); assert.equal(d.drillsDone || 0, 0);
+  assert.deepEqual(Object.values(d.drillSlots), [{ french: 1 }], 'counted once for this window');
+  assert.deepEqual(errors, []);
+});
+
+const twoFacts = { 'srsFacts/c000': { facts: { a: { f: 'Alpha question', b: 'First answer', k: 'basic', c: 'Deck one' }, z: { f: 'Zeta question', b: 'Café answer', k: 'basic', c: 'Deck two' } }, _u: 1 }, 'srsState/c000': { st: {}, _u: 1 } };
+
+test('a skipped fact is not scored, stays due, and returns after a rest', async (b) => {
+  const { page } = await H.open(b, { seed: { 'state/profile': { ...plain, srs: { on: true } }, ...twoFacts }, clock: T0 });
+  await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.locator('.train-tile.wide').click();
+  await page.locator('.skip-btn').click();
+  await page.getByRole('button', { name: /Show answer/ }).click(); await page.locator('.grade.g3').click();
+  assert.match(await page.locator('.sum').textContent(), /1 of 1/, 'the skipped one is not in the score');
+  const st = await page.evaluate(() => window.__defenceStore.get('srsState/c000').st);
+  assert.equal(Object.keys(st).length, 1);
+  await page.getByRole('button', { name: /Finish/ }).click();
+  assert.match(await page.locator('.train-tile.wide').textContent(), /up to date/);
+  await page.clock.fastForward(31 * MIN); await page.clock.runFor(1500);
+  assert.match(await page.locator('.train-tile.wide').textContent(), /1 fact due/);
+});
+
+test('in Train, Skip passes over one question and an all-skipped round says so', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(1), clock: T0 });
+  await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.locator('.train-tile', { hasText: 'Mental math' }).click();
+  for (let i = 0; i < 4; i++) { await page.locator('.skip-btn').click(); await page.clock.runFor(100); }
+  assert.match(await page.locator('.sum').textContent(), /Skipped for now/);
+  assert.equal((await day(page)).games || 0, 0);
+});
+
+test('every stored fact can be browsed by deck and searched', async (b) => {
+  const { page, errors } = await H.open(b, { seed: { 'state/profile': plain, ...twoFacts }, clock: T0 });
+  await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.getByRole('button', { name: 'See all 2 facts' }).click();
+  assert.deepEqual(await page.locator('.deck-head b').allTextContents(), ['Deck one', 'Deck two']);
+  await page.locator('.deck-head').first().click(); await page.locator('.fact-row button').click();
+  assert.match(await page.locator('.fact-row .ans').textContent(), /First answer/);
+  await page.locator('.facts-find').fill('cafe zeta');
+  assert.deepEqual(await page.locator('.fact-row b').allTextContents(), ['Zeta question']);
+  await page.locator('.facts-find').fill('nothing here');
+  assert.equal(await page.locator('.fact-row').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('card text can be selected with a mouse without moving the card, and the rest still drags', async (b) => {
+  const { page } = await H.open(b, { device: H.DESKTOP, seed: feedOnly(3), clock: T0 });
+  const r = await page.locator('.slot.top .point').evaluate((el) => { const x = document.createRange(); x.selectNodeContents(el); const c = x.getClientRects()[0]; return { x: c.left, y: c.top + c.height / 2, w: c.width }; });
+  await page.mouse.move(r.x + 4, r.y); await page.mouse.down(); await page.mouse.move(r.x + r.w - 6, r.y, { steps: 8 }); await page.mouse.up(); await settle(page);
+  assert.ok((await page.evaluate(() => String(getSelection()))).length > 15);
+  assert.deepEqual(await ratings(page), {});
+  const p = await page.locator('.slot.top .pic').boundingBox();
+  await page.mouse.move(p.x + p.width / 2, p.y + 70); await page.mouse.down(); await page.mouse.move(p.x + p.width / 2 + 300, p.y + 70, { steps: 8 }); await page.mouse.up(); await settle(page);
+  assert.deepEqual(await ratings(page), { fx00: 'alpha' });
+  assert.equal(await page.evaluate(() => String(getSelection())), '', 'dragging selects nothing');
+});
+
+test('on a phone, a selection holds the card still, and the copy button copies it', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(3), clock: T0 });
+  await page.locator('.slot.top .point').evaluate((el) => getSelection().selectAllChildren(el));
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  const after = await ratings(page);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.locator('.slot.top .point').evaluate((el) => getSelection().selectAllChildren(el));
+  const c = await page.locator('.slot.top .point').boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const t = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: c.y + 12 }] });
+  await t('touchStart', c.x + 20); for (let i = 1; i < 10; i++) await t('touchMove', c.x + 20 + i * 25); await t('touchEnd'); await settle(page);
+  assert.deepEqual(await ratings(page), after, 'moving the ends of a selection is not a swipe');
+  await page.evaluate(() => getSelection().removeAllRanges());
+  await page.locator('.slot.top .copy').click(); await page.clock.runFor(50);
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /https:\/\//);
+});
+
 const DAY = '2026-03-10';
 const digestDoc = (o = {}) => ({ date: DAY, generatedAt: T0 - 3600e3, status: 'ok', whatsNew: 'Bob followed up on yesterday with numbers.', clusters: [{ topic: 'Both on the same benchmark result', accounts: ['alice', 'bob'] }],
   accounts: [{ handle: 'alice', read: 9, lines: [{ text: 'Posted a worked example of the method.', url: 'https://x.com/alice/status/123', isNew: true }, { text: 'Bad link line.', url: 'javascript:alert(1)' }] }, { handle: 'bob', read: 4, lines: [] }], ...o });

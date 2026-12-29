@@ -7,7 +7,7 @@ import * as F from '../core/french.js';
 import { partSkill } from '../core/adaptive.js';
 import { mulberry32 } from '../core/rng.js';
 import { speakFrench, stopSpeaking, canSpeak } from '../core/env.js';
-import { Shell, Verdict, EndFoot, Summary, score, useOptionKeys, useAfter } from './shell.js';
+import { Shell, Verdict, EndFoot, Summary, skipper, graded, score, useOptionKeys, useAfter } from './shell.js';
 import { sfx } from '../ui/fx.js';
 
 const KIND = { listen: 'Listen', recall: 'Say it in French', build: 'Build the sentence', vocab: 'Vocabulary' };
@@ -20,7 +20,7 @@ const ty = (s) => String(s).replace(/'/g, '\u2019');
 let knownAudio = null;
 canSpeak().then((v) => { knownAudio = v; });
 
-export function FrenchDrill({ active, next, more, note, kind: forced }) {
+export function FrenchDrill({ active, next, skip, more, note, kind: forced }) {
   const p = model.profile();
   const rng = useMemo(() => mulberry32((Date.now() ^ (Math.random() * 1e9)) >>> 0), []);
   const [audio, setAudio] = useState(knownAudio);   // null until we know whether this device can speak French
@@ -63,9 +63,9 @@ export function FrenchDrill({ active, next, more, note, kind: forced }) {
   const level = F.levelFromSkill(model.skill('french').skill);
 
   return html`
-    <${Shell} kind="french" icon=${KICON[ex?.kind] || I.fr} name="French" sub=${done ? `Level ${level}` : `${KIND[ex.kind]} · ${ex.item.level}`} skillId="french" steps=${steps}
+    <${Shell} kind="french" icon=${KICON[ex?.kind] || I.fr} name="French" sub=${done ? `Level ${level}` : `${KIND[ex.kind]} · ${ex.item.level}`} skillId="french" steps=${steps} onSkip=${skipper({ done, marks, i, skip, setMarks, advance })}
       foot=${done ? html`<${EndFoot} ...${{ next, more, note }} />` : null}>
-      ${done ? html`<${Summary} right=${marks.filter((m) => m === 'ok').length} total=${burst.length} xp=${xp} skillId="french" />`
+      ${done ? html`<${Summary} right=${marks.filter((m) => m === 'ok').length} total=${graded(marks)} xp=${xp} skillId="french" />`
         : waiting ? html`<div style="flex:1"></div>`
         : html`<${Exercise} key=${i + ex.kind} ex=${ex} active=${active} accent=${p.french.accent} onResult=${onResult} onOverrule=${onOverrule} advance=${advance} />`}
     <//>`;

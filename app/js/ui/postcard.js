@@ -4,7 +4,7 @@
 import { html, useLayoutEffect, useRef, useState } from './h.js';
 import { I } from './icons.js';
 import { Art, paletteVars, PALETTES } from './art.js';
-import { safeUrl, RateButtons } from './feedcard.js';
+import { safeUrl, RateButtons, CopyButton } from './feedcard.js';
 import { ago } from '../core/dates.js';
 
 const KIND = { post: 'Post', quote: 'Quote', thread: 'Thread', repost: 'Repost', reply: 'Reply' };
@@ -46,7 +46,7 @@ export function PostCard({ card, look, onRate, onOpen }) {
         </div>
       </div>
       ${more ? html`<span class="more-hint" aria-hidden="true">more ↓</span>` : null}
-      ${url ? html`<a class="source" href=${url} target="_blank" rel="noopener noreferrer" onClick=${onOpen} data-nodrag><span class="dom"><b>Open the post</b><small>x.com</small></span><${I.ext} /></a>` : null}
+      ${url ? html`<div class="src-row"><a class="source" href=${url} target="_blank" rel="noopener noreferrer" onClick=${onOpen} data-nodrag><span class="dom"><b>Open the post</b><small>x.com</small></span><${I.ext} /></a><${CopyButton} text=${[card.text, card.quoted ? `@${card.quoted.author || 'unknown'}: ${card.quoted.text}` : '', url].filter(Boolean).join('\n\n')} /></div>` : null}
     </article>
     <${RateButtons} onRate=${onRate} />`;
 }

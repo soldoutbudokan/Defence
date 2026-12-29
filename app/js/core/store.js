@@ -190,6 +190,7 @@ function mergeDay(a, b) {
   const newer = (a.lastSeen || 0) >= (b.lastSeen || 0) ? a : b;
   out.visitMs = newer.visitMs; out.graceUntil = newer.graceUntil; out.visitIgnores = newer.visitIgnores;
   out.drillSlots = { ...(b.drillSlots || {}), ...(a.drillSlots || {}) };
+  if (a.srsSkips || b.srsSkips) out.srsSkips = { ...((newer === a ? b : a).srsSkips || {}), ...(newer.srsSkips || {}) };
   return out;
 }
 

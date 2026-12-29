@@ -4,7 +4,7 @@ import { html, useState, useMemo, useEffect, useLayoutEffect, cx } from '../ui/h
 import { I } from '../ui/icons.js';
 import * as model from '../core/model.js';
 import * as fsrs from '../core/fsrs.js';
-import { Shell, EndFoot, Summary, useEnter } from './shell.js';
+import { Shell, EndFoot, Summary, graded, useEnter } from './shell.js';
 import { sfx, buzz } from '../ui/fx.js';
 
 const PER_CARD = 4;
@@ -31,6 +31,12 @@ export function SrsDrill({ active, next, more, note, count = PER_CARD }) {
     setShown(false);
     setI(i + 1);
   };
+  // This fact steps aside and stays due; the next one takes over.
+  const pass = () => {
+    sfx.tap();
+    if (!fact.again) model.skipFact(fact);
+    setMarks((m) => [...m, 'skip']); setShown(false); setI(i + 1);
+  };
   useEnter(() => (done ? next() : reveal()), active && !shown);
   useLayoutEffect(() => {
     if (!active || !shown) return undefined;
@@ -44,12 +50,12 @@ export function SrsDrill({ active, next, more, note, count = PER_CARD }) {
   const left = model.dueFacts().length;
 
   return html`
-    <${Shell} kind="srs" icon=${I.bulb} name="Your facts" sub=${done ? 'Reviewed' : fact?.again ? 'Once more' : fact?.srs.reps ? 'Due for review' : 'New fact'} skillId=${null} steps=${steps}
+    <${Shell} kind="srs" icon=${I.bulb} name="Your facts" sub=${done ? 'Reviewed' : fact?.again ? 'Once more' : fact?.srs.reps ? 'Due for review' : 'New fact'} skillId=${null} steps=${steps} onSkip=${done ? null : pass}
       foot=${done ? html`<${EndFoot} ...${{ next, more, note }} />` : shown
         ? html`<div class="grades" data-nodrag>${GRADES.map(([r, label]) => html`<button class=${'grade g' + r} onClick=${() => grade(r)}>${label}<small>${fact.again ? '' : fsrs.fmtInterval(prev[r])}</small></button>`)}</div>`
         : html`<button class="btn" onClick=${reveal}>Show answer<span class="kbd">space</span></button>`}>
       ${done ? html`
-        <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${batch.length} xp=${xp} skillId="srs">
+        <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${graded(marks)} xp=${xp} skillId="srs">
           <p class="note">${left > 0 ? `${left} more due. They’ll come round in later sets.` : 'Nothing else is due right now.'}</p>
         <//>` : html`
         <div class="board fact" data-scroll>

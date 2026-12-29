@@ -7,7 +7,7 @@ import * as model from '../core/model.js';
 import * as B from '../core/blackjack.js';
 import { mulberry32 } from '../core/rng.js';
 import { levelOf } from '../core/adaptive.js';
-import { Shell, shown, Verdict, EndFoot, NumPad, Summary, score, useOptionKeys, useAfter } from './shell.js';
+import { Shell, shown, Verdict, EndFoot, NumPad, Summary, skipper, graded, score, useOptionKeys, useAfter } from './shell.js';
 import { sfx, buzz, burstFrom } from '../ui/fx.js';
 
 const STAGES = model.COUNT_STAGES;
@@ -36,7 +36,7 @@ function pickStage(unlocked) {
   return avail[Math.floor(Math.random() * (avail.length - 1))].id;
 }
 
-export function CountDrill({ active, next, more, note, stage: forced }) {
+export function CountDrill({ active, next, skip, more, note, stage: forced }) {
   const p = model.profile();
   const stage = useMemo(() => forced || pickStage(p.count.unlocked), []);
   const rng = useMemo(() => mulberry32((Date.now() ^ (Math.random() * 1e9)) >>> 0), []);
@@ -65,10 +65,10 @@ export function CountDrill({ active, next, more, note, stage: forced }) {
   const level = model.skill(skillId).skill;
 
   return html`
-    <${Shell} kind="count" icon=${STAGE_ICON[stage]} name=${info.name} sub=${info.short} skillId=${skillId} steps=${steps}
+    <${Shell} kind="count" icon=${STAGE_ICON[stage]} name=${info.name} sub=${info.short} skillId=${skillId} steps=${steps} onSkip=${skipper({ done, marks, i, skip, setMarks, advance })}
       foot=${done ? html`<${EndFoot} ...${{ next, more, note }} />` : null}>
       ${done ? html`
-        <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${total} xp=${xp} best=${bestNote} skillId=${skillId}>
+        <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${graded(marks)} xp=${xp} best=${bestNote} skillId=${skillId}>
           ${unlocked ? html`<div class="pill hot"><${I.lock} />Unlocked: ${unlocked.name}</div>` : null}
         <//>` : html`<${Stage} key=${i} level=${level} rng=${rng} rules=${p.count.rules} active=${active} onResult=${onResult} advance=${advance} />`}
     <//>`;

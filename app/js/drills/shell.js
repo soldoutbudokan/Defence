@@ -24,7 +24,7 @@ export const TONE = {
 };
 export const toneVars = (k) => { const [t, l, o] = TONE[k] || TONE.game; return { '--tone': t, '--tone-lip': l, '--tone-on': o, '--tone-no': o === '#ffffff' ? '#ff7468' : o }; };
 
-export function Shell({ kind, tone, icon, name, sub, skillId, steps, children, foot }) {
+export function Shell({ kind, tone, icon, name, sub, skillId, steps, children, foot, onSkip }) {
   const s = skillId ? model.skill(skillId) : null;
   // A level gained shows at once. One lost waits for the summary, so the
   // header never disagrees with the question under it.
@@ -39,6 +39,7 @@ export function Shell({ kind, tone, icon, name, sub, skillId, steps, children, f
         <div class="right">
           ${s && s.streak >= 3 ? html`<span class="run" key=${s.streak} title="Right in a row"><${I.flame} />${s.streak}</span>` : null}
           ${s ? html`<span class="lv" title=${`${Math.round(levelProgress(s) * 100)}% to next level`}>Lv ${foot ? level : top.current}</span>` : null}
+          ${onSkip ? html`<button class="skip-btn" data-nodrag onClick=${onSkip} aria-label="Skip this for now">Skip<${I.next} /></button>` : null}
         </div>
       </header>
       <div class="steps-row">${steps ? html`<span class="steps">${steps.map((st) => html`<i class=${st}></i>`)}</span>` : null}</div>
@@ -46,6 +47,14 @@ export function Shell({ kind, tone, icon, name, sub, skillId, steps, children, f
       ${foot ? html`<footer class="drill-foot">${foot}</footer>` : null}
     </section>`;
 }
+
+// Skip: in the feed the whole exercise steps aside and comes back later; in
+// Train, just this question does. Never offered once a question is answered.
+export function skipper({ done, marks, i, skip, setMarks, advance }) {
+  if (done || marks.length > i) return null;
+  return () => { sfx.tap(); if (skip) skip(); else { setMarks((m) => [...m, 'skip']); advance(); } };
+}
+export const graded = (marks) => marks.filter((m) => m !== 'skip').length;
 
 // The feed stays in the page, out of sight, while Train is open: pick the one on screen.
 export const shown = (sel) => [...document.querySelectorAll(sel)].find((e) => e.getClientRects().length) || null;
@@ -199,14 +208,14 @@ export function Summary({ right, total, xp, best, skillId, children }) {
   return html`
     <div class="center sum">
       <${Shield} mood=${perfect ? 'happy' : good ? 'calm' : 'side'} />
-      <div class="big">${perfect ? 'Clean round' : good ? 'Solid round' : 'That one bit back'}</div>
-      <div class="sum-row">
+      <div class="big">${!total ? 'Skipped for now' : perfect ? 'Clean round' : good ? 'Solid round' : 'That one bit back'}</div>
+      ${total ? html`<div class="sum-row">
         <div class="stat"><div class="v">${right}<small> of ${total}</small></div><div class="k">right</div></div>
         ${xp ? html`<div class="stat gold"><div class="v">+${n}</div><div class="k">xp</div></div>` : null}
         ${s ? html`<div class="stat"><div class="v">${levelOf(s)}</div><div class="k">level</div></div>` : null}
-      </div>
-      ${s ? html`<div class="lvbar"><div class="meter tone"><i style=${{ width: Math.max(4, levelProgress(s) * 100) + '%' }}></i></div><span>${Math.round(levelProgress(s) * 100)}% of the way to level ${levelOf(s) + 1}</span></div>` : null}
-      ${!good && !perfect ? html`<div class="prompt">The next one will be a little easier.</div>` : null}
+      </div>` : html`<div class="prompt">Nothing was scored. It will come round again.</div>`}
+      ${s && total ? html`<div class="lvbar"><div class="meter tone"><i style=${{ width: Math.max(4, levelProgress(s) * 100) + '%' }}></i></div><span>${Math.round(levelProgress(s) * 100)}% of the way to level ${levelOf(s) + 1}</span></div>` : null}
+      ${total && !good && !perfect ? html`<div class="prompt">The next one will be a little easier.</div>` : null}
       ${best ? html`<div class="pill hot"><${I.bolt} />${best}</div>` : null}
       ${children}
     </div>`;
