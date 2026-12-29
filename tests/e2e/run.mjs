@@ -675,6 +675,37 @@ test('every stored fact can be browsed by deck and searched', async (b) => {
   assert.deepEqual(errors, []);
 });
 
+const mathFact = { 'srsFacts/c000': { facts: { a: { f: 'State the area rule: A = πr²', b: 'A = πr², if r > 0.\n\nCosts $5, not $10.', fx: 'State the area rule: \\(A=\\pi r^2\\)', bx: '\\[A=\\pi r^2,\\]if \\(r>0\\).\n\nCosts $5, not $10.', k: 'basic', c: 'Shapes' } }, _u: 1 }, 'srsState/c000': { st: {}, _u: 1 } };
+
+test('equations are typeset in the round and in the list, found by their plain text, and copied as LaTeX', async (b) => {
+  const { page, errors } = await H.open(b, { device: H.DESKTOP, seed: { 'state/profile': { ...plain, srs: { on: true } }, ...mathFact }, clock: T0 });
+  await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.locator('.train-tile.wide').first().click();
+  await page.locator('.fact .q .katex').waitFor(); await page.locator('button.btn', { hasText: 'Show answer' }).click();
+  await page.locator('.fact .a .katex-display').waitFor();
+  assert.equal(await page.locator('.fact .a .katex').count(), 2);
+  assert.ok(await page.evaluate(() => document.fonts.check('italic bold 1em KaTeX_Math')), 'its own font is there');
+  const copied = await page.evaluate(() => {
+    const r = document.createRange(); r.selectNodeContents(document.querySelector('.fact .a')); getSelection().removeAllRanges(); getSelection().addRange(r);
+    const e = new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }); document.querySelector('.fact .a').dispatchEvent(e); return e.clipboardData.getData('text/plain');
+  });
+  assert.equal(copied, '\n$$A=\\pi r^2,$$\nif $r>0$.\n\nCosts $5, not $10.');
+  await page.locator('.icon-btn:visible, .x-btn:visible').first().click();
+  await page.getByRole('button', { name: /See all 1 fact|See all/ }).click();
+  await page.locator('.facts-find').fill('πr²');
+  assert.equal(await page.locator('.fact-row b .katex').count(), 1);
+  await page.locator('.fact-row button').click(); assert.equal(await page.locator('.fact-row .ans .katex').count(), 2);
+  assert.deepEqual(errors, []);
+});
+
+test('if the maths renderer cannot load, the plain text stands and no LaTeX shows', async (b) => {
+  const { page } = await H.open(b, { seed: { 'state/profile': { ...plain, srs: { on: true } }, ...mathFact }, clock: T0 });
+  await page.route('**/vendor/katex/**', (r) => r.abort()); await page.reload();
+  await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.locator('.train-tile.wide').first().click();
+  await page.locator('button.btn', { hasText: 'Show answer' }).click(); await page.waitForTimeout(300);
+  assert.equal(await page.locator('.fact .q').textContent(), 'State the area rule: A = πr²');
+  assert.doesNotMatch(await page.locator('.fact').textContent(), /\\/);
+});
+
 test('card text can be selected with a mouse without moving the card, and the rest still drags', async (b) => {
   const { page } = await H.open(b, { device: H.DESKTOP, seed: feedOnly(3), clock: T0 });
   const r = await page.locator('.slot.top .point').evaluate((el) => { const x = document.createRange(); x.selectNodeContents(el); const c = x.getClientRects()[0]; return { x: c.left, y: c.top + c.height / 2, w: c.width }; });

@@ -2,6 +2,7 @@
 
 import { html, useState, useMemo, useEffect, useLayoutEffect, cx } from '../ui/h.js';
 import { I } from '../ui/icons.js';
+import { MathText } from '../ui/math.js';
 import * as model from '../core/model.js';
 import * as fsrs from '../core/fsrs.js';
 import { Shell, EndFoot, Summary, graded, useEnter } from './shell.js';
@@ -60,8 +61,8 @@ export function SrsDrill({ active, next, more, note, count = PER_CARD }) {
         <//>` : html`
         <div class="board fact" data-scroll>
           ${fact.c ? html`<div class="ctx">${fact.c}</div>` : null}
-          <div class=${cx('q', fact.f.length > 150 ? 'xlong' : fact.f.length > 80 && 'long')}>${fact.f}</div>
-          ${shown ? html`<hr /><div class=${cx('a', fact.b.length > 170 && 'long')}>${fact.b}</div>` : null}
+          <div class=${cx('q', fact.f.length > 150 ? 'xlong' : fact.f.length > 80 && 'long')}><${MathText} key=${fact.id} text=${fact.f} tex=${fact.fx} /></div>
+          ${shown ? html`<hr /><div class=${cx('a', fact.b.length > 170 && 'long')}><${MathText} key=${fact.id} text=${fact.b} tex=${fact.bx} /></div>` : null}
         </div>`}
     <//>`;
 }
