@@ -14,6 +14,7 @@ import { phaseOf } from '../cricket/engine.js';
 import { STEPS, HANDS, saveGame } from '../cricket/game.js';
 import { matchColors } from '../cricket/colors.js';
 import { LivePanel, CardPanel, WhyPanel, ForecastPanel, DayCard } from './cricket-panels.js';
+import { ReportBody, FORMAT_NAMES } from './cricket-report.js';
 
 const SPEEDS = { slow: { slide: 640, hold: 900, label: '1×' }, normal: { slide: 360, hold: 420, label: '2×' }, fast: { slide: 150, hold: 200, label: '4×' } };
 const PER_FRAME = { t20: 2, odi: 4, test: 9 };            // balls a frame when skipping ahead
@@ -70,8 +71,8 @@ function buildVM(game, xray) {
     result: m.done ? V.resultText(D, m) : '', clock: game.clock() };
 }
 
-export function MatchScreen({ game, oracle, paused, prefs, setPrefs, onExit, onAgain, onNew, onDone, extra }) {
-  const D = game.D, fmt = D.fmt, P = D.P;
+export function MatchScreen({ game, oracle, paused, prefs, setPrefs, manifest, onExit, onAgain, onNew, onDone, extra }) {
+  const D = game.D, fmt = D.fmt, P = D.P, card = (manifest && manifest.formats && manifest.formats[fmt] && manifest.formats[fmt].card) || null;
   const xray = !!prefs.xray, speed = SPEEDS[prefs.speed] ? prefs.speed : 'normal';
   const [vm, setVm] = useState(() => buildVM(game, xray));
   const [anim, setAnim] = useState(null);
@@ -263,7 +264,7 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, onExit, onA
             ${tab === 'live' ? html`<${LivePanel} game=${game} rev=${panelRev} colors=${colors} />` : null}
             ${tab === 'card' ? html`<${CardPanel} game=${game} rev=${panelRev} colors=${colors} />` : null}
             ${tab === 'why' ? html`<${WhyPanel} game=${game} rev=${panelRev} xray=${xray} colors=${colors} setXray=${(v) => setPrefs({ xray: v })} />` : null}
-            ${tab === 'fc' ? html`<${ForecastPanel} game=${game} rev=${panelRev} histRev=${histRev} fc=${fc} fcx=${fcx} xray=${xray} colors=${colors} names=${names} liveN=${LIVE_N[fmt]} />` : null}
+            ${tab === 'fc' ? html`<${ForecastPanel} game=${game} rev=${panelRev} histRev=${histRev} fc=${fc} fcx=${fcx} xray=${xray} colors=${colors} names=${names} liveN=${LIVE_N[fmt]} onTrust=${card ? () => setSheet('trust') : null} />` : null}
           </div>
         </div>
       </div>
@@ -273,6 +274,10 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, onExit, onA
           menu=${menu} setMenu=${setMenu} openCompare=${() => setSheet('bowlers')} onAgain=${onAgain} onNew=${onNew} onExit=${onExit} />
       </div>
       ${sheet === 'bowlers' ? html`<${BowlerSheet} game=${game} vm=${vm} onPick=${(j) => { pickMan(j); }} onClose=${() => setSheet(null)} />` : null}
+      ${sheet === 'trust' && card ? html`<${Sheet} title=${`How far to trust the ${FORMAT_NAMES[fmt]} model`} wide=${true} onClose=${() => setSheet(null)}>
+        <p class="ck-rc-intro">The model's own account of itself, on matches it had not seen when it priced them. The words and figures are from the method note its build writes.</p>
+        <${ReportBody} card=${card} fmt=${fmt} />
+      <//>` : null}
     </div>`;
 }
 

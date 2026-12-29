@@ -108,6 +108,92 @@
           "T20I-A|2026/27",
           "IPT|2026"
         ]
+      },
+      "card": {
+        "from": "docs/models/ipl/data/method.md",
+        "title": "IPL ball-by-ball model",
+        "stands": "On 534 decided matches of 2019 to 2026 that it had not seen, with the toss known, its log loss is 0.695. The model it replaced has 0.691, a results-only Elo 0.705 and a coin 0.693.",
+        "n": 534,
+        "of": "matches of 2019 to 2026",
+        "toss": true,
+        "scores": {
+          "model": 0.695,
+          "old": 0.691,
+          "elo": 0.705,
+          "coin": 0.693
+        },
+        "market": "It has not been shown to beat the market.",
+        "fav": {
+          "of": "with the toss known",
+          "rows": [
+            {
+              "bin": "50–60%",
+              "n": 438,
+              "said": 0.543,
+              "won": 0.546
+            },
+            {
+              "bin": "60–70%",
+              "n": 92,
+              "said": 0.632,
+              "won": 0.543
+            },
+            {
+              "bin": "70–80%",
+              "n": 4,
+              "said": 0.718,
+              "won": 0.5
+            }
+          ]
+        },
+        "notes": [
+          {
+            "lead": "Before the team news",
+            "rest": " this model minus the old one is -0.0004 [-0.0112, +0.0105]: no clear difference."
+          },
+          {
+            "lead": "Against a coin",
+            "rest": ", with the toss known, it is +0.0020 [-0.0107, +0.0152]: no clear difference. IPL sides are close to one another, and one match says little."
+          },
+          {
+            "lead": "First innings.",
+            "rest": " The mean forecast was 6.8 runs below the mean total; its typical error is 33 runs."
+          }
+        ],
+        "weak": [
+          {
+            "lead": "Not shown to beat the market.",
+            "rest": " The rebuilt model has not met closing odds."
+          },
+          {
+            "lead": "Not shown to beat a coin at picking winners",
+            "rest": " (+0.0020 [-0.0107, +0.0152] on 534 matches). What it does better than the old one is price a delivery."
+          },
+          {
+            "lead": "First innings were forecast 6.8 runs too low",
+            "rest": " over the eight seasons. A season's level is only known once it is played, and scoring has risen."
+          },
+          {
+            "lead": "",
+            "rest": "The page's squads are last season's until the next one starts, and injuries are not known."
+          },
+          {
+            "lead": "",
+            "rest": "No ball tracking, fielding or captaincy beyond who bowls and who bats next."
+          },
+          {
+            "lead": "",
+            "rest": "A ground that changed its surface or its boundaries is only partly followed: old deliveries fade, and that is all."
+          },
+          {
+            "lead": "",
+            "rest": "Leagues that share few players with others have less certain strengths. Uncapped Indian players lean on what they start from."
+          },
+          {
+            "lead": "",
+            "rest": "The super over is simplified."
+          }
+        ]
       }
     },
     "odi": {
@@ -156,7 +242,117 @@
       "teams": 23,
       "venues": 126,
       "players": 835,
-      "unrated": 171
+      "unrated": 171,
+      "card": {
+        "from": "docs/models/odi/data/method.md",
+        "title": "ODI ball-by-ball model",
+        "stands": "On 901 decided ODIs of 2019 to 2026 that it had not seen, its log loss is 0.620. The model it replaced has 0.636, a results-only Elo 0.632 and a coin 0.693.",
+        "n": 901,
+        "of": "ODIs of 2019 to 2026",
+        "toss": false,
+        "scores": {
+          "model": 0.62,
+          "old": 0.636,
+          "elo": 0.632,
+          "coin": 0.693
+        },
+        "market": "It has not been shown to beat the market.",
+        "fav": {
+          "of": "decided matches",
+          "rows": [
+            {
+              "bin": "50–60%",
+              "n": 374,
+              "said": 0.549,
+              "won": 0.548
+            },
+            {
+              "bin": "60–70%",
+              "n": 271,
+              "said": 0.646,
+              "won": 0.646
+            },
+            {
+              "bin": "70–80%",
+              "n": 161,
+              "said": 0.744,
+              "won": 0.758
+            },
+            {
+              "bin": "80–90%",
+              "n": 60,
+              "said": 0.841,
+              "won": 0.9
+            },
+            {
+              "bin": "90–100%",
+              "n": 25,
+              "said": 0.948,
+              "won": 0.88
+            }
+          ]
+        },
+        "notes": [
+          {
+            "lead": "Beside others.",
+            "rest": " On the 901 decided matches a coin loses 0.693 and a results-only Elo 0.632. The price as published, which takes half of Elo in matches with an associate side, loses 0.617 (old model, priced the same way: 0.623; difference -0.006 [-0.013, +0.001])."
+          },
+          {
+            "lead": "Too sure or not sure enough?",
+            "rest": " The best stretch of its log-odds is 1.04 ± 0.10 (1 is right, below 1 is too sure); the old model's was 0.86 ± 0.09."
+          },
+          {
+            "lead": "Beside Elo",
+            "rest": ", the weight that serves best is 0.63 ± 0.18 on the model and 0.34 ± 0.13 on Elo."
+          },
+          {
+            "lead": "First innings.",
+            "rest": " 89.9% of 853 totals fell inside the quoted 5-95% range and 47.7% inside the 25-75% range. The mean forecast was 0.4 runs above the mean total."
+          },
+          {
+            "lead": "Home sides",
+            "rest": " were given 56.5% and won 62.0% of 669."
+          }
+        ],
+        "weak": [
+          {
+            "lead": "Not shown to beat the market",
+            "rest": ", on 250 closing prices or against the exchanges."
+          },
+          {
+            "lead": "The home edge is too small",
+            "rest": " on the held-out matches: 56.5% said, 62.0% won. The old model had the same gap."
+          },
+          {
+            "lead": "The surest favourites win less often than it says:",
+            "rest": " at 90% or more, 94.8% said and 88.0% won, on 25 matches."
+          },
+          {
+            "lead": "Between full members the gain over the old model is not clear:",
+            "rest": " -0.003 [-0.013, +0.007] on 509 matches. Most of it came where associates play."
+          },
+          {
+            "lead": "The backtest knew who played.",
+            "rest": " A price before the elevens are named carries an error of selection that the figures above do not have."
+          },
+          {
+            "lead": "",
+            "rest": "Afghanistan is missing from the data. Associates play few matches and lean on what their men start from."
+          },
+          {
+            "lead": "",
+            "rest": "No ball tracking, fielding or captaincy beyond the choice of bowler."
+          },
+          {
+            "lead": "",
+            "rest": "Rain is not simulated: every match runs its 50 overs. Day and day-night matches are not told apart beyond a ground's second-innings term."
+          },
+          {
+            "lead": "",
+            "rest": "Injuries, rest and retirements since a side last played are unknown until a squad is named."
+          }
+        ]
+      }
     },
     "test": {
       "params": {
@@ -210,7 +406,117 @@
       "teams": 11,
       "venues": 73,
       "players": 378,
-      "unrated": 83
+      "unrated": 83,
+      "card": {
+        "from": "docs/models/test/data/method.md",
+        "title": "Test ball-by-ball model",
+        "stands": "On 260 decided Tests of 2019 to 2026 that it had not seen, its log loss is 0.600. The model it replaced has 0.610, a results-only Elo 0.588 and a coin 0.693.",
+        "n": 260,
+        "of": "Tests of 2019 to 2026",
+        "toss": false,
+        "scores": {
+          "model": 0.6,
+          "old": 0.61,
+          "elo": 0.588,
+          "coin": 0.693
+        },
+        "market": "It has not been shown to beat the market.",
+        "fav": {
+          "of": "decided matches",
+          "rows": [
+            {
+              "bin": "50–60%",
+              "n": 53,
+              "said": 0.555,
+              "won": 0.528
+            },
+            {
+              "bin": "60–70%",
+              "n": 68,
+              "said": 0.648,
+              "won": 0.662
+            },
+            {
+              "bin": "70–80%",
+              "n": 46,
+              "said": 0.755,
+              "won": 0.739
+            },
+            {
+              "bin": "80–90%",
+              "n": 64,
+              "said": 0.847,
+              "won": 0.812
+            },
+            {
+              "bin": "90–100%",
+              "n": 29,
+              "said": 0.943,
+              "won": 0.828
+            }
+          ]
+        },
+        "notes": [
+          {
+            "lead": "Beside others.",
+            "rest": " On the 260 decided matches a coin loses 0.693 and a results-only Elo 0.588. The price as published, which takes half of Elo in every Test, loses 0.588 (old model, priced the same way: 0.592; difference -0.004 [-0.011, +0.004])."
+          },
+          {
+            "lead": "Too sure or not sure enough?",
+            "rest": " The best stretch of its log-odds is 0.73 ± 0.12 (1 is right, below 1 is too sure); the old model's was 0.69 ± 0.11."
+          },
+          {
+            "lead": "Beside Elo",
+            "rest": ", the weight that serves best is 0.26 ± 0.27 on the model and 0.57 ± 0.29 on Elo."
+          },
+          {
+            "lead": "First innings.",
+            "rest": " 88.5% of 598 totals fell inside the quoted 5-95% range and 51.7% inside the 25-75% range. The mean forecast was 1.3 runs below the mean total."
+          },
+          {
+            "lead": "Home sides",
+            "rest": " were given 54.1% and won 52.4% of 296."
+          },
+          {
+            "lead": "Draws",
+            "rest": " were given 14.9% and came 13.0% of the time. Matches lasted 296 overs on average, simulated ones 304."
+          }
+        ],
+        "weak": [
+          {
+            "lead": "Not shown to beat the market",
+            "rest": ", where few Tests have a price on file."
+          },
+          {
+            "lead": "The surest favourites win less often than it says:",
+            "rest": " at 90% or more, 94.3% said and 82.8% won, on 29 matches."
+          },
+          {
+            "lead": "Weather is in, but not shown to improve prices.",
+            "rest": " Measured rain separates draws from results; the forecast carries part of that. On 153 held-out Tests the build with the forecast is within noise of the build without weather, and 10 of the 17 draws went 350 overs or more, so they lost little time to rain."
+          },
+          {
+            "lead": "The backtest knew who played.",
+            "rest": " A price before the elevens are named carries an error of selection that the figures above do not have."
+          },
+          {
+            "lead": "",
+            "rest": "Afghanistan is missing from the data. Associates play few matches and lean on what their men start from."
+          },
+          {
+            "lead": "",
+            "rest": "No ball tracking, fielding or captaincy beyond the choice of bowler."
+          },
+          {
+            "lead": "",
+            "rest": "Day-night Tests are not told apart: a term for them did not help."
+          },
+          {
+            "lead": "",
+            "rest": "Injuries, rest and retirements since a side last played are unknown until a squad is named."
+          }
+        ]
+      }
     }
   },
   "engines": {

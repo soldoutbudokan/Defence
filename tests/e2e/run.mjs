@@ -1370,6 +1370,33 @@ test('cricket: a match kept by an older game, or played on older models, is drop
   assert.deepEqual(errors, []);
 });
 
+test('cricket: each model\'s report card is on the way in, and one tap from any forecast', async (b) => {
+  const { page, errors } = await ckOpen(b, H.DESKTOP);
+  const card = page.locator('.ck-report');
+  await card.waitFor();
+  for (const [name, of] of [['T20', /On \d+ decided matches of \d+ to \d+ that it had not seen, with the toss known/], ['ODI', /On \d+ decided ODIs/], ['Test', /On \d+ decided Tests/]]) {
+    await card.locator('.seg-ctl button', { hasText: name }).click();
+    assert.match(await card.locator('.lede').textContent(), of);
+    assert.match(await card.locator('.lede').textContent(), /It has not been shown to beat the market\./);
+    assert.deepEqual((await card.locator('.ck-rc-score .v').allTextContents()).map(Number).slice().sort((x, y) => x - y), (await card.locator('.ck-rc-score .v').allTextContents()).map(Number), `${name}: best first`);
+    assert.equal(await card.locator('.ck-rc-score').count(), 4);
+    const rows = await card.locator('.ck-rc-frow').count();
+    assert.ok(rows >= 3 && await card.locator('.ck-rc-track .won').count() === rows && await card.locator('.ck-rc-track .said').count() === rows, `${name}: a tick and a dot a row`);
+    assert.ok(await card.locator('.ck-rc-weak li').count() >= 5);
+  }
+  // inside a match the same card is behind the forecast
+  await ckStart(page, 'Test match', { captain: 3, first: 1 });
+  await page.locator('.ck-tabs button', { hasText: 'Forecast' }).click();
+  await page.locator('.ck-trust .ck-link').click();
+  const sheet = page.locator('.ck-sheet');
+  await sheet.waitFor();
+  assert.match(await sheet.textContent(), /How far to trust the Test model/);
+  assert.match(await sheet.locator('.lede').textContent(), /On \d+ decided Tests/);
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+});
+
 // ------------------------------------------------------------------ runner
 const filter = process.argv[2];
 // E2E_SHARD=2/4 runs every fourth test from the second, so shards can run side by side

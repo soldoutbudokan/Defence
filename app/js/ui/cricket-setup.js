@@ -6,6 +6,7 @@ import { Badge, Sheet, pc } from './cricket-bits.js';
 import * as data from '../cricket/data.js';
 import * as G from '../cricket/game.js';
 import { teamColor, matchColors } from '../cricket/colors.js';
+import { ReportCard, longDate } from './cricket-report.js';
 
 const TOSS_N = { t20: 900, odi: 500, test: 260 };
 const delta = (x) => { const d = Math.round((x - 1) * 100); return d === 0 ? 'average' : `${d > 0 ? '+' : '−'}${Math.abs(d)}%`; };
@@ -53,8 +54,9 @@ export function Home({ manifest, saved, recent, onMode, onResume, onForget, busy
           <li><b>A match is more than its balls.</b> The models also draw what nobody can see: how the match, each innings, each spell and each batter will go against expectation. X-ray shows those draws and what they are worth.</li>
           <li><b>The forecast is the same engine run forward</b> a few thousand times from the ball about to be bowled.</li>
         </ol>
-        ${manifest ? html`<p class="hint">Model files from ${manifest.source} at ${String(manifest.commit).slice(0, 7)}, cut on ${manifest.built}.</p>` : null}
+        ${manifest ? html`<p class="hint">Model files from ${manifest.source} at ${String(manifest.commit).slice(0, 7)}, copied on ${longDate(manifest.built)}.</p>` : null}
       </div>
+      <${ReportCard} manifest=${manifest} />
     </div></div>`;
 }
 function scoreOf(r, side) { return (r.lines || []).filter((l) => l.side === side && !l.sup).map((l) => l.text).join(' & ') || ''; }

@@ -774,3 +774,73 @@
 @media (prefers-reduced-motion: reduce) {
   .ck-pin { transition: none; }
 }
+
+/* ---------------------------------------------------------------- how far to trust the models (their own report cards) */
+.ck-report { display: flex; flex-direction: column; gap: 10px; }
+.ck-rc-top { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.ck-rc-top h3 { flex: 1 1 auto; margin: 0; }
+.ck-rc-top .seg-ctl { flex: none; }
+.ck-rc-intro { font-size: 13.5px; color: var(--ink-3); font-weight: 500; line-height: 1.45; margin: 0; }
+.ck-sheet .ck-rc-intro { margin-bottom: 10px; }
+.ck-rc { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ck-rc .lede { font-size: 14px; color: var(--ink-2); font-weight: 500; line-height: 1.45; margin: 0; }
+.ck-rc .lede b { color: var(--ink); font-weight: 700; }
+.ck-rc .ck-h4 small { font-weight: 600; letter-spacing: 0; text-transform: none; font-size: 12px; margin-left: 4px; }
+.ck-rc-scores { display: flex; flex-direction: column; border: 2px solid var(--line); border-radius: 14px; padding: 4px 12px; }
+.ck-rc-sh, .ck-rc-score { display: grid; grid-template-columns: minmax(0, 1fr) 52px minmax(96px, 38%); align-items: center; gap: 10px; }
+.ck-rc-sh { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); padding: 7px 0 5px; }
+.ck-rc-sh .v, .ck-rc-score .v { text-align: right; }
+.ck-rc-sh .ax { display: grid; grid-template-columns: 1fr auto 1fr; font-size: 10.5px; letter-spacing: 0; text-transform: none; font-weight: 700; }
+.ck-rc-sh .ax span:last-child { text-align: right; }
+.ck-rc-score { padding: 7px 0; border-top: 1px solid var(--line); }
+.ck-rc-score .nm { display: flex; flex-direction: column; min-width: 0; }
+.ck-rc-score .nm b { font-size: 14px; font-weight: 700; color: var(--ink); }
+.ck-rc-score .nm small { font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.ck-rc-score .v { font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--ink); }
+.ck-rc-score.me .nm b::after { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--brand); margin-left: 7px; vertical-align: 1px; }
+.ck-rc-bar { display: grid; grid-template-columns: 1fr 1fr; align-items: center; position: relative; height: 22px; }
+.ck-rc-bar::before { content: ""; position: absolute; left: 50%; top: 1px; bottom: 1px; width: 1px; background: var(--ck-axis); }
+.ck-rc-bar .neg, .ck-rc-bar .pos { height: 10px; display: flex; min-width: 0; }
+.ck-rc-bar .neg { justify-content: flex-end; }
+.ck-rc-bar i { display: block; height: 100%; min-width: 2px; background: var(--ink-3); }
+.ck-rc-bar .neg i { border-radius: 4px 0 0 4px; }
+.ck-rc-bar .pos i { border-radius: 0 4px 4px 0; }
+.ck-rc-score.me .ck-rc-bar i { background: var(--brand); }
+.ck-rc-fav { display: flex; flex-direction: column; border: 2px solid var(--line); border-radius: 14px; padding: 4px 12px 8px; }
+.ck-rc-fh, .ck-rc-frow { display: grid; grid-template-columns: 64px 62px 54px 54px minmax(0, 1fr); align-items: center; gap: 8px; }
+.ck-rc-fh .ax, .ck-rc-frow .ck-rc-track { margin-left: 22px; }
+.ck-rc-fh { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); padding: 7px 0 5px; }
+.ck-rc-fh .n, .ck-rc-frow .n { text-align: right; }
+.ck-rc-fh .ax { position: relative; height: 13px; margin: 0 6px; font-size: 10.5px; letter-spacing: 0; font-weight: 700; }
+.ck-rc-fh .ax span { position: absolute; top: 0; translate: -50% 0; white-space: nowrap; }
+.ck-rc-fh .ax span:first-child { translate: 0 0; margin-left: -6px; }
+.ck-rc-fh .ax span:last-child { translate: -100% 0; margin-left: 6px; }
+.ck-rc-frow { padding: 6px 0; border-top: 1px solid var(--line); font-size: 13.5px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ck-rc-frow .bin { font-weight: 700; color: var(--ink); }
+.ck-rc-frow b { font-weight: 800; color: var(--ink); }
+.ck-rc-track { position: relative; height: 22px; margin: 0 6px; }
+.ck-rc-track .g { position: absolute; top: 3px; bottom: 3px; width: 1px; margin-left: -.5px; background: var(--line); }
+.ck-rc-track .ci { position: absolute; top: 50%; height: 2px; margin-top: -1px; min-width: 2px; border-radius: 1px; background: var(--ink-3); }
+.ck-rc-track .ci.cut::before { content: ""; position: absolute; left: -5px; top: -3px; border: 4px solid transparent; border-right-color: var(--ink-3); border-left-width: 0; }
+.ck-rc-track .said { position: absolute; top: 3px; bottom: 3px; width: 3px; margin-left: -1.5px; border-radius: 1.5px; background: var(--ink); }
+.ck-rc-track .won { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 2px var(--card); }
+.ck-rc-key { display: flex; flex-wrap: wrap; gap: 4px 14px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.ck-rc-key span { display: inline-flex; align-items: center; gap: 6px; }
+.ck-rc-key i { flex: none; display: inline-block; }
+.ck-rc-key .said { width: 3px; height: 13px; border-radius: 1.5px; background: var(--ink); }
+.ck-rc-key .won { width: 10px; height: 10px; border-radius: 50%; background: var(--brand); }
+.ck-rc-key .ci { width: 18px; height: 2px; border-radius: 1px; background: var(--ink-3); }
+.ck-rc-notes { display: flex; flex-direction: column; gap: 7px; }
+.ck-rc-notes p, .ck-rc-weak li { font-size: 13.5px; line-height: 1.45; color: var(--ink-2); font-weight: 500; margin: 0; }
+.ck-rc-notes b, .ck-rc-weak b { color: var(--ink); font-weight: 700; }
+.ck-rc-weak { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.ck-rc-weak li::marker { color: var(--ink-3); }
+.ck-trust { margin: 0; }
+.ck-trust .ck-link { font-size: inherit; }
+@media (max-width: 519px) {
+  .ck-rc-sh, .ck-rc-score { grid-template-columns: minmax(0, 1fr) 46px minmax(104px, 34%); gap: 8px; }
+  .ck-rc-fh, .ck-rc-frow { grid-template-columns: minmax(58px, 1fr) 62px 56px 56px; }
+  .ck-rc-fh .ax, .ck-rc-frow .ck-rc-track { grid-column: 1 / -1; margin-left: 6px; }
+  .ck-rc-fh .ax { margin-top: 2px; }
+  .ck-rc-frow { row-gap: 0; }
+}

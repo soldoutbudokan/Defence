@@ -345,6 +345,63 @@ for (const fmt of ['odi', 'test']) {
   manifest.modes = { ...manifest.modes, [fmt]: { sides: T.length, grounds: V.length, countries: countries.length } };
 }
 
+// ---------------------------------------------------------------- each model's own account of how good it is
+/** The report card the game shows for a format. Every figure and every sentence is the model's own: it is read from
+    the method note the model's build writes beside its parameters (docs/models/<dir>/data/method.md), which says how
+    the model did on matches it had not seen and where it is weak. Nothing is worked out here. Where the same figures
+    are also published as numbers (diagnostics.json, for ODIs and Tests) the two are checked against each other.
+    If the note changes shape this throws, so a card is never left out or half filled without anyone noticing. */
+function reportCard(dir) {
+  const from = `docs/models/${dir}/data/method.md`, md = readFileSync(join(FROM, from), 'utf8');
+  const need = (x, what) => { if (x == null || x === false || (Array.isArray(x) && !x.length)) throw new Error(`${from}: could not find ${what}. The note has changed shape: see reportCard in tools/cricket-data.mjs.`); return x; };
+  // as plain words: no bold, no code marks, no pointers into the note or the repository's reports
+  const plain = (t) => t.replace(/\*\*/g, '').replace(/\s*\((?:`[^`)]*`(?:, )?)+\)/g, '').replace(/`([^`]*)`/g, '$1').replace(/\s*\(sections? [\d and,]+\)/g, '').replace(/\s+/g, ' ').replace(/ ([.,:;])/g, '$1').trim();
+  const bullets = (text) => { const out = []; let cur = null; for (const line of text.split('\n')) { if (/^\* /.test(line)) { cur = [line.slice(2).trim()]; out.push(cur); } else if (cur && /^\s{2,}\S/.test(line)) cur.push(line.trim()); else cur = null; } return out.map((b) => b.join(' ')); };
+  const parts = md.split(/^## /m), head = parts[0], section = (re) => need(parts.slice(1).find((x) => re.test(x.split('\n')[0])), `the section ${re}`);
+  const lead = (list, re) => list.find((b) => re.test(b));
+  const stands = plain(need(lead(bullets(head), /^\*\*How it stands\.\*\*/), 'the line "How it stands"').replace(/^\*\*How it stands\.\*\*\s*/, ''));
+  const m = need(/^On ([\d,]+) decided (.+?) that it had not seen(?:, (with the toss known))?, its log loss is ([\d.]+)\. The model it replaced has ([\d.]+), a results-only Elo ([\d.]+) and a coin ([\d.]+)\.$/.exec(stands), 'the scores in "How it stands"');
+  const market = lead(bullets(head), /^\*\*It has not been shown to beat the market\.\*\*$/) ? 'It has not been shown to beat the market.' : null;
+  const seen = section(/^\d+\. How it did on /);
+  // the favourites table: | quoted | matches | said | won |
+  const lines = seen.split('\n'), at = lines.findIndex((l) => /^Favourites, .*:$/.test(l));
+  need(at >= 0, 'the favourites table');
+  const rows = [];
+  for (let i = at + 1; i < lines.length; i++) {
+    const c = lines[i].split('|').map((x) => x.trim());
+    if (!lines[i].trim()) { if (rows.length) break; continue; }
+    if (c.length < 6) break;
+    if (/^quoted$|^-+$/.test(c[1])) continue;
+    const r = { bin: c[1], n: Number(c[2].replace(/,/g, '')), said: Number(c[3].replace('%', '')) / 100, won: Number(c[4].replace('%', '')) / 100 };
+    need(/^\d+-\d+%$/.test(r.bin) && r.n > 0 && r.said > 0 && r.said <= 1 && r.won >= 0 && r.won <= 1, `a favourites row that reads (${lines[i]})`);
+    rows.push({ bin: r.bin.replace('-', '–'), n: r.n, said: r3(r.said), won: r3(r.won) });
+  }
+  need(rows, 'the rows of the favourites table');
+  // what the note says beside the tables: each line leads with a few words in bold, kept apart so the page can set them the same way
+  const notes = [];
+  for (const b of bullets(seen)) {
+    const q = /^\*\*(.+?)\*\*(.*)$/.exec(b);
+    if (q) notes.push({ lead: plain(q[1]), rest: plain(`x${q[2]}`).slice(1) });
+  }
+  need(notes.length >= 2, 'the notes beside the tables');
+  // the weaknesses, some led by a few words in bold as the notes are
+  const weak = need(bullets(section(/^\d+\. Known weaknesses/)).map((b) => { const q = /^\*\*(.+?)\*\*(.*)$/.exec(b); return q ? { lead: plain(q[1]), rest: plain(`x${q[2]}`).slice(1) } : { lead: '', rest: plain(b) }; }), 'the known weaknesses');
+  const title = need(/^# (.+): method\s*$/m.exec(md), 'the title')[1];
+  const card = { from, title, stands, n: Number(m[1].replace(/,/g, '')), of: m[2], toss: !!m[3], scores: { model: Number(m[4]), old: Number(m[5]), elo: Number(m[6]), coin: Number(m[7]) }, market,
+    fav: { of: lines[at].replace(/^Favourites, /, '').replace(/:$/, ''), rows }, notes, weak };
+  // the same figures as numbers, where the build publishes them
+  const dg = read(`docs/models/${dir}/data/diagnostics.json`).confirmed;
+  if (dg) {
+    const near = (a, b, tol, what) => { if (!(Math.abs(a - b) <= tol)) throw new Error(`${from}: ${what} is ${a} in the note and ${b} in diagnostics.json`); };
+    near(card.n, dg.decided, 0, 'the number of decided matches');
+    near(card.scores.model, dg.rows[0].new, 0.00051, 'the model\'s log loss'); near(card.scores.old, dg.rows[0].old, 0.00051, 'the old model\'s log loss'); near(card.scores.elo, dg.rows[0].elo, 0.00051, 'Elo\'s log loss');
+    near(rows.length, dg.favourites.length, 0, 'the number of favourites rows');
+    dg.favourites.forEach((f, i) => { near(rows[i].n, f.n, 0, `matches at ${f.bin}`); near(rows[i].said, f.said, 0.00051, `said at ${f.bin}`); near(rows[i].won, f.won, 0.00051, `won at ${f.bin}`); });
+  }
+  return card;
+}
+for (const [fmt, dir] of [['t20', 'ipl'], ['odi', 'odi'], ['test', 'test']]) manifest.formats[fmt].card = reportCard(dir);
+
 writeFileSync(join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 writeFileSync(join(FIX, 'SOURCE.json'), JSON.stringify({ source: manifest.source, commit, engines: manifest.engines }, null, 2) + '\n');
 for (const [k, f] of Object.entries(manifest.formats)) console.log(`${k}: ${f.teams} sides, ${f.venues} grounds, ${f.players} players, params ${(f.params.bytes / 1024).toFixed(0)} KB (to ${f.meta.cutoff})`);

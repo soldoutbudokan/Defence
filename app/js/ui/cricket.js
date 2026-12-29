@@ -82,7 +82,7 @@ export function CricketView({ paused, lock, day, limits }) {
 
   const extra = html`<span class="ck-budget"><${Budget} lock=${lock} day=${day} limits=${limits} /></span>`;
   if (S.screen === 'match' && S.game) {
-    return html`<${MatchScreen} key=${S.run} game=${S.game} oracle=${oracle} paused=${paused} prefs=${prefs} setPrefs=${setPrefs} onExit=${leave} onAgain=${again} onNew=${fresh} onDone=${() => keep(S.game)} extra=${extra} />`;
+    return html`<${MatchScreen} key=${S.run} game=${S.game} oracle=${oracle} paused=${paused} prefs=${prefs} setPrefs=${setPrefs} manifest=${S.manifest} onExit=${leave} onAgain=${again} onNew=${fresh} onDone=${() => keep(S.game)} extra=${extra} />`;
   }
   if (S.screen === 'toss' && S.D && S.cfg) {
     return html`<${Toss} key=${S.cfg.id + ':' + S.cfg.seed} D=${S.D} cfg=${S.cfg} oracle=${oracle} onBack=${() => { S.screen = 'setup'; redraw(); }} onPlay=${(t) => begin({ ...S.cfg, ...t })} />`;

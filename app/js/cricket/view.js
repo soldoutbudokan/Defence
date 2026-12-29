@@ -302,3 +302,13 @@ export function usualShare(match, I, j) {
   return F.att && k >= 0 ? F.att.share[phaseOf(match.P, I.o, I.maxOvers)][k] : null;
 }
 void other;
+
+// ---------------------------------------------------------------- small sums and dates the report cards use
+/** Where the true rate could lie when a share p of n matches went one way: Wilson's 95% interval. */
+export function wilson(p, n, z = 1.96) {
+  const d = 1 + (z * z) / n, c = (p + (z * z) / (2 * n)) / d, h = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / d;
+  return [Math.max(0, c - h), Math.min(1, c + h)];
+}
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** '2026-12-29…' as '29 December 2026' */
+export const longDate = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : String(d || ''); };

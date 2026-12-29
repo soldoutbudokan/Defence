@@ -325,7 +325,7 @@ function Split({ f, full, hasDraw, thin }) {
       <div class="names"><span><b>${sh.A}</b>${thin ? '' : ` ${full.A}`}</span><span class="mid">${show ? html`${midName} <b>${sh.mid}</b>` : ''}</span><span>${thin ? '' : `${full.B} `}<b>${sh.B}</b></span></div>
     </div>`;
 }
-export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names, liveN }) {
+export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names, liveN, onTrust }) {
   const D = game.D, m = game.match, P = m.P, Ic = m.cur, hasDraw = P.isTest;
   const story = useMemo(() => {
     const pts = game.hist.map((h) => ({ x: h.x / 6, A: h.A, B: h.B, draw: h.draw + h.tie, final: !!h.final }));
@@ -380,6 +380,7 @@ export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names
         ${xray && fcx && !fc.final ? html`
           <div class="ck-xr"><span class="ck-kicker">X-ray</span><span>The same forecast, told the hidden draws made so far</span></div>
           <${Split} f=${fcx} full=${full} hasDraw=${hasDraw} thin=${true} />` : null}` : html`<p class="lede">Playing the match out…</p><div class="ck-progress"><i style="width:8%"></i></div>`}
+      ${onTrust ? html`<p class="ck-foot ck-trust">How good is a forecast like this? <button class="ck-link" onClick=${onTrust}>How the model did on matches it had not seen</button></p>` : null}
     </div>
     ${live ? html`
       <div class="ck-card">
