@@ -2,7 +2,7 @@
 // security policy and offline copy, against an in-memory GitHub. Run: npm run e2e:site
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { fakeGitHub, TOKEN } from '../lib/fake-github.mjs';
 import * as H from './helpers.mjs';
 
@@ -88,6 +88,16 @@ test('French is spoken from recordings, online and off, and nothing plays the br
   await listen();
   const clips = readdirSync('dist/audio/fr').length;
   await until(() => page.evaluate(async (n) => (await (await caches.open('voice-1')).keys()).length === n, clips), 'all clips are saved', 45000);
+  // A clip saved from an earlier recording is replaced, not kept.
+  const name = readdirSync('dist/audio/fr')[0];
+  const size = await page.evaluate(async (n) => {
+    const c = await caches.open('voice-1');
+    for (const r of await c.keys()) if (r.url.includes(n)) await c.delete(r);
+    const old = new URL('audio/fr/' + n, document.baseURI).href;
+    await c.put(old, new Response('old')); await c.put(old + '?v=00000000', new Response('old'));
+    return (await (await fetch(old)).arrayBuffer()).byteLength;
+  }, name);
+  assert.equal(size, statSync('dist/audio/fr/' + name).size, 'the new recording is what plays');
   await ctx.setOffline(true);
   await page.reload();
   await page.locator('.frame').waitFor();
