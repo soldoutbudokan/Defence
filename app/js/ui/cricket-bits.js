@@ -53,6 +53,6 @@ export function useWidth(ref, fallback = 320) {
   return w;
 }
 
-export const pc = (p, small = 0.0995) => (p >= small ? `${Math.round(100 * p)}%` : `${(100 * p).toFixed(1)}%`);
+export const pc = (p, small = 0.0995) => (p >= small ? `${Math.round(100 * p)}%` : p > 0 && p < 0.0005 ? '<0.1%' : `${(100 * p).toFixed(1)}%`);
 /** +0.12, −0.30, and a plain 0.00 for what rounds to nothing */
 export const signed = (x, d = 2) => { const r = Math.abs(x).toFixed(d); return Number(r) === 0 ? r : `${x > 0 ? '+' : '−'}${r}`; };
