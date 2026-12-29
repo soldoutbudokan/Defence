@@ -214,6 +214,17 @@ export function stands(D, match, I) {
   return out;
 }
 
+/** the match in a few lines: for every innings its two best scores and its two best sets of figures */
+export function matchSummary(D, match) {
+  return match.innings.filter((I) => !I.sup).map((I) => {
+    const F = match.sides[I.fld], bowl = [];
+    const bat = I.order.filter((m) => I.batted[m]).map((m) => batterLine(D, match, I, m)).sort((x, y) => y.runs - x.runs || x.bf - y.bf).slice(0, 2);
+    for (let j = 0; j < F.n; j++) if (I.bBalls[j] > 0) bowl.push(bowlerLine(D, match, I, j));
+    bowl.sort((x, y) => y.wk - x.wk || x.econ - y.econ);
+    return { k: I.k, side: I.bat, short: teamOf(D, match, I.bat).short, score: scoreFull(match, I), overs: oversShort(I.legal), bat, bowl: bowl.slice(0, 2) };
+  });
+}
+
 /** the hidden draws of the day in plain numbers (for the X-ray and the end of the match) */
 export function hidden(match) {
   const P = match.P, sh = match.sh;
@@ -223,7 +234,9 @@ export function hidden(match) {
     return { kind: 't20', match: sh.m, inn: sh.i.slice(), sd, z: sh.i.map((x) => x / sd), zMatch: P.shockSd ? sh.m / P.shockSd : 0 };
   }
   const inn = match.innings.filter((I) => !I.sup).map((I) => ({ k: I.k, side: I.bat, er: I.er, ew: I.ew }));
-  return { kind: 'intl', zr: sh.zr, zw: sh.zw, sides: sh.zs, inn, avail: P.isTest ? match.avail : null };
+  // the match draws in standard deviations of their own spread, so that +1 reads the same for runs and for wickets
+  const sdr = Math.abs(P.Lm[0][0]) || 1, sdw = Math.hypot(P.Lm[1][0], P.Lm[1][1]) || 1;
+  return { kind: 'intl', zr: sh.zr, zw: sh.zw, zR: sh.zr / sdr, zW: sh.zw / sdw, sides: sh.zs, inn, avail: P.isTest ? match.avail : null };
 }
 /** what a hidden draw is worth on the next ball: runs a ball and wicket chance with it, and without */
 export function dayEffect(match) {

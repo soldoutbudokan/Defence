@@ -29,4 +29,11 @@ export const I = {
   bolt: () => html`<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.500 2 5 13.500h5.500L9.500 22 19 10h-6z"/></svg>`,
   snow: () => S('<path d="M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9"/>'),
   back: () => S('<path d="M9 14l-4-4 4-4M5 10h9a5 5 0 0 1 0 10h-3"/>'),
+  cricket: () => S('<g transform="rotate(45 12 12)"><rect x="9.300" y="6.800" width="5.400" height="13.400" rx="1.700"/><path d="M12 6.800V1.600"/></g><circle cx="18.600" cy="17.800" r="2.300"/>'),
+  eye: () => S('<path d="M2.500 12s3.500-6.500 9.500-6.500 9.500 6.500 9.500 6.500-3.500 6.500-9.500 6.500S2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>'),
+  more: () => html`<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.900"/><circle cx="12" cy="12" r="1.900"/><circle cx="19" cy="12" r="1.900"/></svg>`,
+  caret: () => S('<path d="M9 6l6 6-6 6"/>'),
+  down: () => S('<path d="M12 5v14M6 13l6 6 6-6"/>'),
+  swap: () => S('<path d="M7 4L3.500 7.500 7 11M3.500 7.500H17M17 13l3.500 3.500L17 20M20.500 16.500H7"/>'),
+  pin: () => S('<path d="M12 21s-6.500-5.600-6.500-11a6.500 6.500 0 0 1 13 0c0 5.400-6.500 11-6.500 11z"/><circle cx="12" cy="10" r="2.300"/>'),
 };

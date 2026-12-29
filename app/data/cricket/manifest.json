@@ -128,5 +128,30 @@
       "from": "docs/models/cricket/sim.js",
       "sha256": "0b37bcf21d930172166a344d92fc365be3bc4e05ae003413428db73e972c438d"
     }
+  },
+  "modes": {
+    "ipl": {
+      "sides": 10,
+      "grounds": 266
+    },
+    "t20i": {
+      "sides": 13,
+      "grounds": 266
+    },
+    "league": {
+      "sides": 24,
+      "grounds": 266,
+      "levels": 16
+    },
+    "odi": {
+      "sides": 23,
+      "grounds": 128,
+      "countries": 23
+    },
+    "test": {
+      "sides": 11,
+      "grounds": 73,
+      "countries": 12
+    }
   }
 }

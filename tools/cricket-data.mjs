@@ -243,6 +243,7 @@ const venueStats = (v, keys) => { const o = {}; for (const [k, src] of keys) if 
   writeFileSync(join(OUT, 't20.game.json'), JSON.stringify(game));
   manifest.formats.t20 = { params: copyParams('t20', 'ipl'), game: 't20.game.json', meta: game.meta, teams: T.length, venues: V.length, players: Object.keys(P).length,
     derived: { national: national.map((t) => t.name), levels: levels.list.map((e) => e.key) } };
+  manifest.modes = { ...manifest.modes, ipl: { sides: comps[0].teams.length, grounds: V.length }, t20i: { sides: comps[1].teams.length, grounds: V.length }, league: { sides: comps[2].teams.length, grounds: V.length, levels: leagueEnvs.length } };
 }
 
 // ---------------------------------------------------------------- ODIs and Tests
@@ -292,6 +293,7 @@ for (const fmt of ['odi', 'test']) {
   };
   writeFileSync(join(OUT, `${fmt}.game.json`), JSON.stringify(game));
   manifest.formats[fmt] = { params: copyParams(fmt, fmt), game: `${fmt}.game.json`, meta: game.meta, teams: T.length, venues: V.length, players: Object.keys(P).length };
+  manifest.modes = { ...manifest.modes, [fmt]: { sides: T.length, grounds: V.length, countries: countries.length } };
 }
 
 writeFileSync(join(OUT, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');

@@ -410,7 +410,7 @@ test('scoreboard adds up the week from the daily records', async (b) => {
 test('layout: nothing overflows sideways at 320, 390 and 1280 wide, in any tab', async (b) => {
   for (const [w, h] of [[320, 568], [390, 844], [1280, 800]]) {
     const { page, ctx } = await H.open(b, { device: { viewport: { width: w, height: h }, hasTouch: w < 900, isMobile: w < 900 }, seed: { ...feedOnly(3), 'state/profile': { ...plain, french: { on: true }, count: { on: true, unlocked: 5 }, games: { on: true } } }, clock: T0 });
-    for (const tab of ['Deck', 'Train', 'Accounts', 'Score', 'Settings']) {
+    for (const tab of ['Deck', 'Train', 'Cricket', 'Accounts', 'Score', 'Settings']) {
       await page.getByRole('button', { name: tab }).first().click(); await page.clock.runFor(200);
       const over = await page.evaluate(() => { const out = []; const W = document.documentElement.clientWidth; for (const el of document.querySelectorAll('.frame *')) { if (el.closest('.ghosts, .fx')) continue; const r = el.getBoundingClientRect(); if (r.width && (r.right > W + 1 || r.left < -1)) out.push(el.className || el.tagName); } return [document.documentElement.scrollWidth - W, out.slice(0, 4)]; });
       assert.ok(over[0] <= 0 && over[1].length === 0, `${w}px ${tab}: overflow ${JSON.stringify(over)}`);
@@ -548,6 +548,106 @@ test('synced store: waits for the saved copy before writing, then round-trips', 
   await page.getByRole('button', { name: /Show 1/ }).click(); await page.clock.runFor(400);
   assert.equal(await topTitle(page), 'Arrived live');
   await ctx.close();
+});
+
+// ------------------------------------------------------------------ cricket
+// These run on the real clock: the match engine paces itself with timers and frames, and its forecasts run in a worker.
+const ckOpen = async (b, device, extra = {}) => {
+  const o = await H.open(b, { device, seed: { ...H.fixtureCards(3), 'state/profile': { ...plain, limits: { visitMin: 600, dayMin: 900 } }, ...extra } });
+  o.page.setDefaultTimeout(20000);
+  await o.page.locator('.tab:visible', { hasText: 'Cricket' }).first().click();
+  await o.page.waitForSelector('.ck-modes');
+  return o;
+};
+const ckStart = async (page, mode, { captain = 0, first = 1 } = {}) => {
+  await page.locator('.ck-mode', { hasText: mode }).click();
+  await page.waitForSelector('.ck-setup');
+  await page.locator('.seg-ctl[aria-label="Which side you captain"] button').nth(captain).click();
+  await page.locator('.seg-ctl[aria-label="Toss"] button').nth(first).click();
+  await page.locator('.ck-startbar .btn').click();
+  await page.waitForSelector('.ckm');
+};
+const ckSkip = async (page, label) => {
+  await page.locator('.ck-go .btn', { hasText: 'Skip' }).click();
+  await page.locator('.ck-menu [role="menuitem"]', { hasText: label }).click();
+  await page.waitForFunction(() => !document.querySelector('.ck-go .btn.stop'), null, { timeout: 120000 });
+};
+const sideways = (page) => page.evaluate(() => { const out = []; const W = document.documentElement.clientWidth; for (const el of document.querySelectorAll('.frame *')) { if (el.closest('.ck-bowlers, .ck-pills, .ck-cmp-wrap, .ck-nums-scroll, .ck-lane, svg')) continue; const r = el.getBoundingClientRect(); if (r.width && (r.right > W + 1 || r.left < -1)) out.push(String(el.className || el.tagName)); } return out.slice(0, 5); });
+
+test('cricket: an IPL match plays from the first ball to a result, and is kept', async (b) => {
+  const { page, errors } = await ckOpen(b, H.DESKTOP);
+  await ckStart(page, 'Indian Premier League', { captain: 0, first: 1 });
+  assert.match(await page.locator('.ck-board').textContent(), /0\/0/);
+  const odds = await page.locator('.ck-key .p').allTextContents();
+  assert.equal(odds.length, 8, 'eight chances are shown for the next ball');
+  assert.ok(Math.abs(odds.reduce((s, x) => s + parseFloat(x), 0) - 100) < 1.5, `the chances add up: ${odds.join(' ')}`);
+  await page.locator('.ck-go .btn', { hasText: 'Ball' }).click();
+  await page.locator('.ck-ball').first().waitFor();
+  await page.waitForFunction(() => !document.querySelector('.ck-go .btn.stop'));
+  assert.equal(await page.locator('.ck-ball').count(), 1, 'one ball, one line of commentary');
+  assert.match(await page.locator('.ck-roll').textContent(), /the draw fell at/);
+  await ckSkip(page, 'end of the innings');
+  assert.match(await page.locator('.ck-sit').textContent(), /need \d+ from 120 balls/);
+  await ckSkip(page, 'end of the match');
+  await page.locator('.ck-final').waitFor();
+  assert.match(await page.locator('.ck-final').textContent(), /won by|Tied/);
+  await page.locator('.ck-tabs button', { hasText: 'Scorecard' }).click();
+  assert.ok(await page.locator('.ck-pills button').count() >= 2, 'both innings are in the book');
+  await page.locator('.ck-tabs button', { hasText: 'Forecast' }).click();
+  await page.locator('.ck-card h3', { hasText: 'How it went' }).waitFor();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('defence:cricket:save')));
+  assert.equal(saved.sum.done, true);
+  await page.waitForFunction(() => ((window.__defenceStore.get('state/cricket') || {}).recent || []).length === 1);
+  await page.reload(); await page.waitForSelector('.frame');
+  await page.locator('.tab:visible', { hasText: 'Cricket' }).first().click();
+  assert.match(await page.locator('.ck-resume').textContent(), /Last match/);
+  assert.deepEqual(errors, []);
+});
+
+test('cricket: the captain chooses the bowler, and the odds follow the choice', async (b) => {
+  const { page, errors } = await ckOpen(b, H.DESKTOP);
+  await ckStart(page, 'Indian Premier League', { captain: 0, first: 2 });       // the other side bats: the first over is ours to give
+  await page.locator('.ck-bchip').first().waitFor();
+  const before = await page.locator('.ck-key .p').allTextContents();
+  const chips = page.locator('.ck-bchip:not(:disabled)');
+  const picked = await page.locator('.ck-bchip[aria-checked="true"] .n').textContent();
+  for (let i = 0; i < await chips.count(); i++) { if ((await chips.nth(i).getAttribute('aria-checked')) !== 'true') { await chips.nth(i).click(); break; } }
+  const now = await page.locator('.ck-bchip[aria-checked="true"] .n').textContent();
+  assert.notEqual(now, picked);
+  assert.notDeepEqual(await page.locator('.ck-key .p').allTextContents(), before, 'another bowler, other chances');
+  await page.locator('.ck-go .btn', { hasText: 'Ball' }).click();
+  await page.locator('.ck-ball').first().waitFor();
+  assert.ok((await page.locator('.ck-ball').first().textContent()).includes(now.trim()), 'the man picked bowled the ball');
+  await page.locator('.ck-tabs button', { hasText: 'Why' }).click();
+  await page.locator('.ck-why-row').first().waitFor();
+  assert.ok(await page.locator('.ck-why-row').count() >= 6, 'the reasons are listed');
+  assert.deepEqual(errors, []);
+});
+
+test('cricket: a Test runs to its end with the model captaining both sides', async (b) => {
+  const { page, errors } = await ckOpen(b, H.DESKTOP);
+  await ckStart(page, 'Test match', { captain: 3, first: 1 });
+  await ckSkip(page, 'end of the match');
+  await page.locator('.ck-final').waitFor();
+  assert.match(await page.locator('.ck-final').textContent(), /won by|drawn|tied/);
+  assert.ok(await page.locator('.ck-team').count() === 2);
+  assert.deepEqual(errors, []);
+});
+
+test('cricket: on a phone the match fits the screen and the controls stay in reach', async (b) => {
+  for (const [w, h] of [[320, 568], [390, 844]]) {
+    const { page, errors, ctx } = await ckOpen(b, { viewport: { width: w, height: h }, hasTouch: true, isMobile: true });
+    await ckStart(page, 'One-Day International', { captain: 0, first: 2 });
+    await page.locator('.ck-bchip').first().waitFor();
+    assert.deepEqual(await sideways(page), [], `${w}px: nothing runs off the side`);
+    const ball = await page.locator('.ck-go .btn', { hasText: 'Ball' }).boundingBox();
+    assert.ok(ball && ball.y + ball.height <= h && ball.height >= 40, `${w}px: the Ball button ${JSON.stringify(ball)}`);
+    await page.locator('.ck-go .btn', { hasText: 'Over' }).click();
+    await page.waitForFunction(() => !document.querySelector('.ck-go .btn.stop') && document.querySelectorAll('.ck-ball').length >= 6, null, { timeout: 30000 });
+    for (const t of ['Scorecard', 'Why', 'Forecast']) { await page.locator('.ck-tabs button', { hasText: t }).click(); assert.deepEqual(await sideways(page), [], `${w}px ${t}: nothing runs off the side`); }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
 });
 
 // ------------------------------------------------------------------ runner

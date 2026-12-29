@@ -8,6 +8,7 @@ import { Deck } from './deck.js';
 import { Lock } from './lock.js';
 import { Onboarding } from './onboarding.js';
 import { TrainView } from './train.js';
+import { CricketView } from './cricket.js';
 import { AccountsView } from './accounts.js';
 import { ScoreView } from './score.js';
 import { SettingsView } from './settings.js';
@@ -16,6 +17,7 @@ import { Aside } from './aside.js';
 const TABS = [
   { id: 'deck', label: 'Deck', icon: I.deck },
   { id: 'train', label: 'Train', icon: I.train },
+  { id: 'cricket', label: 'Cricket', icon: I.cricket },
   { id: 'accounts', label: 'Accounts', icon: I.people },
   { id: 'score', label: 'Score', icon: I.score },
   { id: 'settings', label: 'Settings', icon: I.gear },
@@ -143,7 +145,7 @@ export function App() {
     </button>`);
 
   return html`
-    <div class="frame">
+    <div class=${cx('frame', tab === 'cricket' && 'ck-wide')}>
      <div class="behind" inert=${locked} aria-hidden=${locked ? 'true' : null}>
       <header class="topbar">
         <div class="brand"><${I.logo} />Defence</div>
@@ -154,15 +156,20 @@ export function App() {
       <nav class="rail" aria-label="Sections">
         <div class="brand"><${I.logo} />Defence</div>
         ${nav()}
-        <div class="keys">
+        ${tab === 'cricket' ? html`<div class="keys">
+          <div><kbd>B</kbd> ball <kbd>O</kbd> over</div>
+          <div><kbd>W</kbd> wicket <kbd>I</kbd> innings</div>
+          <div><kbd>1</kbd>–<kbd>9</kbd> bowler <kbd>X</kbd> X-ray</div>
+        </div>` : html`<div class="keys">
           <div><kbd>→</kbd> alpha <kbd>←</kbd> slop</div>
           <div><kbd>↑</kbd> skip <kbd>O</kbd> open</div>
           <div><kbd>1</kbd>–<kbd>4</kbd> answer <kbd>Z</kbd> undo</div>
-        </div>
+        </div>`}
       </nav>
       <main class="main">
         ${tab === 'deck' && html`<${Deck} key=${deckKey} onToast=${showToast} paused=${locked} />`}
         ${tab === 'train' && html`<${TrainView} paused=${locked} />`}
+        ${tab === 'cricket' && html`<${CricketView} paused=${locked} lock=${lock} day=${d} limits=${p.limits} />`}
         ${tab === 'accounts' && html`<${AccountsView} />`}
         ${tab === 'score' && html`<${ScoreView} />`}
         ${tab === 'settings' && html`<${SettingsView} />`}
