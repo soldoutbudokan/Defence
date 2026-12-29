@@ -199,13 +199,18 @@ test('account alpha rates', () => {
   assert.equal(P.featuresOf({ account: '@Karpathy', url: 'https://x.com/karpathy/status/1' }).includes('acct:karpathy'), true);
 });
 
-test('deck is finite, interleaves drills, never repeats a drill in a window', () => {
+test('deck is finite, interleaves drills, facts most, and repeats no other drill in a window', () => {
   const now = 1_800_000_000_000;
   const feed = Array.from({ length: 14 }, (_, i) => card('c' + i));
   const d = D.buildDeck({ feed, now, drills: {}, done: {}, srsDue: 5, gameId: 'math' });
   assert.equal(d.feedCount, D.MAX_FEED);
   assert.equal(d.overflow, 4);
-  assert.deepEqual(d.slots.map((s) => s.type), ['feed', 'feed', 'srs', 'feed', 'feed', 'french', 'feed', 'feed', 'count', 'feed', 'feed', 'game', 'feed', 'feed']);
+  assert.deepEqual(d.slots.map((s) => s.type), ['feed', 'feed', 'srs', 'feed', 'feed', 'french', 'feed', 'feed', 'srs', 'feed', 'feed', 'count', 'feed', 'feed', 'game']);
+  const types = (o) => D.buildDeck({ feed, now, drills: {}, done: {}, srsDue: 471, ...o }).slots.map((s) => s.type).filter((t) => t !== 'feed');
+  assert.deepEqual(types({}), ['srs', 'french', 'srs', 'count', 'srs'], 'with plenty due, facts take every other drill slot');
+  assert.deepEqual(types({ done: { srs: 2 } }), ['srs', 'french', 'count', 'game'], 'three sets a window, not more');
+  assert.deepEqual(types({ done: { srs: 3 } }), ['french', 'count', 'game']);
+  assert.equal(D.buildDeck({ feed, now, done: { srs: 1 }, srsDue: 471 }).slots.find((s) => s.type === 'srs').key, D.buildDeck({ feed, now, srsDue: 475 }).slots.filter((s) => s.type === 'srs')[1].key, 'a set keeps its key when the one before it is finished');
   assert.equal(new Set(d.slots.map((s) => s.key)).size, d.slots.length);
   // Ten cards a window, however large the backlog: the rest wait.
   const later = D.buildDeck({ feed, now, drills: {}, done: {}, srsDue: 5, shownThisWindow: 7 });
@@ -219,9 +224,10 @@ test('deck is finite, interleaves drills, never repeats a drill in a window', ()
   // ...except the day's first warm-up.
   const warm = D.buildDeck({ feed: [], now, drills: { french: false }, done: {}, srsDue: 0, gameId: 'odds', warmup: true });
   assert.deepEqual(warm.slots.map((s) => s.type), ['count', 'game']);
-  // A single card still brings one drill, and the starting drill rotates.
+  // A single card still brings one drill, facts first, and otherwise the drill rotates.
   assert.deepEqual(D.buildDeck({ feed: feed.slice(0, 1), now, srsDue: 5 }).slots.map((s) => s.type), ['feed', 'srs']);
-  assert.deepEqual(D.buildDeck({ feed: feed.slice(0, 1), now, srsDue: 5, rotate: 2 }).slots.map((s) => s.type), ['feed', 'count']);
+  assert.deepEqual(D.buildDeck({ feed: feed.slice(0, 1), now, srsDue: 5, rotate: 2 }).slots.map((s) => s.type), ['feed', 'srs']);
+  assert.deepEqual(D.buildDeck({ feed: feed.slice(0, 1), now, srsDue: 0, rotate: 2 }).slots.map((s) => s.type), ['feed', 'game']);
   assert.equal(D.nextWindowAt(now) - now <= D.WINDOW_MS, true);
   assert.equal(D.windowId(D.nextWindowAt(now)), D.windowId(now) + 1);
 });

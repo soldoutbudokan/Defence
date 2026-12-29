@@ -327,3 +327,20 @@ test('one clock per device: a second tab does not also count', () => {
   assert.equal(store.holdsClock(t + 1000), false, 'another tab ticked half a second ago');
   assert.equal(store.holdsClock(t + 4000), true, 'it went quiet, so this tab takes over');
 });
+
+test('facts: decks take turns, new ones come among the reviews, thirty new a day', () => {
+  reset();
+  const many = (n, c) => Array.from({ length: n }, (_, i) => ({ id: `${c}${i}`, front: `${c} q${i}`, back: 'a', kind: 'basic', context: c }));
+  model.importFacts([...many(200, 'Blackjack'), ...many(20, 'Elections'), ...many(20, 'Orwell')]);
+  const due = model.dueFacts();
+  assert.equal(due.length, 30);
+  assert.deepEqual(due.slice(0, 6).map((f) => f.c), ['Blackjack', 'Elections', 'Orwell', 'Blackjack', 'Elections', 'Orwell']);
+  assert.equal(due.filter((f) => f.c === 'Blackjack').length, 10);
+  for (const f of due.slice(0, 5)) model.reviewFact(f, 3, Date.now() - 40 * 864e5);
+  const later = model.dueFacts();
+  assert.deepEqual(later.slice(0, 5).map((f) => !!f.srs.reps), [true, true, true, false, true]);
+  assert.equal(later.filter((f) => !f.srs.reps).length, 25);
+  model.markDrillDone('srs'); model.markDrillDone('srs'); model.unmarkDrill('srs');
+  assert.deepEqual(Object.values(model.today().drillSlots).map((w) => w.srs), [1], 'undoing one skipped set leaves the finished one');
+  model.deleteAllFacts();
+});

@@ -176,7 +176,7 @@ export function finish(run, now) {
   const read = accounts.filter((a) => a.ok).length;
   const status = run.stop && run.stop !== 'closed' ? run.stop : read === accounts.length ? 'ok' : read ? 'partial' : 'error';
   const home = recentPosts(run.posts[''] || [], now - SINCE_HOURS * HOUR).filter((p) => !mine.has(lower(p.author))).slice(0, HOME_POSTS);
-  return { scannedAt: run.startedAt, status, auth: status === 'auth' ? 'logged-out' : run.session ? 'ok' : 'unknown', source: 'browser', home: { ok: home.length > 0, posts: home }, accounts };
+  return { v: 2, scannedAt: run.startedAt, status, auth: status === 'auth' ? 'logged-out' : run.session ? 'ok' : 'unknown', source: 'browser', home: { ok: home.length > 0, posts: home }, accounts };
 }
 
 // ───────────── the key, kept where X's pages cannot reach ─────────────

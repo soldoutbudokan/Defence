@@ -397,8 +397,7 @@ export function unmarkDrill(kind) {
   const d = today(); const w = String(windowId(Date.now()));
   if (!d.drillSlots?.[w]?.[kind]) return;
   const { [kind]: gone, ...left } = d.drillSlots[w];
-  void gone;
-  d.drillSlots = { ...d.drillSlots, [w]: left };
+  d.drillSlots = { ...d.drillSlots, [w]: gone > 1 ? { ...left, [kind]: gone - 1 } : left };
   saveDay(d, { urgent: true });
 }
 
@@ -408,7 +407,7 @@ export function markDrillDone(kind, gameId, skipped = false) {
   // Keep only this window and the previous one.
   const keep = {};
   for (const k of Object.keys(d.drillSlots || {})) if (Number(k) >= Number(w) - 1) keep[k] = d.drillSlots[k];
-  keep[w] = { ...(keep[w] || {}), [kind]: 1 };
+  keep[w] = { ...(keep[w] || {}), [kind]: (Number(keep[w]?.[kind]) || 0) + 1 };
   d.drillSlots = keep;
   if (!skipped) d.drillsDone = (d.drillsDone || 0) + 1;
   saveDay(d, { urgent: true });
@@ -430,15 +429,29 @@ export function facts() {
 }
 export function factCount() { let n = 0; for (const [, doc] of store.list('srsFacts')) n += Object.keys(doc.facts || {}).length; return n; }
 
-export const NEW_PER_DAY = 10;
+export const NEW_PER_DAY = 30;
+const NEW_EVERY = 3; // one new fact after every so many reviews
+
+// Turn about between the decks the facts came from, so one big deck does not
+// crowd out the small ones. Keeps the order inside each deck.
+export function mixDecks(list, start = 0) {
+  const by = new Map();
+  for (const f of list) { const k = f.c || ''; if (!by.has(k)) by.set(k, []); by.get(k).push(f); }
+  const decks = [...by.keys()].sort().map((k) => by.get(k));
+  const out = [];
+  for (let i = 0; out.length < list.length; i++) { const f = decks[(i + start) % decks.length].shift(); if (f) out.push(f); }
+  return out;
+}
 
 export function dueFacts(now = Date.now()) {
   const all = facts();
-  const due = all.filter((f) => f.srs.reps > 0 && fsrs.isDue(f.srs, now)).sort((a, b) => a.srs.due - b.srs.due);
   const d = today(now);
+  const due = mixDecks(all.filter((f) => f.srs.reps > 0 && fsrs.isDue(f.srs, now)).sort((a, b) => a.srs.due - b.srs.due), d.srs || 0);
   const newLeft = Math.max(0, NEW_PER_DAY - (d.srsNew || 0));
-  const fresh = all.filter((f) => !f.srs.reps).slice(0, newLeft);
-  return [...due, ...fresh];
+  const fresh = mixDecks(all.filter((f) => !f.srs.reps), d.srs || 0).slice(0, newLeft);
+  const out = [];
+  while (due.length || fresh.length) out.push(...due.splice(0, NEW_EVERY), ...fresh.splice(0, 1));
+  return out;
 }
 
 export function reviewFact(fact, rating, now = Date.now()) {

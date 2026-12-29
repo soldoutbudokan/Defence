@@ -123,6 +123,7 @@ test('a card caught on its way back carries on from where it is', async (b) => {
   const slow = () => page.evaluate(() => document.querySelector('.slot.top').getAnimations().forEach((a) => { a.pause(); a.currentTime = 60; }));
   await t('touchStart', 150, 300); for (let i = 1; i <= 8; i++) { await t('touchMove', 150 + i * 13, 300); await page.waitForTimeout(12); }
   await page.waitForTimeout(150); await t('touchMove', 254, 300); await t('touchEnd'); await slow();
+  assert.deepEqual(await ratings(page), {}, 'held still, then let go: not a flick');
   const held = await x(); assert.ok(held > 40, 'still well out: ' + held);
   await t('touchStart', 200, 300); await t('touchMove', 212, 300); await page.waitForTimeout(30);
   const now = await x(); assert.ok(Math.abs(now - held) < 12, `jumped from ${held} to ${now}`);

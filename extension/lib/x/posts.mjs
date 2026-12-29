@@ -71,6 +71,8 @@ export function buildPosts(scan, prev = {}, now = Date.now()) {
     }
     for (const p of acc.posts || []) {
       if (used.has(p.id)) continue;
+      // The extension's first version kept replies without what they answered: not worth a card.
+      if (p.isReply && scan.source === 'browser' && !(scan.v >= 2)) continue;
       if (p.retweetedBy) { put(p.id, entry([p], { capturedAt: scan.scannedAt, links: acc.links, kind: 'repost' }), acc.handle); continue; }
       put(p.id, entry([p], { capturedAt: scan.scannedAt, links: acc.links, kind: p.isReply ? 'reply' : undefined }), acc.handle);
     }
