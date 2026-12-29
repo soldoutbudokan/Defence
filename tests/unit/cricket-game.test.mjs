@@ -397,3 +397,65 @@ test('what the hidden day was worth is added up ball by ball, part by part, and 
     assert.ok(judged >= 4 && agree >= judged - 1, `${fmt}: the sign of the day's worth follows the draw (${agree} of ${judged})`);
   }
 });
+
+test("the model's eleven is the one its pipeline expects on the day, and in Tests it follows the ground", () => {
+  const day = (iso, plus) => Date.parse(`${iso}T00:00:00Z`) + plus * 864e5;
+  for (const fmt of ['odi', 'test']) {
+    const D = load(fmt), fresh = D.game.freshDays;
+    assert.ok(fresh > 0, `${fmt}: the export says how long a last eleven stays the expected one`);
+    for (const t of D.game.teams) {
+      assert.ok(t.last, `${t.name}: the day of its last match`);
+      for (const country of [null, 'India', 'England', 'West Indies']) {
+        // within the fresh days of its last match a side is its last eleven, wherever it plays
+        assert.equal(data.lineupKeyFor(D, t, country, day(t.last, fresh)), 'default', `${fmt} ${t.name}: its last eleven while it is fresh`);
+        // after them, its usual eleven, with the balance of that part of the world where the export has one
+        const key = data.lineupKeyFor(D, t, country, day(t.last, fresh + 1)), there = country ? `usual_${data.regionOf(D, country)}` : null;
+        assert.equal(key, there && t.lineups[there] ? there : t.lineups.usual ? 'usual' : 'default', `${fmt} ${t.name} in ${country}`);
+        assert.ok(t.lineups[key], `${fmt} ${t.name}: a lineup on file`);
+      }
+    }
+  }
+  // the T20 export has no such rule: a side is the lineup published for it
+  for (const t of load('t20').game.teams) assert.equal(data.lineupKeyFor(load('t20'), t, 'India', Date.now()), 'default');
+
+  // Tests: a rebalanced eleven differs from the plain usual one only in bowlers, spin for pace or pace for spin, and says who
+  const D = load('test'), kind = (id) => (D.players[id].bg === 'spin' ? 'spin' : 'pace');
+  let seen = 0;
+  for (const t of D.game.teams) for (const key of Object.keys(t.lineups).filter((k) => k.startsWith('usual_'))) {
+    const base = (t.lineups.usual || t.lineups.default).order, L = t.lineups[key];
+    const ins = L.order.filter((id) => !base.includes(id)), outs = base.filter((id) => !L.order.includes(id));
+    assert.ok(ins.length >= 1 && ins.length === outs.length, `${t.name} ${key}: as many in as out`);
+    assert.equal(new Set(ins.map(kind)).size, 1, `${t.name} ${key}: one kind of bowler comes in`);
+    assert.equal(new Set(outs.map(kind)).size, 1, `${t.name} ${key}: one kind makes way`);
+    assert.notEqual(kind(ins[0]), kind(outs[0]), `${t.name} ${key}: spin for pace, or pace for spin`);
+    for (const id of ins.concat(outs)) assert.ok(L.basis.includes(D.players[id].n), `${t.name} ${key}: the basis names ${D.players[id].n}`);
+    assert.match(L.basis, /^The usual eleven, rebalanced for Tests in .+, where the model expects .+ to pick about \d\.\d spinners: /);
+    assert.equal(data.lineupChoices(D, t).find((c) => c.key === key).label, { usual_asia: 'Usual in Asia', usual_sena: 'Usual in SENA countries', usual_other: 'Usual elsewhere' }[key]);
+    seen++;
+  }
+  assert.ok(seen >= 10, `${seen} rebalanced elevens in the export`);
+
+  // setting a match up: the model's pick follows the ground; a captain's own choice, or a changed eleven, stays
+  const t = D.game.teams.find((x) => x.lineups.usual_asia && x.lineups.usual), late = day(t.last, 400);
+  const asia = D.game.venues.find((v) => data.regionOf(D, v.country) === 'asia'), sena = D.game.venues.find((v) => data.regionOf(D, v.country) === 'sena');
+  const wantAt = (v) => data.lineupKeyFor(D, t, v.country, late);
+  let cfg = G.newConfig(D, 'test');
+  cfg = G.setGround(D, cfg, { venue: asia.id }, late);
+  cfg = G.setTeam(D, cfg, 'A', t.name, late);
+  assert.equal(cfg.sides.A.lineup.key, 'usual_asia'); assert.equal(cfg.sides.A.lineup.auto, true);
+  cfg = G.setGround(D, cfg, { venue: sena.id }, late);
+  assert.equal(cfg.sides.A.lineup.key, wantAt(sena), 'the eleven moved with the ground'); assert.notEqual(cfg.sides.A.lineup.key, 'usual_asia');
+  assert.equal(G.expectedKey(D, cfg, 'A', late), wantAt(sena));
+  const mine = G.setLineup(D, cfg, 'A', 'default', late);                               // the captain asks for the latest eleven
+  assert.equal(mine.sides.A.lineup.auto, undefined);
+  assert.equal(G.setGround(D, mine, { venue: asia.id }, late).sides.A.lineup.key, 'default', "a captain's choice stays where the ground changes");
+  const back = G.setLineup(D, cfg, 'A', wantAt(sena), late);                            // choosing the model's pick keeps it the model's
+  assert.equal(back.sides.A.lineup.auto, true);
+  assert.equal(G.setGround(D, back, { venue: asia.id }, late).sides.A.lineup.key, 'usual_asia');
+  const o = cfg.sides.A.lineup.order.slice(); [o[0], o[1]] = [o[1], o[0]];
+  const edited = G.editLineup(D, cfg, 'A', o, null);
+  assert.deepEqual(G.setGround(D, edited, { venue: asia.id }, late).sides.A.lineup.order, o, 'a changed eleven stays as the captain left it');
+  // and the match that is built plays the eleven on show
+  const g = G.Game.create(D, { ...G.setGround(D, cfg, { venue: asia.id }, late), user: 'none', toss: { how: 'set' }, first: 'A' });
+  assert.deepEqual(g.match.sides.A.ids.slice(0, 11), t.lineups.usual_asia.order);
+});

@@ -85,6 +85,14 @@ wheels or pitch maps. Nothing on screen is invented.
 The pitch and dew settings on the setup screen are the published simulators' own
 optional condition terms.
 
+In ODIs and Tests the eleven a side starts with is the one the model's pipeline expects
+of it on the day you set the match up: its last eleven if it has played within the
+format's fresh days (10 for ODIs, 30 for Tests), else its usual eleven. In Tests the
+usual eleven takes the balance of spin and pace the side picks in that part of the
+world, so it changes with the ground: India's usual eleven in Asia has two more
+spinners than its usual eleven elsewhere. The setup marks which eleven is the model's
+pick and says why. An eleven you choose or change stays as you left it.
+
 Two things are worked out for the game, because the published T20 export carries
 lineups and season terms for the IPL only. Both are marked on screen wherever they are
 used.
@@ -114,7 +122,9 @@ It writes, under `app/data/cricket/`:
 - `<format>.params.json`: the published `sim_params.json`, byte for byte. This is the
   model.
 - `<format>.game.json`: what the game needs around it (sides, lineups, names, grounds).
-  For the IPL, ODIs and Tests it only selects and renames fields.
+  For the IPL, ODIs and Tests it only selects and renames fields. A side that has
+  played since the ball-by-ball data ended takes its elevens from the published
+  schedule, as the published workbook does.
 - `manifest.json`: the source commit, a hash of every parameter file, and each model's
   report card. The card is read out of the method note the model's build writes
   (`docs/models/<model>/data/method.md`) and checked against the published diagnostics

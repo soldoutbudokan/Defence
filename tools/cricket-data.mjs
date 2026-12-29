@@ -291,6 +291,15 @@ for (const fmt of ['odi', 'test']) {
   const venues = read(`docs/models/${fmt}/data/venues.json`);
   const meta = read(`docs/models/${fmt}/data/meta.json`);
   const newcomers = existsSync(join(FROM, 'docs', 'models', fmt, 'data', 'newcomers.json')) ? read(`docs/models/${fmt}/data/newcomers.json`) : { men: {} };
+  // A side that has played since the ball-by-ball data ended: the schedule build has its eleven from the scorecard, and
+  // the published workbook takes that over the one in teams.json (docs/models/cricket/app.js, models/intl/recent.py).
+  const schedule = existsSync(join(FROM, 'docs', 'models', fmt, 'data', 'schedule.json')) ? read(`docs/models/${fmt}/data/schedule.json`) : {};
+  const since = [];
+  for (const t of teams.teams) {
+    const now = (schedule.sides || {})[t.name];
+    if (now && now.last_match > t.last_match) { Object.assign(t, now); since.push(`${t.name} (${now.last_match})`); }
+  }
+  if (since.length) console.log(`${fmt}: elevens from matches after the data ended: ${since.join(', ')}`);
 
   const P = {};
   for (const p of players.players) {
@@ -304,19 +313,32 @@ for (const fmt of ['odi', 'test']) {
     };
   }
   const where = { asia: 'Asia', sena: 'England, Australia, South Africa or New Zealand', other: 'other conditions' };
+  const listed = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}` : a[0] || '');
   const lineup = (lu, basis) => (lu && lu.order && lu.plan ? { order: lu.order.slice(0, 11), plan: lu.plan, date: lu.date || null, country: lu.country || null, basis } : null);
   const same = (a, b) => a && b && a.order.join() === b.order.join() && JSON.stringify(a.plan) === JSON.stringify(b.plan);
   const T = teams.teams.map((t) => {
     const lineups = { default: lineup(t.default, t.default && t.default.from_match ? `The most recent eleven: ${day(t.default.date)}, in ${t.default.country}.` : 'The usual eleven.') };
     const usual = lineup(t.usual, `The usual eleven: the men picked most over the side's last matches, to ${day(t.usual && t.usual.date)}.`);
     if (usual && !same(usual, lineups.default)) lineups.usual = usual;
+    // Tests: the usual eleven with the balance of spin and pace the side is expected to pick in a part of the world
+    // (models/intl/team.py `balanced`). The export has one only where it differs from the plain usual eleven.
+    for (const [reg, lu] of Object.entries(t.usual_in || {})) {
+      const base = (t.usual && t.usual.xi) || [], xi = (lu && lu.xi) || [];
+      const men = (ids) => ids.map((id) => (players.players.find((p) => p.id === id) || {}).name || ((t.squad.find((q) => q.id === id) || {}).name) || id);
+      const ins = men(xi.filter((id) => !base.includes(id))), outs = men(base.filter((id) => !xi.includes(id)));
+      const want = t.spinners && t.spinners[reg];
+      const L = lineup(lu, `The usual eleven, rebalanced for Tests in ${where[reg] || reg}${want != null ? `, where the model expects ${t.name} to pick about ${want.toFixed(1)} spinners` : ''}: ${listed(ins)} for ${listed(outs)}.`);
+      if (L && ins.length) lineups[`usual_${reg}`] = L;
+    }
     for (const [reg, lu] of Object.entries(t.by_region || {})) {
-      if (!lu || (t.default && lu.from_match === t.default.from_match)) continue;
+      // the latest eleven is itself the most recent one in its own part of the world
+      if (!lu || (t.default && (lu.from_match === t.default.from_match || (t.default.country && ((teams.region_of || {})[t.default.country] || 'other') === reg)))) continue;
       const L = lineup(lu, `The most recent eleven in ${where[reg] || reg}: ${day(lu.date)}, in ${lu.country}.`);
       if (L) lineups[reg] = L;
     }
-    // the eleven the model expects of the side today: its last one if it has just played, else its usual one (models/intl/team.py)
-    const idle = t.last_match && teams.data_to ? daysBetween(t.last_match, teams.data_to) : 0;
+    // the eleven the model expects of the side today: its last one if it has just played, else its usual one (models/intl/team.py).
+    // `first` is that choice on the day the data ends; the game makes it again on the day a match is set up (data.js lineupKeyFor).
+    const idle = t.last_match && teams.data_to ? Math.max(0, daysBetween(t.last_match, teams.data_to)) : 0;
     return {
       name: t.name, short: t.short, region: t.region || null, lineups, first: lineups.usual && idle > (teams.fresh_days || 0) ? 'usual' : 'default', last: t.last_match || null,
       squad: t.squad.map((s) => ({ id: s.id, n: s.name, apps: s.apps, pos: r1(s.bat_pos), use: s.usage ? s.usage.map(r3) : null, rated: sp.batters[s.id] || sp.bowlers[s.id] ? 1 : 0 })),
@@ -338,6 +360,7 @@ for (const fmt of ['odi', 'test']) {
     fmt,
     meta: { build: meta.build_utc, cutoff: meta.data_cutoff, matches: meta.counts.matches, balls: meta.counts.deliveries_modelled, halfLife: meta.model.half_life_years, parts: partsOf(sp) },
     teams: T, players: P, venues: V, countries, regionOf: teams.region_of || {}, own,
+    ...(teams.fresh_days != null ? { freshDays: teams.fresh_days } : {}),
     ...(teams.spin_factors ? { spinFactors: teams.spin_factors } : {}),
   };
   writeFileSync(join(OUT, `${fmt}.game.json`), JSON.stringify(game));

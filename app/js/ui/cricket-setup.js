@@ -164,7 +164,7 @@ function XiSheet({ D, cfg, side, setCfg, onClose }) {
   const apply = (order, impact) => setCfg(G.editLineup(D, cfg, side, order, impactOn ? impact : null));
   const move = (i, d) => { const o = L.order.slice(), j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; apply(o, L.impact); };
   const put = (id) => { if (swap === 'impact') apply(L.order, id); else { const o = L.order.slice(); o[swap] = id; apply(o, L.impact); } setSwap(null); };
-  const gap = data.planGap(D, L.plan), choices = data.lineupChoices(D, team), sn = namer(D, L);
+  const gap = data.planGap(D, L.plan), choices = data.lineupChoices(D, team), sn = namer(D, L), model = G.expectedKey(D, cfg, side);
   if (swap != null) {
     const out = swap === 'impact' ? L.impact : L.order[swap];
     return html`
@@ -178,7 +178,8 @@ function XiSheet({ D, cfg, side, setCfg, onClose }) {
   }
   return html`
     <${Sheet} title=${`${team.name}: the eleven`} onClose=${onClose} foot=${html`${L.edited ? html`<button class="btn small quiet" onClick=${() => setCfg(G.setLineup(D, cfg, side, L.key))}>Back to the model's eleven</button>` : null}<button class="btn small" onClick=${onClose}>Done</button>`}>
-      ${choices.length > 1 ? html`<div class="ck-field" style="padding-bottom:8px"><div class="togs">${choices.map((c) => html`<button class="tog" key=${c.key} aria-pressed=${!L.edited && L.key === c.key ? 'true' : 'false'} onClick=${() => setCfg(G.setLineup(D, cfg, side, c.key))}>${c.label}</button>`)}</div></div>` : null}
+      ${choices.length > 1 ? html`<div class="ck-field" style="padding-bottom:8px"><div class="togs">${choices.map((c) => html`<button class="tog" key=${c.key} aria-pressed=${!L.edited && L.key === c.key ? 'true' : 'false'} onClick=${() => setCfg(G.setLineup(D, cfg, side, c.key))}>${c.key === model ? html`<i class="ck-mdot" title="The model's pick here today"></i>` : null}${c.label}${c.key === model ? html`<span class="sr">, the model's pick here today</span>` : null}</button>`)}</div>
+        <p class="ck-foot" style="padding:6px 2px 0"><i class="ck-mdot"></i> ${pickedWhy(D, team, model, data.hostCountry(D, cfg.ground))}</p></div>` : null}
       <p class="ck-foot" style="padding:0 2px 6px">${L.edited ? 'Your eleven. The usual overs below were laid again by the rules the model\'s pipeline uses.' : basisOf(team, L)} The figures are the model's own line for each man in this format.</p>
       <div class="ck-xi">
         ${L.order.map((id, i) => html`<div class="ck-xi-row" key=${id}>
@@ -195,6 +196,16 @@ function XiSheet({ D, cfg, side, setCfg, onClose }) {
       ${L.filled && L.filled.length ? html`<p class="ck-foot"><span class="ck-tag warn">Short of bowling</span> ${L.filled.map((id) => sn(id)).join(', ')} ${L.filled.length === 1 ? 'fills' : 'fill'} in as part-time bowling.</p>` : null}
       ${gap ? html`<p class="err">${gap}</p>` : null}
     <//>`;
+}
+
+/** why the model expects that eleven of a side today, in a sentence (models/intl/team.py `expected_lineup`) */
+function pickedWhy(D, team, key, host) {
+  const fresh = D.game.freshDays, last = team.last ? longDate(team.last) : null;
+  if (fresh == null || !last) return "The model's pick.";
+  if (key === 'default') return (Date.now() - Date.parse(`${team.last}T00:00:00Z`)) / 864e5 <= fresh
+    ? `The model's pick today: ${team.name} last played on ${last}, and within ${fresh} days of a match it expects the same eleven.`
+    : `The model's pick today: the latest eleven is also the usual one.`;
+  return `The model's pick today: ${team.name} last played on ${last}. After ${fresh} days without a match it expects the usual eleven${key.startsWith('usual_') && host ? `, with the balance the side picks in that part of the world` : ''}.`;
 }
 
 function SideCard({ D, cfg, side, onEdit }) {

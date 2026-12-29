@@ -1,6 +1,6 @@
 {
   "source": "soldoutbudokan/BeatingAnything",
-  "commit": "7948ceb432818ce3340ef7b7cf42bde2a171d994",
+  "commit": "7f2161f31bc28388269c42e7930201ccc1a6fa51",
   "built": "2026-12-29",
   "formats": {
     "t20": {
@@ -12,7 +12,7 @@
       },
       "game": "t20.game.json",
       "meta": {
-        "build": "2026-12-29T15:06:10Z",
+        "build": "2026-12-29T15:43:08Z",
         "cutoff": "2026-12-21",
         "matches": 11060,
         "balls": 2420862,
@@ -80,9 +80,9 @@
           "Australia",
           "Pakistan",
           "South Africa",
-          "England",
           "New Zealand",
           "West Indies",
+          "England",
           "Sri Lanka",
           "Afghanistan",
           "Bangladesh",
@@ -149,11 +149,11 @@
         "notes": [
           {
             "lead": "Before the team news",
-            "rest": " this model minus the old one is -0.0004 [-0.0112, +0.0105]: no clear difference."
+            "rest": " this model minus the old one is +0.0001 [-0.0105, +0.0108]: no clear difference."
           },
           {
             "lead": "Against a coin",
-            "rest": ", with the toss known, it is +0.0020 [-0.0107, +0.0152]: no clear difference. IPL sides are close to one another, and one match says little."
+            "rest": ", with the toss known, it is +0.0017 [-0.0109, +0.0150]: no clear difference. IPL sides are close to one another, and one match says little."
           },
           {
             "lead": "First innings.",
@@ -167,7 +167,7 @@
           },
           {
             "lead": "Not shown to beat a coin at picking winners",
-            "rest": " (+0.0020 [-0.0107, +0.0152] on 534 matches). What it does better than the old one is price a delivery."
+            "rest": " (+0.0017 [-0.0109, +0.0150] on 534 matches). What it does better than the old one is price a delivery."
           },
           {
             "lead": "First innings were forecast 6.8 runs too low",
@@ -363,7 +363,7 @@
       },
       "game": "test.game.json",
       "meta": {
-        "build": "2026-12-29T14:55:25Z",
+        "build": "2026-12-29T15:39:44Z",
         "cutoff": "2026-12-17",
         "matches": 909,
         "balls": 1750491,

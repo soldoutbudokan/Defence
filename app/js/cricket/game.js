@@ -57,15 +57,28 @@ export function newConfig(D, mode, keep) {
   cfg = setTeam(D, cfg, 'A', a.name); cfg = setTeam(D, cfg, 'B', b.name);
   return cfg;
 }
-/** a side with the eleven the model expects of it today */
-export function setTeam(D, cfg, side, name) {
+/** the eleven the model expects of a side at this ground today. `auto` marks it as the model's pick, so that it follows the ground. */
+function expected(D, cfg, name, now) {
   const team = D.teams[name];
-  return { ...cfg, sides: { ...cfg.sides, [side]: { team: name, lineup: lineupFor(D, cfg.mode, team, data.lineupKeyFor(D, team)) } } };
+  return { ...lineupFor(D, cfg.mode, team, data.lineupKeyFor(D, team, data.hostCountry(D, cfg.ground), now)), auto: true };
 }
-export function setGround(D, cfg, ground) { return { ...cfg, ground }; }
-export function setLineup(D, cfg, side, key) {
-  const s = cfg.sides[side];
-  return { ...cfg, sides: { ...cfg.sides, [side]: { team: s.team, lineup: lineupFor(D, cfg.mode, D.teams[s.team], key) } } };
+/** a side with the eleven the model expects of it today */
+export function setTeam(D, cfg, side, name, now) {
+  return { ...cfg, sides: { ...cfg.sides, [side]: { team: name, lineup: expected(D, cfg, name, now) } } };
+}
+/** A ground. An eleven the model picked follows it: in Tests a side's usual eleven has more spinners in Asia than
+    elsewhere. An eleven the captain chose or changed stays as it is. */
+export function setGround(D, cfg, ground, now) {
+  const next = { ...cfg, ground }, sides = { ...cfg.sides };
+  for (const k of ['A', 'B']) { const s = sides[k]; if (s && s.lineup && s.lineup.auto && !s.lineup.edited) sides[k] = { team: s.team, lineup: expected(D, next, s.team, now) }; }
+  return { ...next, sides };
+}
+/** the eleven the model would pick for a side here today: the key of one of its lineups */
+export function expectedKey(D, cfg, side, now) { return data.lineupKeyFor(D, D.teams[cfg.sides[side].team], data.hostCountry(D, cfg.ground), now); }
+/** one of a side's lineups on file. Choosing the one the model would pick here keeps it the model's pick. */
+export function setLineup(D, cfg, side, key, now) {
+  const s = cfg.sides[side], L = lineupFor(D, cfg.mode, D.teams[s.team], key);
+  return { ...cfg, sides: { ...cfg.sides, [side]: { team: s.team, lineup: L.key === expectedKey(D, cfg, side, now) ? { ...L, auto: true } : L } } };
 }
 /** a changed eleven, order or Impact Player: the usual bowling is laid again by the pipeline's rules */
 export function editLineup(D, cfg, side, order, impact) {

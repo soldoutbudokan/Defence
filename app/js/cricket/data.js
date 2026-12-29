@@ -124,10 +124,19 @@ export function regionOf(D, country) { return country && D.game.regionOf ? (D.ga
 const LINEUP_LABEL = { default: 'Latest eleven', usual: 'Usual eleven' };
 /** the lineups a side has on file: [{ key, label, basis }] */
 export function lineupChoices(D, team) {
-  return Object.keys(team.lineups).map((key) => ({ key, label: team.lineups[key].label || LINEUP_LABEL[key] || `Latest ${REGION_TEXT[key] || key}`, basis: team.lineups[key].basis || '' }));
+  const label = (key) => (key.startsWith('usual_') ? `Usual ${REGION_TEXT[key.slice(6)] || key.slice(6)}` : `Latest ${REGION_TEXT[key] || key}`);
+  return Object.keys(team.lineups).map((key) => ({ key, label: team.lineups[key].label || LINEUP_LABEL[key] || label(key), basis: team.lineups[key].basis || '' }));
 }
-/** the eleven the model expects of a side today: its last one if it has just played, else its usual one (models/intl/team.py) */
-export function lineupKeyFor(D, team) { return team.first && team.lineups[team.first] ? team.first : 'default'; }
+/** The eleven the model expects of a side on the day (models/intl/team.py `expected_lineup`): its last one if it has
+    played within the format's fresh days, else its usual one, and in Tests the usual one with the balance of spin and
+    pace the side picks in that part of the world, where that differs. country: the host, where there is one. */
+export function lineupKeyFor(D, team, country, now = Date.now()) {
+  const fresh = D.game.freshDays, L = team.lineups;
+  if (fresh == null || !team.last) return team.first && L[team.first] ? team.first : 'default';
+  if ((now - Date.parse(`${team.last}T00:00:00Z`)) / 864e5 <= fresh) return 'default';
+  const there = country ? `usual_${regionOf(D, country)}` : '';
+  return L[there] ? there : L.usual ? 'usual' : 'default';
+}
 /** a working copy of a lineup: { order: [11 ids], impact: id | null, plan, key, edited } */
 export function lineupOf(D, team, key = 'default') {
   const L = team.lineups[key] || team.lineups.default;
