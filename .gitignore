@@ -4,3 +4,4 @@ private/
 .DS_Store
 tests/e2e/shots/
 dist/
+__pycache__/
