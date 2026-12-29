@@ -64,7 +64,7 @@ test('French is spoken from recordings, online and off, and nothing plays the br
   const spy = () => {
     window.__heard = [];
     const play = HTMLMediaElement.prototype.play;
-    HTMLMediaElement.prototype.play = function () { const el = this; el.addEventListener('ended', () => { if (el.duration > 0.3) window.__heard.push({ secs: el.duration, rate: el.playbackRate }); }, { once: true }); return play.call(this); };
+    HTMLMediaElement.prototype.play = function () { const el = this; if (!el.spied) { el.spied = true; el.addEventListener('ended', () => { if (el.duration > 0.3) window.__heard.push({ secs: el.duration, rate: el.playbackRate }); }); } return play.call(this); };
     if (window.speechSynthesis) window.speechSynthesis.speak = () => window.__heard.push('browser voice');
   };
   await ctx.addInitScript(spy);

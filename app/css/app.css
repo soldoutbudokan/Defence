@@ -901,3 +901,10 @@ button.train-tile:active:not(:disabled) { transform: translateY(4px); box-shadow
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* a sentence from an article with one word missing */
+.board .read.press { font-size: 24px; line-height: 1.25; }
+.board .read.press ~ .linkish { padding: 6px 0 0; }
+.gap { display: inline-block; min-width: 3.2em; border-bottom: 3px solid currentColor; margin: 0 2px; line-height: 1.1; }
+.gap.filled { min-width: 0; font-weight: 800; border-bottom-width: 2px; }
+.verdict .more.from { margin-top: 6px; color: var(--link); text-decoration: underline; text-underline-offset: 2px; }

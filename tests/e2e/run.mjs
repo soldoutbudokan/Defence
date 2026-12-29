@@ -472,6 +472,32 @@ test('running count: the count of the cards dealt is right, one off is wrong', a
   }
 });
 
+test('article sentence: right and wrong answers are marked, with the source to open', async (b) => {
+  const { PRESS, SOURCES } = await import('../../app/js/data/press.js');
+  for (const [right, level] of [[true, 'A1'], [false, 'B1'], [false, 'B2'], [false, 'B2']]) {
+    const { page, ctx, errors } = await train(b, 'From articles', { 'state/profile': { ...DRILLS, french: { on: true, level } } });
+    const shown = await page.locator('.board .read').evaluate((el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('|'));
+    const flat = (x) => x.replace(/\u2019/g, "'").replace(/\|/g, '');
+    const it = PRESS.find((p) => flat(shown) === p.before + p.after);
+    assert.ok(it, shown);
+    const word = right ? it.gap : it.wrong[0];
+    await page.locator('.opt').filter({ hasText: new RegExp('^\\d' + word.replace("'", '.') + '$') }).click();
+    assert.equal(await verdict(page), right ? 'ok' : 'no');
+    assert.equal(flat(await page.locator('.board .read').textContent()), it.fr);
+    assert.equal(await page.locator('.verdict a').getAttribute('href'), SOURCES[it.src].url);
+    await page.clock.runFor(5000);
+    assert.equal(await page.locator('.verdict a').count(), 1, 'it waits to be read');
+    await new Promise((r) => setTimeout(r, 500));
+    if (process.env.SHOT) await page.screenshot({ path: `/tmp/w/press-${right}-${it.id}.png` });
+    for (const el of ['.verdict a', '.verdict button', '.board .read', '.opt >> nth=0']) {
+      const box = await page.locator(el).first().boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= page.viewportSize().height, `${el} is on the screen`);
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('deck countdown: the right count passes inside the time and fails over it', async (b) => {
   for (const [perCard, want] of [[400, 'ok'], [1600, 'no']]) {
     const { page, ctx } = await train(b, 'Deck countdown');

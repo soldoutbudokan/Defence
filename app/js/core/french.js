@@ -2,6 +2,7 @@
 // generation. Pure data in, pure data out — no DOM.
 
 import { SENTENCES, VOCAB } from '../data/french.js';
+import { PRESS, SOURCES } from '../data/press.js';
 import { pick, shuffle } from './rng.js';
 
 export const LEVELS = ['A1', 'A2', 'B1', 'B2'];
@@ -400,7 +401,10 @@ const byLevel = (list) => {
 };
 const SENT_BY_LEVEL = byLevel(SENTENCES);
 const VOCAB_BY_LEVEL = byLevel(VOCAB);
-const BY_ID = new Map([...SENTENCES, ...VOCAB].map((it) => [it.id, it]));
+// Sentences from articles start at A2, so a beginner gets those.
+const PRESS_BY_LEVEL = byLevel(PRESS);
+PRESS_BY_LEVEL.A1 = PRESS_BY_LEVEL.A2;
+const BY_ID = new Map([...SENTENCES, ...VOCAB, ...PRESS].map((it) => [it.id, it]));
 
 export function itemById(id) {
   return BY_ID.get(id) || null;
@@ -621,11 +625,11 @@ function buildTiles(item, rng) {
 
 // ───────────────────────── exercises ─────────────────────────
 
-export const KINDS = ['listen', 'recall', 'build', 'vocab'];
+export const KINDS = ['listen', 'recall', 'build', 'vocab', 'press'];
 
 /**
  * Make one exercise as plain data.
- * @param {'listen'|'recall'|'build'|'vocab'} kind
+ * @param {'listen'|'recall'|'build'|'vocab'|'press'} kind
  * @param {number} skill 1–10
  * @param {() => number} rng
  * @param {{avoid?: Set<string>, weak?: Map<string, number>|Record<string, number>}} [ctx]
@@ -642,6 +646,10 @@ export function makeExercise(kind, skill, rng, ctx = {}) {
       options: vocabOptions(item, frToEn, rng),
       answer: frToEn ? item.en : item.fr,
     };
+  }
+  if (kind === 'press') {
+    const item = chooseItem(PRESS_BY_LEVEL, skill, rng, ctx);
+    return { kind, level: item.level, item, source: SOURCES[item.src], options: shuffle(rng, [item.gap, ...item.wrong]), answer: item.gap };
   }
   if (!KINDS.includes(kind)) throw new Error(`Unknown French exercise kind: ${kind}`);
   const item = chooseItem(SENT_BY_LEVEL, skill, rng, ctx);
@@ -663,7 +671,7 @@ export function checkExercise(ex, response) {
     const ok = checkBuilt(response, ex.item);
     return { ok, exact: ok, accentOnly: false, typo: false, hyphen: false, best: ex.item.fr };
   }
-  if (ex.kind === 'vocab' || ex.mode === 'choose') {
+  if (ex.kind === 'vocab' || ex.kind === 'press' || ex.mode === 'choose') {
     const ok = normalize(response) === normalize(ex.answer);
     return { ok, exact: ok, accentOnly: false, typo: false, hyphen: false, best: ex.answer };
   }
@@ -674,7 +682,7 @@ const clampSkill = (x) => Math.max(1, Math.min(10, x));
 
 /**
  * A short burst of three exercises, recognition → production:
- * listen (a little below the skill), recall or vocab, then build (at skill).
+ * listen (a little below the skill), recall, vocab or a gap in a sentence from an article, then build (at skill).
  */
 export function pickBurst(skill, rng, ctx = {}) {
   const sk = clampSkill(Number.isFinite(skill) ? skill : 1);
@@ -690,7 +698,7 @@ export function pickBurst(skill, rng, ctx = {}) {
   // easier kinds start a little under the overall level.
   const at = (kind, ease) => (Number.isFinite(ctx.skills?.[kind]) ? clampSkill(ctx.skills[kind]) : clampSkill(sk - ease));
   add('listen', at('listen', 1.5));
-  const mid = pick(rng, ['recall', 'vocab']);
+  const mid = pick(rng, ['recall', 'vocab', 'press']);
   add(mid, at(mid, 0.75));
   add('build', at('build', 0));
   return out;

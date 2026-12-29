@@ -12,14 +12,15 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'app', 'audio', 'fr')
 VOICES = (4, 6)          # preset voices: a woman (4) and a man (6), half the items each
 STEPS = 16
+SPEED = .92              # any slower and the model starts to repeat syllables
 # Letters a second at most, by level: unhurried for a beginner, near normal at B2.
-# Short sentences come out rushed at any one setting, so the pace is measured.
+# A faster take is slowed afterwards, keeping its pitch.
 PACE = {'A1': 14.5, 'A2': 15.5, 'B1': 16.5, 'B2': 17.5}
 TTS = None
 SAY = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'say.json')))
 LIST = """
-import {SENTENCES, VOCAB} from './app/js/data/french.js'; import {clipName} from './app/js/core/env.js';
-console.log(JSON.stringify([...SENTENCES, ...VOCAB].map((i) => [clipName(i.fr), i.fr, i.pos ?? '', i.level])))"""
+import {SENTENCES, VOCAB} from './app/js/data/french.js'; import {PRESS} from './app/js/data/press.js'; import {clipName} from './app/js/core/env.js';
+console.log(JSON.stringify([...SENTENCES, ...VOCAB, ...PRESS].map((i) => [clipName(i.fr), i.fr, i.pos ?? '', i.level])))"""
 
 
 def engine(d):
@@ -46,14 +47,14 @@ def trim(a, r):
     return a[max(0, loud[0] - int(.06 * r)):loud[-1] + int(.2 * r)]
 
 
-def write_mp3(a, r, path):
+def write_mp3(a, r, path, tempo=1):
     with tempfile.NamedTemporaryFile(suffix='.f32') as f:
         trim(a, r).astype('<f4').tofile(f.name)
         # Even loudness across clips, then 48 kbit/s mono.
         rms = float(np.sqrt(np.mean(trim(a, r) ** 2)))
         gain = min(0.1 / rms, 0.89 / float(np.abs(a).max()))
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'f32le', '-ar', str(r), '-ac', '1', '-i', f.name,
-                        '-af', f'volume={gain:.4f}', '-ar', '24000', '-b:a', '48k', '-map_metadata', '-1', '-id3v2_version', '0', '-write_xing', '0', path], check=True)
+                        '-af', f'volume={gain:.4f}' + (f',rubberband=tempo={tempo:.3f}' if tempo < 1 else ''), '-ar', '24000', '-b:a', '48k', '-map_metadata', '-1', '-id3v2_version', '0', '-write_xing', '0', path], check=True)
 
 
 def make(job):
@@ -62,13 +63,13 @@ def make(job):
     n, name, text, pos, level = job
     g = so.GenerationConfig()
     g.sid, g.num_steps, g.extra = VOICES[n % 2], STEPS, {'lang': 'fr'}
-    for g.speed in (.88,) if pos else (.95, .85, .75, .68, .6):
-        a = TTS.generate(spoken(text, pos), g)
-        x = np.abs(np.array(a.samples))
-        loud = np.where(x > .015 * x.max())[0]
-        if len(text) * a.sample_rate / (loud[-1] - loud[0]) <= PACE[level]:
-            break
-    write_mp3(np.array(a.samples, dtype=np.float32), a.sample_rate, os.path.join(OUT, name + '.mp3'))
+    g.speed = SPEED
+    a = TTS.generate(spoken(text, pos), g)
+    x = np.abs(np.array(a.samples))
+    loud = np.where(x > .015 * x.max())[0]
+    rate = len(text) * a.sample_rate / (loud[-1] - loud[0])
+    tempo = 1 if pos else max(.72, min(1, PACE[level] / rate))
+    write_mp3(np.array(a.samples, dtype=np.float32), a.sample_rate, os.path.join(OUT, name + '.mp3'), tempo)
     return text
 
 
@@ -78,7 +79,7 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     jobs = [(n, *i) for n, i in enumerate(items) if i[1] in redo or not os.path.exists(os.path.join(OUT, i[0] + '.mp3'))]
     with ProcessPoolExecutor(4) as pool:
-        for text in pool.map(make, jobs, chunksize=4):
+        for text in pool.map(make, jobs, chunksize=2):
             print('made', text, flush=True)
     keep = {i[0] + '.mp3' for i in items}
     for f in os.listdir(OUT):

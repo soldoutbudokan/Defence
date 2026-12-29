@@ -10,8 +10,8 @@ import { speakFrench, stopSpeaking, canSpeak, loadClip, primeOnTouch } from '../
 import { Shell, Verdict, EndFoot, Summary, score, useOptionKeys, useAfter } from './shell.js';
 import { sfx } from '../ui/fx.js';
 
-const KIND = { listen: 'Listen', recall: 'Say it in French', build: 'Build the sentence', vocab: 'Vocabulary' };
-const KICON = { listen: I.speaker, recall: I.say, build: I.blocks, vocab: I.book };
+const KIND = { listen: 'Listen', recall: 'Say it in French', build: 'Build the sentence', vocab: 'Vocabulary', press: 'From an article' };
+const KICON = { listen: I.speaker, recall: I.say, build: I.blocks, vocab: I.book, press: I.article };
 const ACCENTS = ['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'ù', 'û', 'œ'];
 
 // Shown with a typographic apostrophe; answers are compared as stored.
@@ -91,14 +91,15 @@ function Exercise({ ex, active, onResult, onOverrule, advance }) {
   useEffect(() => { if (listen && active) { const t = setTimeout(() => say(1), 350); return () => clearTimeout(t); } return undefined; }, [active]);
   useEffect(() => { if (typing && active && window.matchMedia('(pointer: fine)').matches) input.current?.focus({ preventScroll: true }); }, [active]);
 
-  const finish = (ok, c) => { setCheck(c || null); setResult({ ok, ...onResult(ok) }); if (!listen && ok) speakFrench(item.fr); };
+  const finish = (ok, c) => { setCheck(c || null); setResult({ ok, ...onResult(ok) }); if (!listen && (ok || press)) speakFrench(item.fr); };
   const choose = (o, k) => { if (result) return; setPicked(k); finish(o === ex.answer); };
   const submitTyped = (e) => { e?.preventDefault(); if (result || !typed.trim()) return; const c = F.checkTyped(typed, item); finish(c.ok, c); };
   const submitBuilt = () => { if (result || !placed.length) return; const c = F.checkBuilt(placed.map((k) => ex.tiles[k]), item); finish(typeof c === 'object' ? c.ok : !!c); };
   useOptionKeys(ex.options?.length || 0, (k) => choose(ex.options[k], k), active && !result && !typing);
 
   const mind = !!(check && (check.accentOnly || check.typo));
-  useAfter(mind ? null : result, advance, 1500);
+  const press = ex.kind === 'press';        // there is a sentence to hear and an article to open: wait for a tap
+  useAfter(mind || press ? null : result, advance, 1500);
   useLayoutEffect(() => {
     if (!active || ex.kind !== 'build' || result) return undefined;
     const key = (e) => { if (e.key === 'Enter') { e.preventDefault(); submitBuilt(); } else if (e.key === 'Backspace') { e.preventDefault(); setPlaced((p) => p.slice(0, -1)); } };
@@ -107,15 +108,18 @@ function Exercise({ ex, active, onResult, onOverrule, advance }) {
   });
 
   const addAccent = (ch) => { setTyped((t) => t + ch); input.current?.focus(); };
-  const frOpts = ex.kind === 'listen' || ex.kind === 'recall' || (ex.kind === 'vocab' && /^[a-zà-ÿœ' -]+$/i.test(String(ex.answer)) && ex.answer !== item.en);
+  const frOpts = press || ex.kind === 'listen' || ex.kind === 'recall' || (ex.kind === 'vocab' && /^[a-zà-ÿœ' -]+$/i.test(String(ex.answer)) && ex.answer !== item.en);
 
   return html`
     ${listen ? html`
       <div class="board">
         <button class=${cx('speak', playing && 'playing')} onClick=${() => say(1)} aria-label="Play the sentence" data-nodrag><${I.speaker} /></button>
         <button class="linkish" onClick=${() => say(0.75)} data-nodrag>Slower</button>
-        ${silent ? html`<p class="note">This one isn’t saved on this device yet and you’re offline. Read it instead:<br/><span class="fr" style="font-size:18px;color:inherit">${ty(item.fr)}</span></p>` : null}
-      </div>` : html`
+        ${silent ? html`<p class="note">The sound for this one didn’t load. Read it instead:<br/><span class="fr" style="font-size:18px;color:inherit">${ty(item.fr)}</span></p>` : null}
+      </div>` : press ? html`
+      <div class="board ask-q"><div class="prompt">Which word is missing?</div>
+        <div class="read fr press" lang="fr" style="margin-top:4px">${ty(item.before)}<span class=${cx('gap', result && 'filled')}>${result ? ty(item.gap) : html`<span class="sr">blank</span>`}</span>${ty(item.after)}</div>
+        ${result ? html`<button class="linkish" onClick=${() => say(1)} data-nodrag>Hear it again</button>` : null}</div>` : html`
       <div class="board ask-q"><div class="prompt">${ex.kind === 'vocab' ? (ex.direction === 'en-fr' ? 'How do you say…' : 'What does this mean?') : ex.kind === 'build' ? 'Build this in French' : 'How do you say…'}</div>
         <div class=${cx('read', ex.kind === 'vocab' && 'big')} style="margin-top:4px">${ty(ex.prompt)}</div>
         ${ex.mute ? html`<p class="note">This browser can’t play sound, so read it instead.</p>` : null}</div>`}
@@ -131,16 +135,17 @@ function Exercise({ ex, active, onResult, onOverrule, advance }) {
         <div class=${cx('pad', result && 'spent')} inert=${!!result}><div class="accents">${ACCENTS.map((a) => html`<button type="button" onClick=${() => addAccent(a)} tabindex="-1">${a}</button>`)}</div>
         <button class="btn" style="flex:none" type="submit" disabled=${!typed.trim() || !!result}>Check<span class="kbd">↵</span></button></div>
       </form>`
-    : html`<div class="opts">${ex.options.map((o, k) => html`
+    : html`<div class=${cx('opts', press && 'two')}>${ex.options.map((o, k) => html`
         <button class=${cx('opt', frOpts && 'fr', result && o === ex.answer && 'right', result && picked === k && o !== ex.answer && 'wrong')} disabled=${!!result} onClick=${() => choose(o, k)}><span class="key">${k + 1}</span>${ty(o)}</button>`)}</div>`}
 
     ${result ? html`
-      <${Verdict} ok=${result.ok} xp=${result.gained} onNext=${!result.ok || mind ? advance : null}
+      <${Verdict} ok=${result.ok} xp=${result.gained} onNext=${!result.ok || mind || press ? advance : null}
         title=${result.ok ? (check?.accentOnly ? 'Right. Mind the accents:' : check?.typo ? 'Right, with a typo:' : 'Correct.') : ex.options ? 'Not quite.' : 'Correct answer:'}>
         ${/* With options on screen the right one is already marked; say only what is new. */''}
         ${ex.kind === 'vocab' ? html`<span class="more fr">${ty(item.fr)} = ${ty(item.en)}</span>`
-          : ex.options ? (listen ? html`<span class="more">${ty(item.en)}</span>` : null)
+          : ex.options ? (listen || press ? html`<span class="more">${ty(item.en)}</span>` : null)
             : html`<span class="more fr">${ty(item.fr)}</span><span class="more">${ty(item.en)}</span>`}
+        ${press ? html`<a class="more from" href=${ex.source.url} target="_blank" rel="noopener noreferrer" data-nodrag>${ty(ex.source.title)}</a><span class="more" style="font-size:12px">${ex.source.by}, Global Voices, CC BY 3.0</span>` : null}
         ${item.focus && !result.ok && !overruled ? html`<span class="more" style="margin-top:4px">${ty(item.focus)}</span>` : null}
         ${overruled ? html`<span class="more" style="margin-top:4px">Counted as right.</span>` : null}
         ${typing && !listen && !result.ok && !overruled && F.nearMiss(typed, item) ? html`<button class="linkish" data-nodrag onClick=${() => { setOverruled(true); onOverrule(result); }}>My answer was also right</button>` : null}

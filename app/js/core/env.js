@@ -5,6 +5,7 @@
 
 const RATE_MIN = 0.7;
 const clips = new Map();     // text -> Promise<blob URL>
+const ready = new Map();     // text -> blob URL, once it is here
 let player = null;
 let turn = 0;                // a newer request or a stop silences older ones
 let finish = null;
@@ -28,12 +29,14 @@ export function loadClip(text) {
   if (!p) {
     p = fetch(clipPath(text)).then(async (r) => {
       if (!r.ok) throw new Error(String(r.status));
-      return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'audio/mpeg' }));
+      const u = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: 'audio/mpeg' }));
+      ready.set(text, u);
+      return u;
     }).catch(() => { clips.delete(text); return null; });
     clips.set(text, p);
     if (clips.size > 24) {
       const [old, was] = clips.entries().next().value;
-      clips.delete(old); was.then((u) => u && u !== player?.src && URL.revokeObjectURL(u));
+      clips.delete(old); ready.delete(old); was.then((u) => u && u !== player?.src && URL.revokeObjectURL(u));
     }
   }
   return p;
@@ -54,16 +57,17 @@ function getPlayer() {
  * next tap or swipe plays a moment of silence. Returns a function that undoes it.
  */
 let primed = false;
+function prime() {
+  const p = getPlayer();
+  if (primed || !p) return;
+  const u = URL.createObjectURL(new Blob([silence()], { type: 'audio/wav' }));
+  p.src = u;
+  p.play().then(() => { primed = true; }).catch(() => {}).finally(() => URL.revokeObjectURL(u));
+}
 export function primeOnTouch() {
   if (primed || typeof document === 'undefined') return () => {};
-  const go = () => {
-    off();
-    const p = getPlayer();
-    if (primed || !p || finish) return;
-    const u = URL.createObjectURL(new Blob([silence()], { type: 'audio/wav' }));
-    p.src = u;
-    p.play().then(() => { primed = true; }).catch(() => {}).finally(() => URL.revokeObjectURL(u));
-  };
+  // Stays until it has worked: a touch that scrolls does not count as a tap.
+  const go = () => { if (primed) off(); else if (!finish) prime(); };
   const off = () => { for (const t of ['touchend', 'click']) document.removeEventListener(t, go, true); };
   for (const t of ['touchend', 'click']) document.addEventListener(t, go, true);
   return off;
@@ -100,24 +104,37 @@ async function claudeSpeak(text, rate) {
 export async function speakFrench(text, { rate = 1 } = {}) {
   stopSpeaking();
   const mine = turn;
-  const url = await loadClip(text);
-  if (mine !== turn) return true;
   const p = getPlayer();
+  // A tap only counts while it is being handled, so nothing is waited for when
+  // the clip is here; when it is not, the tap goes to starting the player.
+  let url = ready.get(text);
+  if (!url) {
+    prime();
+    url = await loadClip(text);
+    if (mine !== turn) return true;
+  }
   if (!url || !p) return claudeSpeak(text, rate);
+  const first = await play(p, url, rate);
+  // Should a browser refuse the copy in memory, play the file itself.
+  if (first === 'error' && mine === turn) return (await play(p, clipPath(text), rate)) !== 'error';
+  return first !== 'error';
+}
+
+function play(p, src, rate) {
   return new Promise((resolve) => {
     const end = (v) => { if (finish !== end) return; finish = null; p.onended = p.onerror = null; resolve(v); };
     finish = end;
-    p.onended = () => end(true);
-    p.onerror = () => end(false);
-    p.src = url;
+    p.onended = () => end('done');
+    p.onerror = () => end('error');
+    p.src = src;
     p.defaultPlaybackRate = p.playbackRate = Math.max(RATE_MIN, rate);
-    p.play().then(() => { primed = true; }, (e) => end(e?.name === 'NotAllowedError' || e?.name === 'AbortError'));
+    p.play().then(() => { primed = true; }, (e) => end(e?.name === 'NotAllowedError' || e?.name === 'AbortError' ? 'waiting' : 'error'));
   });
 }
 
 export function stopSpeaking() {
   turn += 1;
   try { player?.pause(); } catch { /* ignore */ }
-  finish?.(true);
+  finish?.('stopped');
   try { claudeTts?.stop?.(); } catch { /* ignore */ }
 }

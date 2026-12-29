@@ -77,6 +77,7 @@ export function TrainView({ paused }) {
           ${tile('french', I.say, 'Recall', 'English to French', null, () => start('french', { kind: 'recall' }))}
           ${tile('french', I.blocks, 'Build', 'Put the words in order', null, () => start('french', { kind: 'build' }))}
           ${tile('french', I.book, 'Vocabulary', 'Words that trip you up', null, () => start('french', { kind: 'vocab' }))}
+          ${tile('french', I.article, 'From articles', 'Real sentences, one word missing', null, () => start('french', { kind: 'press' }))}
         </div></section>
 
       <section class="unit-box">${head('game', 'Brain games', 'Each one finds your level')}
