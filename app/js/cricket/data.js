@@ -8,11 +8,11 @@
 import { prepare, NC } from './engine.js';
 
 export const MODES = [
-  { id: 'ipl', fmt: 't20', comp: 'IPL', name: 'IPL', long: 'Indian Premier League', blurb: 'Twenty overs a side, with the Impact Player.' },
-  { id: 't20i', fmt: 't20', comp: 'T20I', name: 'T20I', long: 'T20 International', blurb: 'National sides over twenty overs.' },
-  { id: 'league', fmt: 't20', comp: 'LEAGUE', name: 'Other T20', long: 'Other T20', blurb: 'Any two sides at the level of another league.' },
-  { id: 'odi', fmt: 'odi', comp: null, name: 'ODI', long: 'One-Day International', blurb: 'Fifty overs a side.' },
-  { id: 'test', fmt: 'test', comp: null, name: 'Test', long: 'Test match', blurb: 'Two innings each, five days, the draw in play.' },
+  { id: 'ipl', fmt: 't20', comp: 'IPL', name: 'IPL', long: 'Indian Premier League', card: 'Indian Premier League', blurb: 'Twenty overs a side, with the Impact Player.' },
+  { id: 't20i', fmt: 't20', comp: 'T20I', name: 'T20I', long: 'T20 International', card: 'T20 International', blurb: 'National sides over twenty overs.' },
+  { id: 'league', fmt: 't20', comp: 'LEAGUE', name: 'Other T20', long: 'Other T20', card: 'Other leagues', blurb: 'Any two sides at the level of another league.' },
+  { id: 'odi', fmt: 'odi', comp: null, name: 'ODI', long: 'One-Day International', card: 'One-Day International', blurb: 'Fifty overs a side.' },
+  { id: 'test', fmt: 'test', comp: null, name: 'Test', long: 'Test match', card: 'Five-day cricket', blurb: 'Declarations, the follow-on, and the draw in play.' },
 ];
 export const modeOf = (id) => MODES.find((m) => m.id === id) || MODES[0];
 
@@ -71,12 +71,31 @@ export function assemble(fmt, game, raw) {
 
 // ---------------------------------------------------------------- names
 export function playerName(D, id) { const p = D.players[id]; return p ? p.n : String(id); }
-/** "JJ Bumrah" -> "Bumrah"; "Shubman Gill" -> "Gill"; "Mohammed Siraj" -> "Siraj" */
+/** Family names too widely shared to name a man by ("Sharma 26" does not say which), or never used on their own. */
+const SHARED = new Set(['Khan', 'Singh', 'Sharma', 'Ali', 'Islam', 'Kumar', 'Ahmed', 'Ahmad', 'Hasan', 'Hassan', 'Hossain', 'Hussain', 'Rahman', 'Shah', 'Yadav', 'Patel',
+  'Das', 'Deep', 'Sundar', 'Haque', 'Raza', 'Chowdhury', 'Malik', 'Rana']);
+/** first words that are a title or a shared given name: the man goes by what follows */
+const LEAD = new Set(['Mohammad', 'Mohammed', 'Muhammad', 'Mohd', 'Md', 'Abdul', 'Abu', 'Sheikh', 'Shaikh', 'Syed', 'Mir']);
+/** men the rule gets wrong: the name they go by */
+const KNOWN_AS = {
+  'RG Sharma': 'Rohit', 'SA Yadav': 'Suryakumar', 'AR Patel': 'Axar', 'RK Singh': 'Rinku', 'JM Sharma': 'Jitesh', 'B Kumar': 'Bhuvneshwar', 'HH Pandya': 'Hardik', 'KH Pandya': 'Krunal',
+  'SS Iyer': 'Shreyas', 'VR Iyer': 'Venkatesh', 'I Sharma': 'Ishant', 'MM Sharma': 'Mohit', 'HV Patel': 'Harshal', 'KK Ahmed': 'Khaleel', 'UT Yadav': 'Umesh', 'J Yadav': 'Jayant',
+  'P Simran Singh': 'Prabhsimran', 'Tilak Varma': 'Tilak', 'Akash Deep': 'Akash Deep', 'PWH de Silva': 'Hasaranga', 'M Prasidh Krishna': 'Prasidh', 'B Sai Sudharsan': 'Sudharsan',
+  'Babar Azam': 'Babar', 'Shaheen Shah Afridi': 'Shaheen', 'Fakhar Zaman': 'Fakhar', 'Saim Ayub': 'Saim', 'Imad Wasim': 'Imad',
+};
+/** The one short name a man goes by, from the name the data has for him. The data writes a man by initials and family name
+    ("JJ Bumrah") unless he is known by his given name ("Kuldeep Yadav"), and the short name follows that:
+    "JJ Bumrah" -> "Bumrah"; "Shubman Gill" -> "Gill"; "Mohammed Siraj" -> "Siraj"; "Kuldeep Yadav" -> "Kuldeep";
+    "RG Sharma" stays whole, since the family name alone would not say who. */
 export function surname(D, id) {
   const n = playerName(D, id), parts = n.split(' ');
+  if (KNOWN_AS[n]) return KNOWN_AS[n];
   if (parts.length < 2) return n;
-  const tail = parts.slice(1).join(' ');
-  return /^[A-Z]{1,4}$/.test(parts[0]) || parts.length === 2 ? tail : parts.slice(-1)[0];
+  const last = parts[parts.length - 1], shared = SHARED.has(last);
+  const short = /^[A-Z]{1,6}$/.test(parts[0]) ? (!shared ? parts.slice(1).join(' ') : parts.length > 2 ? parts.slice(1, -1).join(' ') : n)
+    : LEAD.has(parts[0]) ? (shared ? n : last) : shared || LEAD.has(last) ? parts[0] : last;
+  // "Hassan Khan": what is left would itself be a shared name
+  return SHARED.has(short) || LEAD.has(short) ? n : short;
 }
 /** short names for men who will be named together: the surname, or the whole name where two of them share one */
 export function shortNames(D, ids) {
@@ -124,18 +143,18 @@ export function regionOf(D, country) { return country && D.game.regionOf ? (D.ga
 const LINEUP_LABEL = { default: 'Latest eleven', usual: 'Usual eleven' };
 /** the lineups a side has on file: [{ key, label, basis }] */
 export function lineupChoices(D, team) {
-  const label = (key) => (key.startsWith('usual_') ? `Usual ${REGION_TEXT[key.slice(6)] || key.slice(6)}` : `Latest ${REGION_TEXT[key] || key}`);
+  const label = (key) => (key.startsWith('usual_') ? `Usual ${REGION_TEXT[key.slice(6)] || key.slice(6)}` : key.startsWith('default_') ? `Latest, rebalanced ${REGION_TEXT[key.slice(8)] || key.slice(8)}` : `Latest ${REGION_TEXT[key] || key}`);
   return Object.keys(team.lineups).map((key) => ({ key, label: team.lineups[key].label || LINEUP_LABEL[key] || label(key), basis: team.lineups[key].basis || '' }));
 }
 /** The eleven the model expects of a side on the day (models/intl/team.py `expected_lineup`): its last one if it has
-    played within the format's fresh days, else its usual one, and in Tests the usual one with the balance of spin and
-    pace the side picks in that part of the world, where that differs. country: the host, where there is one. */
+    played within the format's fresh days, else its usual one. In Tests either takes the balance of spin and pace the
+    side picks in the part of the world the match is in, where that differs. country: the host, where there is one. */
 export function lineupKeyFor(D, team, country, now = Date.now()) {
   const fresh = D.game.freshDays, L = team.lineups;
   if (fresh == null || !team.last) return team.first && L[team.first] ? team.first : 'default';
-  if ((now - Date.parse(`${team.last}T00:00:00Z`)) / 864e5 <= fresh) return 'default';
-  const there = country ? `usual_${regionOf(D, country)}` : '';
-  return L[there] ? there : L.usual ? 'usual' : 'default';
+  const just = (now - Date.parse(`${team.last}T00:00:00Z`)) / 864e5 <= fresh, reg = country ? regionOf(D, country) : '';
+  if (just) return reg && L[`default_${reg}`] ? `default_${reg}` : 'default';
+  return reg && L[`usual_${reg}`] ? `usual_${reg}` : L.usual ? 'usual' : 'default';
 }
 /** a working copy of a lineup: { order: [11 ids], impact: id | null, plan, key, edited } */
 export function lineupOf(D, team, key = 'default') {
@@ -274,7 +293,13 @@ export function conditionChoices(D) {
 export function envChoices(D, mode) {
   const c = compOf(D, mode);
   if (!c) return { list: [], dflt: null };
-  return { list: c.envs.map((e) => ({ key: e.key, label: e.label, approx: !!e.add, note: e.note || '' })), dflt: c.env };
+  // a season still to be played has no level of its own: the model gives it the last season's (the published rows are the same)
+  const raw = D.raw || {}, rows = (k) => JSON.stringify([(raw.env || {})[k], (raw.env_phase || {})[k], (raw.env_spin || {})[k]]);
+  const carried = (key) => {
+    const q = /^(.+)\|(\d{4})$/.exec(key), prev = q ? `${q[1]}|${Number(q[2]) - 1}` : null;
+    return prev && (raw.env || {})[key] && (raw.env || {})[prev] && rows(key) === rows(prev) ? envLabel(D, prev) : null;
+  };
+  return { list: c.envs.map((e) => ({ key: e.key, label: e.label, approx: !!e.add, note: e.note || '', carried: e.add ? null : carried(e.key) })), dflt: c.env };
 }
 export function envLabel(D, key) {
   for (const c of D.game.comps || []) for (const e of c.envs || []) if (e.key === key) return e.label;

@@ -1122,6 +1122,53 @@ const ckSkip = async (page, label) => {
 };
 const sideways = (page) => page.evaluate(() => { const out = []; const W = document.documentElement.clientWidth; for (const el of document.querySelectorAll('.frame *')) { if (el.closest('.ck-pills, .ck-cmp-wrap, .ck-nums-scroll, .ck-lane, svg')) continue; const r = el.getBoundingClientRect(); if (r.width && (r.right > W + 1 || r.left < -1)) out.push(String(el.className || el.tagName)); } return out.slice(0, 5); });
 
+test('cricket: the way in: five formats, a season still to come said to be so, and the IPL\'s own grounds first', async (b) => {
+  const { page, errors } = await ckOpen(b, H.DESKTOP);
+  // five cards of one shape: a name, what it is, a line about it, what the model has for it
+  const cards = await page.locator('.ck-mode').evaluateAll((els) => els.map((el) => ({ w: Math.round(el.getBoundingClientRect().width), t: Math.round(el.getBoundingClientRect().top), parts: [...el.children].map((c) => c.className || c.tagName).join(' '), long: el.querySelector('.long').textContent })));
+  assert.equal(cards.length, 5);
+  assert.ok(cards.every((c) => c.parts === cards[0].parts && c.long.trim()), JSON.stringify(cards));
+  assert.ok(Math.max(...cards.map((c) => c.w)) - Math.min(...cards.map((c) => c.w)) <= 1 && new Set(cards.map((c) => c.t)).size === 1, `five equal cards in a row: ${JSON.stringify(cards.map((c) => [c.w, c.t]))}`);
+  assert.equal(new Set(cards.map((c) => c.long)).size, 5);
+  await page.locator('.ck-mode', { hasText: 'Indian Premier League' }).click();
+  await page.waitForSelector('.ck-setup');
+  // the season to come has no level of its own, and the page says whose it plays at
+  const level = page.locator('.ck-field', { hasText: 'Level of play' });
+  assert.match(await level.locator('select option:checked').textContent(), /^IPL \d{4} \(to come\)$/);
+  assert.match(await level.locator('.lab span').textContent(), /^not yet played$/);
+  assert.match(await level.locator('.hint').textContent(), /^IPL (\d{4}) has not been played\. The model plays it at the level of IPL \d{4}, the last season in its data/);
+  const years = /^IPL (\d{4}) has not been played\. The model plays it at the level of IPL (\d{4})/.exec(await level.locator('.hint').textContent());
+  assert.equal(Number(years[1]) - 1, Number(years[2]));
+  await level.locator('select').selectOption({ index: 1 });
+  assert.match(await level.locator('.lab span').textContent(), /^fitted to that season$/);
+  await level.locator('select').selectOption({ index: 0 });
+  // a ground's figures say what they are against and how much they rest on
+  const hints = await page.locator('.panel', { hasText: 'Ground' }).first().locator('.hint').allTextContents();
+  assert.ok(hints.some((t) => /each figure is against the same thing at an average ground/.test(t)) && hints.some((t) => /^It rests on \d+ matches here, and the model publishes no range for it\.$/.test(t)), hints.join(' | '));
+  // the grounds: the two sides' own, then the IPL's by IPL matches, then the rest of the world's
+  await page.locator('button', { hasText: 'matches in the data' }).first().click();
+  const sheet = page.locator('.ck-sheet');
+  await sheet.waitFor();
+  const groups = await sheet.locator('.ck-group').allTextContents();
+  assert.equal(groups.length, 3, groups.join(' | '));
+  assert.match(groups[0], /^Home grounds$/);
+  assert.match(groups[1], /^The other \d+ grounds the IPL has used, most IPL matches first$/);
+  assert.match(groups[2], /^\d+ grounds elsewhere, most matches first$/);
+  const rows = await sheet.locator('.ck-opt').evaluateAll((els) => els.map((el) => ({ t: el.querySelector('.t').textContent, d: el.querySelector('.d').textContent })));
+  const ipl = rows.map((r) => /(\d+) IPL match(?:es)? of (\d+) in the data/.exec(r.d)).filter(Boolean).map((q) => [Number(q[1]), Number(q[2])]);
+  assert.equal(ipl.length, 2 + Number(/\d+/.exec(groups[1])[0]), 'every ground the IPL has used says so');
+  assert.ok(ipl.every(([a, n]) => a >= 1 && a <= n));
+  const after = ipl.slice(2).map((x) => x[0]);
+  assert.deepEqual(after, after.slice().sort((x, y) => y - x), 'most IPL matches first');
+  assert.ok(after[0] >= 90, `the busiest IPL ground leads the list: ${rows[2].t} (${after[0]})`);
+  assert.ok(rows.every((r) => !/\(|Bharat Ratna|Association-/.test(r.t)), 'ground names carry no bracketed alias or spelt-out association');
+  await sheet.locator('input').fill('eden');
+  assert.deepEqual(await sheet.locator('.ck-opt .t').allTextContents(), ['Eden Gardens, Kolkata', 'Eden Park, Auckland']);
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+});
+
 test('cricket: an IPL match plays from the first ball to a result, and is kept', async (b) => {
   const { page, errors } = await ckOpen(b, H.DESKTOP);
   await ckStart(page, 'Indian Premier League', { captain: 0, first: 1 });
@@ -1254,7 +1301,7 @@ test('cricket: the controls stay put for a single ball, and a second press bowls
 
 test('cricket: a Test runs to its end with the model captaining both sides', async (b) => {
   const { page, errors } = await ckOpen(b, H.DESKTOP);
-  await ckStart(page, 'Test match', { captain: 3, first: 1 });
+  await ckStart(page, 'Five-day cricket', { captain: 3, first: 1 });
   await ckSkip(page, 'end of the match');
   await page.locator('.ck-final').waitFor();
   assert.match(await page.locator('.ck-final').textContent(), /won by|drawn|tied/);
@@ -1398,7 +1445,7 @@ test('cricket: the Why table is a sum that adds up once the hidden draws are sho
   await page.locator('.ck-xray').first().click();
   await page.waitForFunction(() => !document.querySelector('.ck-why-row .ck-locked'));
   const led = await page.evaluate(() => {
-    const num = (t) => Number(t.replace('−', '-').replace('+', '').replace('%', ''));
+    const num = (t) => parseFloat(t.replace('−', '-').replace('+', ''));
     const all = [...document.querySelector('.ck-why').children].filter((x) => x.classList.contains('ck-why-row')), rows = all.slice(0, all.findIndex((x) => x.classList.contains('ck-total')) + 1);
     const two = (r, q) => [...r.querySelectorAll(q)].map((x) => num(x.textContent));
     return { start: two(rows[0], '.ck-abs'), total: two(rows[rows.length - 1], '.ck-abs'), mid: rows.slice(1, -1).map((r) => two(r, '.ck-dv .num')), names: rows.map((r) => r.querySelector('.t').textContent) };
@@ -1409,6 +1456,19 @@ test('cricket: the Why table is a sum that adds up once the hidden draws are sho
   // as written: whoever adds the column up gets the figure at its foot
   assert.ok(Math.abs(runs - led.total[0]) < 0.001, `runs: ${led.start[0]} and the rows make ${runs.toFixed(3)}, the ball is ${led.total[0]}`);
   assert.ok(Math.abs(wkt - led.total[1]) < 0.01, `wicket: ${led.start[1]} and the rows make ${wkt.toFixed(2)}, the ball is ${led.total[1]}`);
+  assert.match(await page.locator('.ck-card .lede').first().textContent(), /^\d+ of the model's terms apply to this ball/);
+  // the hidden draws one by one: shares that come, as written, to the ledger's own row for them
+  const day = await page.evaluate(() => {
+    const num = (t) => parseFloat(t.replace('−', '-').replace('+', ''));
+    const card = [...document.querySelectorAll('.ck-card')].find((c) => c.querySelector('h3') && c.querySelector('h3').textContent === 'The hidden day');
+    const rows = [...card.querySelectorAll('.ck-why-row')], two = (r, q) => [...r.querySelectorAll(q)].map((x) => num(x.textContent));
+    return { parts: rows.filter((r) => !r.classList.contains('ck-total')).map((r) => two(r, '.ck-dv .num')), total: two(rows.find((r) => r.classList.contains('ck-total')), '.ck-abs'), key: card.querySelectorAll('.ck-legend > *').length };
+  });
+  const hid = led.mid[led.names.indexOf('The day: hidden draws') - 1];
+  assert.ok(day.parts.length >= 5 && day.parts.every((x) => x.length === 2 && x.every(Number.isFinite)), JSON.stringify(day));
+  assert.deepEqual(day.total, hid, 'the card and the ledger give the hidden draws one figure');
+  assert.ok(Math.abs(day.parts.reduce((a, x) => a + x[0], 0) - hid[0]) < 0.001 && Math.abs(day.parts.reduce((a, x) => a + x[1], 0) - hid[1]) < 0.01, `the draws ${JSON.stringify(day.parts)} come to ${hid}`);
+  assert.ok(day.key >= 2, 'the colours have a key');
   // the top of the panel and the scoreboard give the same ball, and the tiles are made of the strip's own figures
   assert.equal(parseFloat(await page.locator('.ck-next-h .exp b').first().textContent()), led.total[0]);
   assert.equal(parseFloat(await page.locator('.ck-next-h .exp .wk b').evaluate((el) => el.textContent)), led.total[1]);
@@ -1426,7 +1486,7 @@ test('cricket: the Why table is a sum that adds up once the hidden draws are sho
 
 test('cricket: the toss in a Test says what each choice is worth and what captains there do', async (b) => {
   const { page, errors } = await ckOpen(b, H.DESKTOP);
-  await page.locator('.ck-mode', { hasText: 'Test match' }).click();
+  await page.locator('.ck-mode', { hasText: 'Five-day cricket' }).click();
   await page.waitForSelector('.ck-setup');
   await page.locator('.seg-ctl[aria-label="Which side you captain"] button').nth(2).click();     // both: whoever wins it, the call is ours
   await page.locator('.seg-ctl[aria-label="Batting first"] button').nth(0).click();
@@ -1498,9 +1558,20 @@ test('cricket: each model\'s report card is on the way in, and one tap from any 
     const rows = await card.locator('.ck-rc-frow').count();
     assert.ok(rows >= 3 && await card.locator('.ck-rc-track .won').count() === rows && await card.locator('.ck-rc-track .said').count() === rows, `${name}: a tick and a dot a row`);
     assert.ok(await card.locator('.ck-rc-weak li').count() >= 5);
+    // the one score for a ball, and what the note does not test
+    assert.match(await card.locator('.ck-rc-ball').textContent(), /^On [\d,]+ deliveries it had not seen, each of the eleven outcomes priced, it loses \d\.\d{4} a ball\. The model it replaced lost \d\.\d{4}: a difference of −0\.\d{4}, with a 95% interval of −0\.\d{4} to −0\.\d{4}\.$/, `${name}: the per-ball score`);
+    const text = await card.textContent();
+    assert.ok(!/\d-\d+(\.\d+)?%/.test(text) && !/[\s[(]-\d/.test(text), `${name}: ranges take a dash and negatives a true minus`);
+    // the rows of the favourites table against the matches above: said where they differ
+    const inRows = (await card.locator('.ck-rc-frow span.n:nth-child(2)').allTextContents()).reduce((a, x) => a + Number(x.replace(/,/g, '')), 0), all = Number(/On ([\d,]+) decided/.exec(text)[1].replace(/,/g, ''));
+    assert.ok(inRows > 0 && inRows <= all, `${name}: ${inRows} of ${all}`);
+    assert.equal(/The rows come to [\d,]+ matches, \d+ fewer than the [\d,]+ above/.test(text), inRows !== all, `${name}: the shortfall is said (${inRows} of ${all})`);
+    // the page's own reading of the note's figures, where the note has them, and the note's stray sentence left out of the Test card
+    assert.equal(await card.locator('.ck-rc-plain p').count(), name === 'T20' ? 0 : 2, `${name}: in plain words`);
+    assert.equal(/Associates play few matches/.test(text), name === 'ODI', `${name}: the caveat about associates`);
   }
   // inside a match the same card is behind the forecast
-  await ckStart(page, 'Test match', { captain: 3, first: 1 });
+  await ckStart(page, 'Five-day cricket', { captain: 3, first: 1 });
   await page.locator('.ck-tabs button', { hasText: 'Forecast' }).click();
   await page.locator('.ck-trust .ck-link').click();
   const sheet = page.locator('.ck-sheet');

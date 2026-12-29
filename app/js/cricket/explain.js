@@ -109,8 +109,13 @@ export function explain(match, stk, j) {
   if (sbf < P.earlyBf) push('ea', 'settled', `His own way of starting (first ${P.earlyBf} balls)`, b.ea, 'his own way of starting');
   if (P.since && I.since >= 0 && I.since < raw.since_end) {
     const stayed = sbf > I.since, n = I.since;
-    push('since', 'settled', `${n === 0 ? 'The first ball' : `${n} ${n === 1 ? 'delivery' : 'deliveries'}`} after a wicket: ${stayed ? 'the man who was already in' : 'the new man'}`,
-      row(P.since, ((stayed ? P.nSince : 0) + bl(raw.since_edges, n)) * NC), stayed ? 'a wicket has just fallen at the other end' : 'new to the crease after a wicket');
+    // The model keeps no record of who came in when. It reads the striker as the new man unless he has faced more balls
+    // than have been bowled since the wicket, so a man who was in before it and has seen little of the strike since is
+    // read as new. The page says so where that is the case.
+    const came = I.came || [], isNew = came.length > 2 && came[came.length - 1] === stk, proxy = !stayed && !isNew, before = terms.length;
+    push('since', 'settled', `${n === 0 ? 'The first ball' : `${n} ${n === 1 ? 'delivery' : 'deliveries'}`} after a wicket: ${stayed ? 'the man who was already in' : proxy ? 'read as the new man' : 'the new man'}`,
+      row(P.since, ((stayed ? P.nSince : 0) + bl(raw.since_edges, n)) * NC), stayed ? 'a wicket has just fallen at the other end' : proxy ? 'read as the new man since the last wicket' : 'new to the crease after a wicket');
+    if (proxy && terms.length > before) terms[terms.length - 1].note = { kind: 'since', faced: sbf, bowled: n };
   }
   if (P.mark && I.runs[stk] >= raw.mark_edges[0]) {
     const k = bl(raw.mark_edges, I.runs[stk]);
@@ -133,16 +138,16 @@ export function explain(match, stk, j) {
     if (P.isT20 && P.chaseHi && rrr >= 20) push('chase_hi', 'chase', `Needs ${rrr >= 24 ? '24 or more' : '20 to 24'} an over: all but gone`, row(P.chaseHi, (ph * 2 + (rrr >= 24 ? 1 : 0)) * NC));
   }
   if (P.isTest) {
-    const R = raw, wkg = I.wk <= 3 ? 0 : (I.wk <= 6 ? 1 : 2), wkName = ['0-3 down', '4-6 down', '7+ down'][wkg], lead = I.lead0 + I.score;
-    if (I.inn === 1) push('pos', 'position', `First innings at ${I.score} (${wkName})`, row(P.pos12, (bk(R.score1_edges, I.score) * 3 + wkg) * NC));
-    else if (I.inn === 2) push('pos', 'position', `Second innings, ${leadText(lead)} (${wkName})`, row(P.pos12, ((5 + bk(R.lead2_edges, lead)) * 3 + wkg) * NC));
+    const R = raw, wkg = I.wk <= 3 ? 0 : (I.wk <= 6 ? 1 : 2), wkName = ['0–3 down', '4–6 down', '7 or more down'][wkg], lead = I.lead0 + I.score;
+    if (I.inn === 1) push('pos', 'position', `First innings: ${I.score} on the board, ${wkName}`, row(P.pos12, (bk(R.score1_edges, I.score) * 3 + wkg) * NC));
+    else if (I.inn === 2) push('pos', 'position', `Second innings: ${leadText(lead)}, ${wkName}`, row(P.pos12, ((5 + bk(R.lead2_edges, lead)) * 3 + wkg) * NC));
     else if (I.inn === 3) {
       if (P.setup) push('setup', 'position', `Setting a target: ${leadText(lead)}, by the time left in the match`, row(P.setup, (bk(R.setup_lead, lead) * (R.setup_left.length + 1) + bk(R.setup_left, Math.max(match.avail - match.balls / 6, 1))) * NC), 'the lead against the time left');
-      push('pos', 'position', `Third innings, ${leadText(lead)} (${wkName})`, row(P.lead3, (bk(R.lead3_edges, lead) * 3 + wkg) * NC));
+      push('pos', 'position', `Third innings: ${leadText(lead)}, ${wkName}`, row(P.lead3, (bk(R.lead3_edges, lead) * 3 + wkg) * NC));
     } else {
       const need = I.target - I.score, remO = Math.max(match.avail - match.balls / 6, 1);
       push('rr4', 'position', `${need} to win, by the time left in the match`, row(P.rr4, (bk(R.rr4_edges, need / remO) * 4 + bk(R.rem4_edges, remO)) * NC), 'the runs against the time left');
-      push('pos', 'position', `Fourth innings, ${need} to win (${wkName})`, row(P.need4, (bk(R.need4_edges, need) * 3 + wkg) * NC));
+      push('pos', 'position', `Fourth innings: ${need} to win, ${wkName}`, row(P.need4, (bk(R.need4_edges, need) * 3 + wkg) * NC));
     }
     if (I.wk >= 7 && !S.tl[stk]) push('tail', 'position', 'A recognised batter left with the tail', row(P.tail, (I.wk - 7 > 2 ? 2 : I.wk - 7) * NC));
     if (P.stumps) {
@@ -152,7 +157,7 @@ export function explain(match, stk, j) {
   }
   if (P.toss && I.inn === 1 && match.chose >= 0) {
     const k = bl(raw.toss_overs, o), lo = raw.toss_overs[k], hi = raw.toss_overs[k + 1];
-    push('toss', 'position', `${match.chose ? 'The side batting first chose to' : 'The side batting first was put in'}: overs ${lo + 1}${hi == null ? ' on' : '–' + hi}`, row(P.toss, (match.chose * raw.toss_overs.length + k) * NC),
+    push('toss', 'position', `${match.chose ? 'Batting first by choice' : 'Put in to bat'} (overs ${lo + 1}${hi == null ? ' on' : '–' + hi})`, row(P.toss, (match.chose * raw.toss_overs.length + k) * NC),
       match.chose ? 'chose to bat' : 'put in');
   }
 
@@ -291,10 +296,12 @@ export function explain(match, stk, j) {
     return { group: g, label: GROUPS[g], terms: mine, v: own, runs: now.runs - e.runs, wicket: now.wicket - e.wicket, four: now.four - e.four, six: now.six - e.six, dot: now.dot - e.dot };
   });
   // The sum as a ledger. The state of the innings is where the ball starts: the model's own table for that innings, over and
-  // wickets down, with nothing else known. The other groups share out the rest between them. A group's share is what it
-  // adds, averaged over every order in which the groups could be added (its Shapley value), so the shares come to exactly
-  // the gap between the start and the ball, whichever group is looked at first. Worked out only when the page asks.
-  const at = order.indexOf('situation'), rest = groups.filter((_, i) => i !== at);
+  // wickets down, with nothing else known. The hidden draws come last: their row is the ball as it is against the same ball
+  // without them, which is how the game counts what the day was worth (view.dayWorth). The groups between share out the
+  // rest, the ball with no hidden draws against the start. A group's share is what it adds, averaged over every order in
+  // which those groups could be added (its Shapley value), so the rows come to exactly the gap between the start and the
+  // ball, whichever group is looked at first. Worked out only when the page asks.
+  const at = order.indexOf('situation'), dayAt = order.indexOf('day'), rest = groups.filter((_, i) => i !== at && i !== dayAt);
   const p0 = at >= 0 ? softmax(law(Float64Array.from(groups[at].v))) : null, start = p0 ? expected(P, p0) : null;
   let shares = null;
   const share = () => {
@@ -319,7 +326,7 @@ export function explain(match, stk, j) {
       for (let S = 0; S < N; S++) { if (S & bit) continue; const k = wt[size[S]], T = S | bit; r += k * (R[T] - R[S]); w += k * (Wk[T] - Wk[S]); }
       out[i].runs = r; out[i].wicket = w;
     }
-    shares = groups.map((g, i) => (i === at ? null : out[rest.indexOf(g)]));
+    shares = groups.map((g, i) => (i === at ? null : i === dayAt ? { runs: g.runs, wicket: g.wicket } : out[rest.indexOf(g)]));
     return shares;
   };
   // how large each kind of draw usually is on a ball like this one: one standard deviation, in runs and in wicket chance
@@ -341,7 +348,7 @@ function swingName(P, I, key, name) {
   return name;
 }
 
-function leadText(lead) { return lead > 0 ? `${lead} ahead` : (lead < 0 ? `${-lead} behind` : 'level'); }
+function leadText(lead) { return lead > 0 ? `${lead} ahead` : (lead < 0 ? `${-lead} behind` : 'scores level'); }
 
 const TYPES = {
   pace_R: 'Right-arm pace', pace_L: 'Left-arm pace', pace_U: 'Pace', pace_X: 'Pace (an unrated bowler)',

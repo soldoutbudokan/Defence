@@ -18,9 +18,10 @@ function Scores({ card }) {
     <div class="ck-rc-scores" role="table" aria-label="Log loss on the winner, lower is better">
       <div class="ck-rc-sh" role="row"><span role="columnheader">Forecaster</span><span role="columnheader" class="v">Loss</span><span role="columnheader" class="ax"><span>better</span><span class="mid">a coin</span><span>worse</span></span></div>
       ${rows.map(([name, v, kind]) => {
-        const d = v - s.coin, w = `${(Math.min(1, Math.abs(d) / span) * 100).toFixed(1)}%`, level = Math.abs(d) < 0.0005;
+        // (under 0.003 the verdict above calls two scores level, and a bar that short would be a blip)
+        const d = v - s.coin, w = `${(Math.min(1, Math.abs(d) / span) * 100).toFixed(1)}%`, level = Math.abs(d) < 0.003;
         return html`<div class=${cx('ck-rc-score', kind)} role="row" key=${name}>
-          <span class="nm" role="cell"><b>${name}</b><small>${kind === 'coin' ? 'the mark to beat' : level ? 'level with a coin' : `${f3(Math.abs(d))} ${d < 0 ? 'better' : 'worse'}`}</small></span>
+          <span class="nm" role="cell"><b>${name}</b><small>${kind === 'coin' ? 'the mark to beat' : level ? (Math.abs(d) < 0.0005 ? 'level with a coin' : `level with a coin (${f3(Math.abs(d))} ${d < 0 ? 'better' : 'worse'})`) : `${f3(Math.abs(d))} ${d < 0 ? 'better' : 'worse'}`}</small></span>
           <span class="v" role="cell">${f3(v)}</span>
           <span class="ck-rc-bar" role="cell" aria-hidden="true"><span class="neg">${d < 0 && !level ? html`<i style=${{ width: w }}></i>` : null}</span><span class="pos">${d > 0 && !level ? html`<i style=${{ width: w }}></i>` : null}</span></span>
         </div>`;
@@ -50,7 +51,7 @@ function Favourites({ card }) {
           </span>
         </div>`;
       })}
-      <div class="ck-rc-key" aria-hidden="true"><span><i class="said"></i>what it said</span><span><i class="won"></i>how often they won</span><span><i class="ci"></i>where the true rate could lie, with so few matches (95%)${rows.some((r) => r.ci[0] < lo) ? `; an arrow where it runs below ${Math.round(lo * 100)}%` : ''}</span></div>
+      <div class="ck-rc-key" aria-hidden="true"><span><i class="said"></i>what it said</span><span><i class="won"></i>how often they won</span><span><i class="ci"></i>where the true rate could lie, given that many matches (95%)${rows.some((r) => r.ci[0] < lo) ? `; an arrow where it runs below ${Math.round(lo * 100)}%` : ''}</span></div>
     </div>`;
 }
 
@@ -71,25 +72,60 @@ export function verdictOf(card) {
 /** where the published price is the simulator and something else besides: the game shows the simulator alone */
 export const PUBLISHED = { test: 'The price BeatingAnything publishes for a Test is half this and half an Elo rating, so the two will differ.', odi: 'When an associate side plays, the price BeatingAnything publishes is half this and half an Elo rating.' };
 
+/** the note's figures as the rest of the game writes them: a dash for a range, a true minus for a negative number */
+export const typo = (t) => String(t || '').replace(/(\d)-(\d+(?:\.\d+)?%)/g, '$1–$2').replace(/(^|[\s[(,])-(?=\d)/g, '$1−');
+/** The note's own figures read back in plain words (this page's reading, said to be so): is it too sure of itself, and does it
+    add anything beside a rating that knows only results? Null where the note has neither line. */
+export function plainWords(card) {
+  const out = [], find = (re) => (card.notes || []).find((n) => re.test(n.lead));
+  const sl = find(/^Too sure/), q = sl && /is ([\d.]+) ± ([\d.]+)/.exec(sl.rest);
+  if (q) {
+    const v = Number(q[1]), se = Number(q[2]);
+    out.push(v < 1 - 1.96 * se ? `Its odds are too sure of themselves. Scored afterwards, they would have done best pulled towards evens: multiplied by ${q[1]} on the log-odds scale, which turns a quoted 90% into ${Math.round(100 / (1 + Math.exp(-v * Math.log(9))))}%.`
+      : v > 1 + 1.96 * se ? `Its odds are not sure enough. Scored afterwards, they would have done best pushed away from evens: multiplied by ${q[1]} on the log-odds scale.`
+        : `Its odds are about as sure as they should be: the stretch that would have scored best, ${q[1]} ± ${q[2]}, cannot be told from 1.`);
+  }
+  const el = find(/^Beside Elo/), w = el && /is ([\d.]+) ± ([\d.]+) on the model and ([\d.]+) ± ([\d.]+) on Elo/.exec(el.rest);
+  if (w) {
+    const m = Number(w[1]), ms = Number(w[2]), e = Number(w[3]), es = Number(w[4]), mOn = m > 1.96 * ms, eOn = e > 1.96 * es;
+    out.push(mOn && eOn ? `Mixed with Elo to score best, the model gets ${w[1]} of the weight and Elo ${w[3]}, and neither weight can be mistaken for none: each knows something the other does not.`
+      : !mOn && eOn ? `Mixed with Elo to score best, the model gets a weight of ${w[1]} ± ${w[2]}, which cannot be told from none. On these matches it is not shown to add anything to a rating that knows only results.`
+        : mOn && !eOn ? `Mixed with Elo to score best, Elo gets a weight of ${w[3]} ± ${w[4]}, which cannot be told from none: the model already holds what the rating knows.`
+          : `Mixed with Elo to score best, neither weight (${w[1]} ± ${w[2]} on the model, ${w[3]} ± ${w[4]} on Elo) can be told from none: these matches are too few to split the two.`);
+  }
+  return out.length ? out : null;
+}
+
 /** One format's card. `compact` leaves out the weaknesses' heading copy for use inside a match. */
 export function ReportBody({ card, fmt }) {
   if (!card) return null;
-  const sure = card.fav.rows.filter((r) => { const c = wilson(r.won, r.n); return r.said < c[0] || r.said > c[1]; });
+  const ci = (r) => wilson(r.won, r.n), out = (r) => { const c = ci(r); return r.said < c[0] || r.said > c[1]; };
+  const sure = card.fav.rows.filter(out), inRows = card.fav.rows.reduce((a, r) => a + r.n, 0), top = card.fav.rows[card.fav.rows.length - 1];
+  // the note lists its surest favourites as a weakness even where that row is inside chance's range: say both
+  const topWeak = top && !out(top) && /^90/.test(top.bin) && card.weak.some((w) => /surest favourites/i.test(w.lead || ''));
+  // Tests have no associate sides: that sentence is carried over from the one-day note
+  const weak = card.weak.map((w) => (fmt === 'test' ? { ...w, rest: w.rest.replace(/\s*Associates play few matches[^.]*\./, '') } : w)).filter((w) => w.lead || w.rest.trim());
+  const words = plainWords(card), b = card.ball, n = (x) => x.toLocaleString('en'), sg = (x) => `${x < 0 ? '−' : '+'}${Math.abs(x).toFixed(4)}`;
   return html`
     <div class="ck-rc">
       ${verdictOf(card) ? html`<p class="ck-rc-verdict">${verdictOf(card).text} Lower is better.</p>` : null}
-      <p class="lede">${card.stands} ${card.market ? html`<b>${card.market}</b>` : null}</p>
+      <p class="lede">${typo(card.stands)} ${card.market ? html`<b>${card.market}</b>` : null}</p>
       ${fmt === 't20' ? html`<p class="ck-foot">The T20 model is judged on the IPL: those ${card.n} matches are IPL matches. The same model plays the T20 internationals and the other leagues here.</p>` : null}
       <div class="ck-h4">Picking the winner <small>log loss, lower is better</small></div>
       <${Scores} card=${card} />
       <p class="ck-foot">Log loss is the price of being wrong: the average of minus the log of the chance given to the side that won, over ${card.n.toLocaleString('en')} decided ${card.of}${card.toss ? ', with the toss known' : ''}. A coin always scores 0.693. Each bar is the distance from the coin, on the same scale for all three models.</p>
       <div class="ck-h4">When it names a favourite <small>${card.fav.of}</small></div>
       <${Favourites} card=${card} />
-      <p class="ck-foot">${sure.length ? `In ${sure.length === 1 ? 'one row' : `${sure.length} rows`} (${sure.map((r) => r.bin).join(', ')}) what it said lies outside the range: there its favourites won ${sure.every((r) => r.said > r.won) ? 'less often than it said' : sure.every((r) => r.said < r.won) ? 'more often than it said' : 'at another rate than it said'}. Luck alone puts about one row in twenty outside.` : 'In every row what it said lies inside the range: the gaps are no more than the luck of that many matches.'} The range is this page's own sum, from the matches and the share won.</p>
+      <p class="ck-foot">${sure.length ? `In ${sure.length === 1 ? 'one row' : `${sure.length} rows`} (${sure.map((r) => r.bin).join(', ')}) what it said lies outside the range: there its favourites won ${sure.every((r) => r.said > r.won) ? 'less often than it said' : sure.every((r) => r.said < r.won) ? 'more often than it said' : 'at another rate than it said'}. Luck alone puts about one row in twenty outside.` : 'In every row what it said lies inside the range: the gaps are no more than the luck of that many matches.'}${topWeak ? ` That goes for the ${top.bin} row too, which the note lists below as a weakness: ${top.n} matches cannot settle it either way.` : ''} The range is this page's own sum, from the matches and the share won.${inRows !== card.n ? ` The rows come to ${n(inRows)} matches, ${n(Math.abs(card.n - inRows))} ${inRows < card.n ? 'fewer' : 'more'} than the ${n(card.n)} above: the note does not say why.` : ''}</p>
+      ${b ? html`
+        <div class="ck-h4">Pricing a ball <small>log loss a delivery, lower is better</small></div>
+        <p class="ck-rc-ball">On <b>${n(b.n)}</b> deliveries it had not seen, each of the eleven outcomes priced, it loses <b>${b.model.toFixed(4)}</b> a ball. The model it replaced lost <b>${b.old.toFixed(4)}</b>: a difference of ${sg(b.diff)}, with a 95% interval of ${sg(b.lo)} to ${sg(b.hi)}.</p>
+        <p class="ck-foot">This is the note's only test of what the strip shows every ball, and it is one figure over all eleven outcomes, set against the old model alone. The note has no table of how often its 10% fours or its 2% wickets came up, and no test of the forecast once a match is under way: the scores above are for prices before the first ball.</p>` : null}
       <div class="ck-h4">Beside the tables</div>
-      <div class="ck-rc-notes">${card.notes.map((n) => html`<p key=${n.lead}><b>${n.lead}</b>${n.rest}</p>`)}</div>
+      <div class="ck-rc-notes">${card.notes.map((x) => html`<p key=${x.lead}><b>${x.lead}</b>${typo(x.rest)}</p>`)}</div>
+      ${words ? html`<div class="ck-rc-plain"><div class="k">In plain words <small>this page's reading of the figures above</small></div>${words.map((t, i) => html`<p key=${i}>${t}</p>`)}</div>` : null}
       <div class="ck-h4">Where it is weak, in its own words</div>
-      <ul class="ck-rc-weak">${card.weak.map((w, i) => html`<li key=${i}>${w.lead ? html`<b>${w.lead}</b>` : null}${w.rest}</li>`)}</ul>
+      <ul class="ck-rc-weak">${weak.map((w, i) => html`<li key=${i}>${w.lead ? html`<b>${w.lead}</b>` : null}${typo(w.rest)}</li>`)}</ul>
     </div>`;
 }
 
@@ -101,7 +137,7 @@ export function ReportCard({ manifest, start = 't20' }) {
     <div class="panel ck-report">
       <div class="ck-rc-top"><h3>How far to trust them</h3>
         <div class="seg-ctl" role="group" aria-label="Which model">${Object.keys(FORMAT_NAMES).filter((k) => f[k] && f[k].card).map((k) => html`<button key=${k} aria-pressed=${fmt === k ? 'true' : 'false'} onClick=${() => setFmt(k)}>${FORMAT_NAMES[k]}</button>`)}</div></div>
-      <p class="ck-rc-intro">Each model's own account of itself, on matches it had not seen when it priced them. The words and figures are from the method note its build writes.</p>
+      <p class="ck-rc-intro">Each model's own account of itself, on matches it had not seen when it priced them. The words and figures are from the method note its build writes. Where the page adds a reading of its own, it says so.</p>
       <${ReportBody} card=${card} fmt=${fmt} />
       ${card ? html`<p class="ck-foot">From ${card.from} in ${manifest.source} at ${String(manifest.commit).slice(0, 7)}: the ${card.title}, built on ${longDate(f[fmt].meta.build)}.</p>` : null}
     </div>`;

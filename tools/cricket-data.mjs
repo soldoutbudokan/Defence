@@ -25,6 +25,30 @@ import { fileURLToPath } from 'node:url';
 import { prepare, Match, NC, WIDE, NOBALL, WICKET, RUNOUT } from '../app/js/cricket/engine.js';
 import { planOf } from '../app/js/cricket/data.js';
 
+// Ground names as a fan would say them: the data's own name where it is plain, a shorter one where it carries a sponsor's
+// alias in brackets, a full honorific or an association written out. The id (and so the model's term) is untouched.
+const GROUND_NAMES = {
+  'Bharat Ratna Shri Atal Bihari Vajpayee Ekana Cricket Stadium, Lucknow': 'Ekana Cricket Stadium, Lucknow',
+  'Dr YS Rajasekhara Reddy ACA-VDCA Cricket Stadium, Visakhapatnam': 'ACA-VDCA Cricket Stadium, Visakhapatnam',
+  'Andhra Cricket Association-Visakhapatnam District Cricket Association Stadium, Visakhapatnam': 'ACA-VDCA Cricket Stadium, Visakhapatnam',
+  'Punjab Cricket Association IS Bindra Stadium, Mohali, Chandigarh': 'PCA IS Bindra Stadium, Mohali',
+  'Punjab Cricket Association IS Bindra Stadium, Mohali': 'PCA IS Bindra Stadium, Mohali',
+  'Himachal Pradesh Cricket Association Stadium, Dharamsala': 'HPCA Stadium, Dharamsala',
+  'Maharashtra Cricket Association Stadium, Pune': 'MCA Stadium, Pune',
+  'Vidarbha Cricket Association Stadium, Jamtha, Nagpur': 'VCA Stadium, Jamtha, Nagpur',
+  'Maharaja Yadavindra Singh International Cricket Stadium, New Chandigarh': 'Maharaja Yadavindra Singh Stadium, New Chandigarh',
+  'Mahinda Rajapaksa International Cricket Stadium, Sooriyawewa, Hambantota': 'Mahinda Rajapaksa Stadium, Hambantota',
+  'Central Broward Regional Park Stadium Turf Ground, Lauderhill': 'Central Broward Park, Lauderhill',
+  'Brisbane Cricket Ground (Gabba)': 'The Gabba, Brisbane',
+  'Docklands Stadium (Marvel Stadium), Melbourne': 'Docklands Stadium, Melbourne',
+  'Perth Stadium (Optus Stadium), Perth': 'Perth Stadium',
+  'Gurgaon Cricket Ground (SRNCC), Sultanpur': 'Gurgaon Cricket Ground, Sultanpur',
+  'KSCA Cricket (2) Ground, Alur': 'KSCA Cricket Ground 2, Alur',
+  'Cobham Oval (New), Whangarei': 'Cobham Oval, Whangarei',
+};
+function groundName(name) { return GROUND_NAMES[name] || String(name).replace(/^Al Amerat Cricket Ground Oman Cricket \(Ministry Turf (\d)\)$/, 'Al Amerat Cricket Ground, Turf $1'); }
+
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
 const arg = (name, dflt) => { const i = argv.indexOf('--' + name); return i >= 0 && argv[i + 1] ? argv[i + 1] : dflt; };
@@ -115,7 +139,7 @@ function partsOf(sp) {
     };
   });
   const V = venues.venues.filter((v) => sp.venues[v.venue]).map((v) => ({
-    id: v.venue, name: v.name, city: v.city || null, n: v.matches, ipl: v.ipl_matches || 0, last: v.last_match || null,
+    id: v.venue, name: groundName(v.name), city: v.city || null, n: v.matches, ipl: v.ipl_matches || 0, last: v.last_match || null,
     m: venueStats(v, [['rpo', 'all_rpo_mult'], ['wpo', 'all_wpo_mult'], ['six', 'all_spo_mult'], ['spin_rpo', 'spin_rpo_mult'], ['spin_wpo', 'spin_wpo_mult'], ['pace_rpo', 'pace_rpo_mult'], ['pace_wpo', 'pace_wpo_mult'], ['i2_rpo', 'inn2_rpo_mult']]),
   }));
   // countries of grounds, where the ODI and Test tables know the ground
@@ -322,13 +346,22 @@ for (const fmt of ['odi', 'test']) {
     if (usual && !same(usual, lineups.default)) lineups.usual = usual;
     // Tests: the usual eleven with the balance of spin and pace the side is expected to pick in a part of the world
     // (models/intl/team.py `balanced`). The export has one only where it differs from the plain usual eleven.
+    const men = (ids) => ids.map((id) => (players.players.find((p) => p.id === id) || {}).name || ((t.squad.find((q) => q.id === id) || {}).name) || id);
     for (const [reg, lu] of Object.entries(t.usual_in || {})) {
       const base = (t.usual && t.usual.xi) || [], xi = (lu && lu.xi) || [];
-      const men = (ids) => ids.map((id) => (players.players.find((p) => p.id === id) || {}).name || ((t.squad.find((q) => q.id === id) || {}).name) || id);
       const ins = men(xi.filter((id) => !base.includes(id))), outs = men(base.filter((id) => !xi.includes(id)));
       const want = t.spinners && t.spinners[reg];
       const L = lineup(lu, `The usual eleven, rebalanced for Tests in ${where[reg] || reg}${want != null ? `, where the model expects ${t.name} to pick about ${want.toFixed(1)} spinners` : ''}: ${listed(ins)} for ${listed(outs)}.`);
       if (L && ins.length) lineups[`usual_${reg}`] = L;
+    }
+    // Tests: the last eleven of a side that has just played takes on that balance too, when it now plays in another part
+    // of the world (models/intl/team.py; the page's lineupFor reads `default_in`). One only where it differs from the last eleven.
+    for (const [reg, lu] of Object.entries(t.default_in || {})) {
+      const base = (t.default && t.default.xi) || [], xi = (lu && lu.xi) || [];
+      const ins = men(xi.filter((id) => !base.includes(id))), outs = men(base.filter((id) => !xi.includes(id)));
+      const want = t.spinners && t.spinners[reg];
+      const L = lineup(lu, `The most recent eleven (${day(t.default && t.default.date)}, in ${t.default && t.default.country}), rebalanced for Tests in ${where[reg] || reg}${want != null ? `, where the model expects ${t.name} to pick about ${want.toFixed(1)} spinners` : ''}: ${listed(ins)} for ${listed(outs)}.`);
+      if (L && ins.length) lineups[`default_${reg}`] = L;
     }
     for (const [reg, lu] of Object.entries(t.by_region || {})) {
       // the latest eleven is itself the most recent one in its own part of the world
@@ -351,7 +384,7 @@ for (const fmt of ['odi', 'test']) {
   const own = {};
   for (const t of T) for (const s of t.squad) if ((!sp.batters[s.id] || !sp.bowlers[s.id]) && newcomers.men[s.id]) own[s.id] = newcomers.men[s.id];
   const V = venues.venues.filter((v) => sp.venues[v.venue]).map((v) => ({
-    id: v.venue, name: v.name, city: v.city || null, country: v.country || sp.venues[v.venue].country || null, n: v.matches, last: v.last_match || null,
+    id: v.venue, name: groundName(v.name), city: v.city || null, country: v.country || sp.venues[v.venue].country || null, n: v.matches, last: v.last_match || null,
     m: venueStats(v, [['rpo', 'all_rpo_mult'], ['wpo', 'all_wpo_mult'], ['rpw', 'all_rpw_mult'], ['spin_wpo', 'spin_wpo_mult'], ['pace_wpo', 'pace_wpo_mult'], ['late_rpw', 'late_rpw_mult']]),
   }));
   const countries = (venues.countries || []).map((c) => ({ name: c.country, season: c.season || null, m: venueStats(c, [['rpo', 'all_rpo_mult'], ['wpo', 'all_wpo_mult'], ['rpw', 'all_rpw_mult'], ['spin_wpo', 'spin_wpo_mult'], ['pace_wpo', 'pace_wpo_mult']]) }))
@@ -410,7 +443,11 @@ function reportCard(dir) {
   // the weaknesses, some led by a few words in bold as the notes are
   const weak = need(bullets(section(/^\d+\. Known weaknesses/)).map((b) => { const q = /^\*\*(.+?)\*\*(.*)$/.exec(b); return q ? { lead: plain(q[1]), rest: plain(`x${q[2]}`).slice(1) } : { lead: '', rest: plain(b) }; }), 'the known weaknesses');
   const title = need(/^# (.+): method\s*$/m.exec(md), 'the title')[1];
-  const card = { from, title, stands, n: Number(m[1].replace(/,/g, '')), of: m[2], toss: !!m[3], scores: { model: Number(m[4]), old: Number(m[5]), elo: Number(m[6]), coin: Number(m[7]) }, market,
+  // the one score the note gives for what the game shows every ball: the log loss of a delivery, beside the old model's
+  const bl = need(/^\| Log loss a delivery \| ([\d,]+) deliveries \| ([\d.]+) \| ([\d.]+) \| ([+-][\d.]+) \[([+-][\d.]+), ([+-][\d.]+)\] \|/m.exec(seen), 'the row "Log loss a delivery"');
+  const ball = { n: Number(bl[1].replace(/,/g, '')), old: Number(bl[2]), model: Number(bl[3]), diff: Number(bl[4]), lo: Number(bl[5]), hi: Number(bl[6]) };
+  need(ball.n > 1000 && ball.old > 0 && ball.model > 0 && Math.abs(ball.model - ball.old - ball.diff) < 0.00011 && ball.lo <= ball.diff && ball.diff <= ball.hi, 'a delivery row that reads');
+  const card = { from, title, stands, n: Number(m[1].replace(/,/g, '')), of: m[2], toss: !!m[3], scores: { model: Number(m[4]), old: Number(m[5]), elo: Number(m[6]), coin: Number(m[7]) }, market, ball,
     fav: { of: lines[at].replace(/^Favourites, /, '').replace(/:$/, ''), rows }, notes, weak };
   // the same figures as numbers, where the build publishes them
   const dg = read(`docs/models/${dir}/data/diagnostics.json`).confirmed;

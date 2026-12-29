@@ -330,7 +330,7 @@ export function dayWorth(P, p, parts) {
     const e = expected(P, q);
     runs[T] = e.runs; wk[T] = e.wicket;
   }
-  const fact = [1, 1, 2, 6, 24, 120, 720], out = parts.map(() => ({ runs: 0, wicket: 0 }));
+  const fact = [1, 1, 2, 6, 24, 120, 720, 5040, 40320, 362880, 3628800, 39916800, 479001600], out = parts.map(() => ({ runs: 0, wicket: 0 }));
   for (let i = 0; i < n; i++) for (let T = 0; T < N; T++) {
     if (T >> i & 1) continue;
     let size = 0; for (let k = 0; k < n; k++) size += T >> k & 1;
@@ -338,6 +338,27 @@ export function dayWorth(P, p, parts) {
     out[i].runs += w * (runs[T | 1 << i] - runs[T]); out[i].wicket += w * (wk[T | 1 << i] - wk[T]);
   }
   return { all: { runs: runs[N - 1] - runs[0], wicket: wk[N - 1] - wk[0] }, parts: out };
+}
+
+/** The Why ledger as it is written: each group's share in hundredths of a run and in tenths of a point of wicket chance,
+    rounded as a column so that the rows come to the gap between the first figure and the last. */
+export function ledgerRows(ex) {
+  const sh = ex.share(), figStart = bandFigures(showProbs(ex.p0)), figNow = bandFigures(showProbs(ex.probs));
+  const rows = ex.groups.map((g, i) => i).filter((i) => sh[i]);
+  const uR = apportion(rows.map((i) => sh[i].runs), 0.01, Number(ex.now.runs.toFixed(2)) - Number(ex.start.runs.toFixed(2)));
+  const uW = apportion(rows.map((i) => sh[i].wicket), 0.001, (figNow[6].u - figStart[6].u) * 0.001);
+  const wr = {}; rows.forEach((i, k) => { wr[i] = { runs: uR[k] / 100, wicket: uW[k] / 10 }; });
+  return { sh, wr, figStart, figNow };
+}
+/** The hidden draws in play on one ball. Each has its share of what they do to the ball together (averaged over every
+    order they could be added in, with everything else in place), and the shares are written to come to the ledger's own
+    row for the hidden day. Returns { live, parts, runs, wicket, total } or null when no draw is in play. */
+export function drawShares(P, ex) {
+  const live = ex.terms.filter((t) => t.group === 'day'), at = ex.groups.findIndex((g) => g.group === 'day');
+  if (!live.length || live.length > 12 || at < 0) return null;
+  const w = dayWorth(P, ex.probs, live.map((t) => t.v)), total = ledgerRows(ex).wr[at];
+  const uR = apportion(w.parts.map((x) => x.runs), 0.01, total.runs), uW = apportion(w.parts.map((x) => x.wicket), 0.001, total.wicket / 100);
+  return { live, parts: w.parts, all: w.all, runs: uR.map((u) => u / 100), wicket: uW.map((u) => u / 10), total };
 }
 /** the draws that belong to no one ball: in a Test the overs the weather will allow, and what the toss is taken to have been */
 export function hidden(match) {

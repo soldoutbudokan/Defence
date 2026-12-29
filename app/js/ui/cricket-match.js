@@ -319,7 +319,7 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, manifest, o
       </div>
       ${sheet === 'bowlers' ? html`<${BowlerSheet} game=${game} vm=${vm} onPick=${(j) => { pickMan(j); }} onClose=${() => setSheet(null)} />` : null}
       ${sheet === 'trust' && card ? html`<${Sheet} title=${`How far to trust the ${FORMAT_NAMES[fmt]} model`} wide=${true} onClose=${() => setSheet(null)}>
-        <p class="ck-rc-intro">The model's own account of itself, on matches it had not seen when it priced them. The words and figures are from the method note its build writes.</p>
+        <p class="ck-rc-intro">The model's own account of itself, on matches it had not seen when it priced them. The words and figures are from the method note its build writes. Where the page adds a reading of its own, it says so.</p>
         <${ReportBody} card=${card} fmt=${fmt} />
       <//>` : null}
     </div>`;
@@ -515,12 +515,12 @@ function Dock({ vm, game, running, speed, setSpeed, go, stop, act, pickMan, menu
   const rows = mode === 'bowl' || mode === 'attack' ? game.bowlerSheet().filter((r) => r.usual || r.started || r.isPick) : null;
   const men = mode === 'bat' ? game.batterSheet() : mode === 'tocome' ? game.toCome() : null;
   const list = rows || men || [], idle = mode === 'attack' || mode === 'tocome';
-  const grid = { '--cols': colsFor(list.length || 1, 4), '--cols-w': colsFor(list.length || 1, 5) };
+  const grid = { '--cols': colsFor(list.length || 1, 4), '--cols-w': colsFor(list.length || 1, 5), '--cols-n': colsFor(list.length || 1, 3) };
   const steps = STEPS[fmt].slice(2);
   const bar = (p) => html`<span class="pb" aria-hidden="true"><i style=${{ width: `${Math.max(0, Math.min(1, p)) * 100}%` }}></i></span>`;
   const figs = (r) => (r.balls ? `${V.oversShort(r.balls)}-${r.maidens}-${r.runs}-${r.wk}` : '');
   const left = (r) => (r.left != null ? html`${r.left}<span class="lw"> left</span>` : '');
-  const nm = (r) => cx('n', r.short.length > 8 && 'long');
+  const nm = (r) => cx('n', r.short.length > 10 ? 'xxl' : r.short.length > 9 ? 'xl' : r.short.length > 8 && 'long');
   const hand = (r) => (r.hand === 'L' ? 'LHB' : 'RHB');
   const rate = (r) => (r.ba ? (fmt === 't20' ? `SR ${r.ba[1].toFixed(0)}` : `avg ${r.ba[0].toFixed(1)}`) : (r.rated ? '' : 'unrated'));
   const now = rows ? rows.find((r) => r.on) : null;

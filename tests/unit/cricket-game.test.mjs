@@ -407,8 +407,10 @@ test("the model's eleven is the one its pipeline expects on the day, and in Test
     for (const t of D.game.teams) {
       assert.ok(t.last, `${t.name}: the day of its last match`);
       for (const country of [null, 'India', 'England', 'West Indies']) {
-        // within the fresh days of its last match a side is its last eleven, wherever it plays
-        assert.equal(data.lineupKeyFor(D, t, country, day(t.last, fresh)), 'default', `${fmt} ${t.name}: its last eleven while it is fresh`);
+        // within the fresh days of its last match a side is its last eleven, with the balance of the part of the world it
+        // now plays in where the export has one
+        const here = country ? `default_${data.regionOf(D, country)}` : null;
+        assert.equal(data.lineupKeyFor(D, t, country, day(t.last, fresh)), here && t.lineups[here] ? here : 'default', `${fmt} ${t.name} in ${country}: its last eleven while it is fresh`);
         // after them, its usual eleven, with the balance of that part of the world where the export has one
         const key = data.lineupKeyFor(D, t, country, day(t.last, fresh + 1)), there = country ? `usual_${data.regionOf(D, country)}` : null;
         assert.equal(key, there && t.lineups[there] ? there : t.lineups.usual ? 'usual' : 'default', `${fmt} ${t.name} in ${country}`);
@@ -435,6 +437,20 @@ test("the model's eleven is the one its pipeline expects on the day, and in Test
     seen++;
   }
   assert.ok(seen >= 10, `${seen} rebalanced elevens in the export`);
+  // the same of a last eleven that now plays in another part of the world
+  let moved = 0;
+  for (const t of D.game.teams) for (const key of Object.keys(t.lineups).filter((k) => k.startsWith('default_'))) {
+    const base = t.lineups.default.order, L = t.lineups[key];
+    const ins = L.order.filter((id) => !base.includes(id)), outs = base.filter((id) => !L.order.includes(id));
+    assert.ok(ins.length >= 1 && ins.length === outs.length, `${t.name} ${key}: as many in as out`);
+    assert.equal(new Set(ins.map(kind)).size, 1, `${t.name} ${key}: one kind of bowler comes in`);
+    assert.notEqual(kind(ins[0]), kind(outs[0]), `${t.name} ${key}: spin for pace, or pace for spin`);
+    for (const id of ins.concat(outs)) assert.ok(L.basis.includes(D.players[id].n), `${t.name} ${key}: the basis names ${D.players[id].n}`);
+    assert.match(L.basis, /^The most recent eleven \(\d+ \w+ \d{4}, in .+\), rebalanced for Tests in .+, where the model expects .+ to pick about \d\.\d spinners: /);
+    assert.equal(data.lineupChoices(D, t).find((c) => c.key === key).label, { default_asia: 'Latest, rebalanced in Asia', default_sena: 'Latest, rebalanced in SENA countries', default_other: 'Latest, rebalanced elsewhere' }[key]);
+    moved++;
+  }
+  assert.ok(moved >= 8, `${moved} last elevens rebalanced for another part of the world`);
 
   // setting a match up: the model's pick follows the ground; a captain's own choice, or a changed eleven, stays
   const t = D.game.teams.find((x) => x.lineups.usual_asia && x.lineups.usual), late = day(t.last, 400);
@@ -560,6 +576,28 @@ test('one moment has one forecast: the toss, the scoreboard and the story count 
   for (const [id, n] of seen) { at[id] = n; assert.ok(Math.abs(at.a - at.b) <= 1, `never more than a future apart: ${JSON.stringify(at)}`); }
 });
 
+test('a man has one short name, the one he goes by, and no family name stands alone where it would not say who', () => {
+  const D = load('t20'), by = new Map(Object.entries(D.players).map(([id, p]) => [p.n, id])), short = (n) => data.surname(D, by.get(n));
+  const want = { 'JJ Bumrah': 'Bumrah', 'V Kohli': 'Kohli', 'Shubman Gill': 'Gill', 'Mohammed Siraj': 'Siraj', 'Kuldeep Yadav': 'Kuldeep', 'Arshdeep Singh': 'Arshdeep', 'Washington Sundar': 'Washington',
+    'Rashid Khan': 'Rashid', 'RG Sharma': 'Rohit', 'AR Patel': 'Axar', 'Akash Deep': 'Akash Deep', 'M Shahrukh Khan': 'Shahrukh', 'B Sai Sudharsan': 'Sudharsan', 'Waseem Muhammad': 'Waseem', 'Shakib Al Hasan': 'Shakib',
+    'HE van der Dussen': 'van der Dussen', 'Mohammad Nabi': 'Nabi', 'Mahmudullah': 'Mahmudullah' };
+  for (const [n, s] of Object.entries(want)) { assert.ok(by.has(n), `${n} is in the data`); assert.equal(short(n), s, n); }
+  const shared = /^(Khan|Singh|Sharma|Ali|Islam|Kumar|Ahmed|Ahmad|Hasan|Hassan|Hossain|Hussain|Rahman|Shah|Yadav|Patel|Das|Deep|Sundar|Haque|Raza|Chowdhury|Malik|Rana)$/;
+  for (const fmt of ['t20', 'odi', 'test']) {
+    const F = load(fmt);
+    for (const id of Object.keys(F.players)) {
+      const s = data.surname(F, id), n = data.playerName(F, id);
+      assert.ok(s && !shared.test(s), `${fmt}: ${n} is cut to "${s}"`);
+      assert.ok(n.includes(s) || /^[A-Z][a-z]+$/.test(s), `${fmt}: "${s}" for ${n} is his own name or the one he goes by`);
+    }
+    // men named together never share a short name
+    for (const t of F.game.teams) for (const L of Object.values(t.lineups)) {
+      const nm = data.shortNames(F, L.order);
+      assert.equal(new Set(L.order.map((id) => nm.get(id))).size, L.order.length, `${fmt} ${t.name}: ${L.order.map((id) => nm.get(id)).join(', ')}`);
+    }
+  }
+});
+
 test('each model\'s report card opens on its scores in one plain sentence', async () => {
   const { verdictOf, PUBLISHED } = await import('../../app/js/ui/cricket-report.js');
   const man = read('manifest.json'), v = (f) => verdictOf(man.formats[f].card);
@@ -573,6 +611,19 @@ test('each model\'s report card opens on its scores in one plain sentence', asyn
   }
   assert.match(v('t20').text, /IPL matches/);
   assert.equal(verdictOf(null), null);
+  // the note's figures read back in plain words, and written as the rest of the game writes figures
+  const { plainWords, typo } = await import('../../app/js/ui/cricket-report.js');
+  assert.equal(plainWords(man.formats.t20.card), null, 'the IPL note has neither line');
+  const od = plainWords(man.formats.odi.card), te = plainWords(man.formats.test.card);
+  assert.ok(od.length === 2 && /about as sure as they should be/.test(od[0]) && /neither weight can be mistaken for none/.test(od[1]), od.join(' | '));
+  assert.ok(te.length === 2 && /too sure of themselves/.test(te[0]) && /turns a quoted 90% into 8\d%/.test(te[0]) && /cannot be told from none\. On these matches it is not shown to add anything/.test(te[1]), te.join(' | '));
+  assert.equal(typo('fell inside the quoted 5-95% range and 47.7% inside the 25-75% range; difference -0.004 [-0.011, +0.004], (-0.003 on 509)'), 'fell inside the quoted 5–95% range and 47.7% inside the 25–75% range; difference −0.004 [−0.011, +0.004], (−0.003 on 509)');
+  assert.equal(typo('one-day cricket, 2019-2026, day-night'), 'one-day cricket, 2019-2026, day-night', 'words and years are left alone');
+  // the one score for a ball: every card has it, and it is the old model's less the gain
+  for (const f of ['t20', 'odi', 'test']) {
+    const b = man.formats[f].card.ball;
+    assert.ok(b && b.n > 100000 && b.model < b.old && Math.abs(b.model - b.old - b.diff) < 0.00011 && b.hi < 0, `${f}: ${JSON.stringify(b)}`);
+  }
   assert.ok(PUBLISHED.test && PUBLISHED.odi && !PUBLISHED.t20, 'only the international prices are blended with Elo');
 });
 
@@ -682,5 +733,40 @@ test('a result is said in full on the scoreboard and in brief in the title line'
         assert.match(brief, / won by (an innings and )?\d+( runs?| wickets?)?$|won the super over$/);
       }
     }
+  }
+});
+
+test('the Why ledger: the hidden draws come last, and each draw has a share of their row', () => {
+  for (const [fmt, mode] of [['t20', 'ipl'], ['odi', 'odi'], ['test', 'test']]) {
+    const D = load(fmt), cfg = G.newConfig(D, mode);
+    const g = G.Game.create(D, { ...cfg, id: `led-${fmt}`, user: 'none', first: 'A', toss: { how: 'set' }, seed: 77 }), m = g.match, mk = g.mark('innings');
+    let seen = 0, proxy = 0;
+    for (let i = 0; i < 900 && seen < 60; i++) {
+      const I = m.cur;
+      if (I && !I.end && !m.need && I.stk >= 0 && I.bowler >= 0 && i % 3 === 0) {
+        const ex = explain(m, I.stk, I.bowler), sh = ex.share(), at = ex.groups.findIndex((x) => x.group === 'day');
+        assert.ok(at >= 0, `${fmt}: every ball has hidden draws`);
+        // the rows come to the gap between the start and the ball
+        const sum = (k) => sh.reduce((a, x) => a + (x ? x[k] : 0), 0);
+        assert.ok(Math.abs(ex.start.runs + sum('runs') - ex.now.runs) < 1e-9 && Math.abs(ex.start.wicket + sum('wicket') - ex.now.wicket) < 1e-9, `${fmt}: the ledger adds up`);
+        // the hidden row is the ball against the same ball with no hidden draws: what the game counts as the day's worth
+        const w = V.dayWorth(D.P, ex.probs, ex.terms.filter((t) => t.group === 'day').map((t) => t.v));
+        assert.ok(Math.abs(w.all.runs - sh[at].runs) < 1e-9 && Math.abs(w.all.wicket - sh[at].wicket) < 1e-9, `${fmt}: ${w.all.runs} against ${sh[at].runs}`);
+        // each draw's share: they come to the row, and as written they come to the row as written
+        const ds = V.drawShares(D.P, ex), L = V.ledgerRows(ex);
+        assert.ok(Math.abs(ds.parts.reduce((a, x) => a + x.runs, 0) - sh[at].runs) < 1e-9);
+        assert.equal(Math.round(100 * ds.runs.reduce((a, x) => a + x, 0)) + 0, Math.round(100 * L.wr[at].runs) + 0, `${fmt}: runs as written`);
+        assert.equal(Math.round(10 * ds.wicket.reduce((a, x) => a + x, 0)) + 0, Math.round(10 * L.wr[at].wicket) + 0, `${fmt}: wicket as written`);
+        assert.ok(ds.live.length >= 5 && ds.live.length <= 12, `${fmt}: ${ds.live.length} draws in play`);
+        // a batter read as the new man is said to be, when he was in before the wicket fell
+        const since = ex.terms.find((t) => t.key === 'since');
+        if (since && since.note) { proxy++; assert.ok(since.note.faced <= since.note.bowled && /read as the new man/.test(since.short) && I.came[I.came.length - 1] !== I.stk); }
+        else if (since && /new to the crease/.test(since.short)) assert.equal(I.came[I.came.length - 1], I.stk, `${fmt}: the new man is the last man in`);
+        seen++;
+      }
+      if (m.need) g.autoDecide(true); else if (g.tick(mk).stop && !m.need) break;
+    }
+    assert.ok(seen >= 30, `${fmt}: ${seen} balls looked at`);
+    if (fmt !== 'test') assert.ok(proxy >= 0);
   }
 });

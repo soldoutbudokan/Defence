@@ -28,8 +28,8 @@ function FeedItem({ it, D, m, fresh, plan }) {
   }
   if (it.t === 'ov') {
     // whose call the over was, and how often the model's captain gives it to that man from there
-    const tag = it.model != null ? `your call · the model's captain had ${W(it.model)}${it.p != null ? `, yours at ${pcw(it.p)}` : ''}`
-      : it.manual ? (it.p != null ? `your call, and the model's captain's · ${pcw(it.p)}` : 'your call') : (it.p != null ? `the model's captain · ${pcw(it.p)}` : '');
+    const tag = it.model != null ? `your call · the model's captain had ${W(it.model)}${it.p != null ? ` (yours ${pcw(it.p)} of the time)` : ''}`
+      : it.manual ? (it.p != null ? `your call, and the model's captain's · ${pcw(it.p)} of the time` : 'your call') : (it.p != null ? `the model's captain · ${pcw(it.p)} of the time` : '');
     return html`<div class="ck-ovh"><b>Over ${it.o + 1}</b><span>${V.fullName(D, m, fld, it.j)}</span><span class="sp"></span>${tag ? html`<span class=${cx('ck-tag', it.model != null && 'model')} title="How often the model's captain gives this over to this bowler from here">${tag}</span>` : null}</div>`;
   }
   if (it.t === 'in') {
@@ -193,9 +193,9 @@ function standout(v) {
 }
 /** a bar out from the middle, its figure on the other side. sd: a notch one standard deviation out, on the bar's own
     side, where the figure never is */
-function Diverge({ v, max, pos, neg, text, sd }) {
+function Diverge({ v, max, pos, neg, text, sd, unit }) {
   const w = Math.min(1, Math.abs(v) / max) * 100, none = Number(text.replace('−', '-')) === 0, n = sd ? Math.min(1, sd / max) * 50 : 0;
-  return html`<span class="ck-dv"><span class="neg">${v < 0 && !none ? html`<i style=${{ width: `${w}%`, '--c': neg }}></i>` : null}</span><span class="pos">${v >= 0 && !none ? html`<i style=${{ width: `${w}%`, '--c': pos }}></i>` : null}</span>${n ? html`<u style=${{ left: `${(v < 0 && !none ? 50 - n : 50 + n).toFixed(2)}%` }}></u>` : null}<span class=${cx('num', v < 0 && !none ? 'r' : 'l', none && 'z')}>${text}</span></span>`;
+  return html`<span class="ck-dv"><span class="neg">${v < 0 && !none ? html`<i style=${{ width: `${w}%`, '--c': neg }}></i>` : null}</span><span class="pos">${v >= 0 && !none ? html`<i style=${{ width: `${w}%`, '--c': pos }}></i>` : null}</span>${n ? html`<u style=${{ left: `${(v < 0 && !none ? 50 - n : 50 + n).toFixed(2)}%` }}></u>` : null}<span class=${cx('num', v < 0 && !none ? 'r' : 'l', none && 'z')}>${text}${unit ? html`<small class="u"> ${unit}</small>` : null}</span></span>`;
 }
 const cap = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
 /** a group of terms in one line */
@@ -219,8 +219,9 @@ export function WhyPanel({ game, rev, xray, colors, setXray }) {
   const jNow = live ? (Ic.bowler >= 0 ? Ic.bowler : (game.pick != null ? game.pick : -1)) : -1;
   const stk = live ? (own.stk != null && (own.stk === Ic.stk || own.stk === Ic.nst) ? own.stk : Ic.stk) : -1, j = own.j != null ? own.j : jNow;
   const ex = useMemo(() => (live && j >= 0 ? explain(m, stk, j) : null), [rev, stk, j]);
-  // the sum as a ledger: where the ball starts, what each group adds (shares that come to exactly the gap), the ball
-  const sh = useMemo(() => (ex ? ex.share() : null), [ex]);
+  // the sum as a ledger: where the ball starts, what each group adds (shares that come to exactly the gap), the ball.
+  // The figures are written as a column, so that the rows add up to the gap between the first figure and the last.
+  const L = useMemo(() => (ex ? V.ledgerRows(ex) : null), [ex]), sh = L ? L.sh : null;
   if (!ex) {
     return html`<div class="ck-card"><h3>Why these odds</h3><p class="lede">${m.done ? 'The match is over. Every ball of it was one draw from eleven chances, and this panel showed where each chance came from.' : Ic && Ic.pend ? 'A wicket has fallen. The reasons come back when the next batter is in: the model draws who faces the next ball as he arrives.' : 'Between innings. The reasons come back with the next ball.'}</p></div>
       <${DayCard} game=${game} rev=${rev} xray=${xray || m.done} setXray=${setXray} done=${m.done} colors=${colors} />`;
@@ -236,18 +237,14 @@ export function WhyPanel({ game, rev, xray, colors, setXray }) {
   const maxR = Math.max(0.08, ...groups.map((g, i) => (seen(g) ? Math.abs(sh[i].runs) : 0))), maxW = Math.max(0.004, ...groups.map((g, i) => (seen(g) ? Math.abs(sh[i].wicket) : 0)));
   // the figures as written: the strip's own for the chances, and the rows' shares rounded so that they add up to the
   // gap between the two figures they stand between
-  const figStart = V.bandFigures(V.showProbs(ex.p0)), figNow = V.bandFigures(V.showProbs(ex.probs));
-  const rows = groups.map((g, i) => i).filter((i) => sh[i]);
-  const uR = V.apportion(rows.map((i) => sh[i].runs), 0.01, Number(ex.now.runs.toFixed(2)) - Number(ex.start.runs.toFixed(2)));
-  const uW = V.apportion(rows.map((i) => sh[i].wicket), 0.001, (figNow[6].u - figStart[6].u) * 0.001);
-  const wr = {}; rows.forEach((i, k) => { wr[i] = { runs: uR[k] / 100, wicket: uW[k] / 10 }; });
+  const figStart = L.figStart, figNow = L.figNow, wr = L.wr;
   const bowlers = []; for (let x = 0; x < F.n; x++) if (F.plan.men.indexOf(x) >= 0 || Ic.bOvers[x] > 0 || x === j) bowlers.push(x);
   const set = (patch) => { setWhat({ k: Ic.k, stk, j, ...patch }); setOpen(null); };
   const whatIf = stk !== Ic.stk || j !== jNow;
   return html`
     <div class="ck-card">
       <h3>Why these odds</h3>
-      <p class="lede">For every ball the model adds up ${ex.terms.length} terms, each one a push on the odds of every outcome against a dot ball. They are grouped below, as a sum: where the ball starts, what each group adds here, and the ball.</p>
+      <p class="lede">${ex.terms.length} of the model's terms apply to this ball, each one a push on the odds of every outcome against a dot ball. They are grouped below as a ledger: where the ball starts, what each group adds here, and the ball.</p>
       <div class="ck-whatif">
         <label><span>Batter <i>${stk === Ic.stk ? 'on strike' : 'at the other end'}</i></span><select class="ck-select" value=${stk} onChange=${(e) => set({ stk: Number(e.target.value) })}>${[Ic.stk, Ic.nst].filter((x) => x >= 0).map((x) => html`<option value=${x}>${V.shortName(D, m, bat, x)}</option>`)}</select></label>
         <label><span>Bowler <i>${j === jNow ? (Ic.bowler >= 0 ? 'bowling now' : (game.pick != null ? (game.picked ? 'your pick' : 'the model\'s pick so far') : 'to bowl')) : 'not bowling now'}</i></span><select class="ck-select" value=${j} onChange=${(e) => set({ j: Number(e.target.value) })}>${bowlers.map((x) => html`<option value=${x}>${V.shortName(D, m, fld, x)}</option>`)}</select></label>
@@ -271,7 +268,7 @@ export function WhyPanel({ game, rev, xray, colors, setXray }) {
               <span class="cell"><span class="lab">wicket</span><span class="ck-abs">${figStart[6].t}%</span></span>
               <span class="car" aria-hidden="true"><${I.caret} /></span>` : html`
               <span class="cell"><span class="lab">runs</span><${Diverge} v=${wr[i].runs} max=${maxR} pos=${batC} neg=${fldC} text=${signed(wr[i].runs)} /></span>
-              <span class="cell"><span class="lab">wicket</span><${Diverge} v=${wr[i].wicket / 100} max=${maxW} pos=${fldC} neg=${batC} text=${signed(wr[i].wicket, 1)} /></span>
+              <span class="cell"><span class="lab">wicket</span><${Diverge} v=${wr[i].wicket / 100} max=${maxW} pos=${fldC} neg=${batC} text=${signed(wr[i].wicket, 1)} unit="pts" /></span>
               <span class="car" aria-hidden="true"><${I.caret} /></span>`}
           </button>
           ${isOpen ? html`<div class="ck-why-more">
@@ -280,7 +277,8 @@ export function WhyPanel({ game, rev, xray, colors, setXray }) {
               <p class="ck-foot">The model's own table for this innings, over and wickets down: a ball there with nothing known of who is batting or bowling, where, or how the day is going. Every row below moves the ball from here.</p>` : html`
               <p class="ck-mx-cap">Times the odds of each outcome, against a dot ball</p>
               <${Mults} terms=${g.terms} />
-              <p class="ck-foot">1.25 makes an outcome a quarter more likely than it was, 0.80 a fifth less, and 1.00 leaves it be. Out is out to the bowler, RO run out, Wd wide, Nb no-ball, B byes or leg-byes.</p>`}
+              <p class="ck-foot">1.25 makes an outcome a quarter more likely than it was, 0.80 a fifth less, and 1.00 leaves it be. Out is out to the bowler, RO run out, Wd wide, Nb no-ball, B byes or leg-byes.</p>
+              ${g.terms.filter((t) => t.note && t.note.kind === 'since').map((t) => html`<p class="ck-foot"><span class="ck-tag">How the model reads it</span> The model keeps no record of who came in when. After a wicket it reads the striker as the new man unless he has faced more balls than have been bowled since: ${sN} has faced ${t.note.faced}, and ${t.note.bowled} ${t.note.bowled === 1 ? 'has' : 'have'} been bowled since the wicket. So he gets the new man's row here, though he was in before it fell.</p>`)}`}
           </div>` : null}`;
         })}
         <div class="ck-why-row sum ck-total">
@@ -291,7 +289,7 @@ export function WhyPanel({ game, rev, xray, colors, setXray }) {
         </div>
       </div>
       ${ex.rules.map((r) => html`<p class="ck-foot"><span class="ck-tag">Law</span> ${r}</p>`)}
-      <p class="ck-foot">A bar to the right is more runs, or more chance of a wicket; its colour says whom that helps. The terms compound, so a group's bar is its share of the whole move: what it adds, averaged over every order the groups could be added in. ${!xray && groups.some((g) => g.group === 'day') ? 'With the hidden row counted, the rows add up exactly.' : 'The rows add up exactly.'} Tap one for the terms inside it. ${ex.rated.bat ? '' : `${sN} has no rating of his own: a typical batter in his place stands in. `}${ex.rated.bowl ? '' : `${bN} has no rating of his own: a typical bowler of his kind stands in.`}</p>
+      <p class="ck-foot">Runs are the runs the model expects off the ball; wicket is the chance of a wicket, and a row moves it by so many percentage points. A bar to the right is more runs, or more chance of a wicket; its colour says whom that helps. The terms compound, so a group's bar is its share of the move: what it adds, averaged over every order the groups could be added in. ${groups.some((g) => g.group === 'day') ? (xray ? 'The hidden draws come last: their row is the ball as it is against the same ball without them. The rows add up exactly.' : 'With the hidden row counted, the rows add up exactly.') : 'The rows add up exactly.'} Tap one for the terms inside it. ${ex.rated.bat ? '' : `${sN} has no rating of his own: a typical batter in his place stands in. `}${ex.rated.bowl ? '' : `${bN} has no rating of his own: a typical bowler of his kind stands in.`}</p>
     </div>
     <${DayCard} game=${game} rev=${rev} ex=${ex} whatIf=${whatIf} xray=${xray} setXray=${setXray} colors=${colors} />`;
 }
@@ -300,8 +298,9 @@ export function WhyPanel({ game, rev, xray, colors, setXray }) {
 export function DayCard({ game, rev, ex, whatIf, xray, setXray, done, colors }) {
   const m = game.match, P = m.P, D = game.D, Ic = m.cur;
   const h = V.hidden(m), rows = useMemo(() => game.dayRows(), [rev, game.rev]);
-  const live = ex && xray ? ex.terms.filter((t) => t.group === 'day') : [], at = ex ? ex.groups.findIndex((g) => g.group === 'day') : -1, all = at >= 0 ? ex.share()[at] : null;
-  const maxR = Math.max(0.02, ...live.map((t) => Math.max(Math.abs(t.runs), t.sd ? t.sd.runs : 0))) * 1.08, maxW = Math.max(0.001, ...live.map((t) => Math.max(Math.abs(t.wicket), t.sd ? t.sd.wicket : 0))) * 1.08;
+  // each draw's share of what the hidden draws do to this ball, written to come to the ledger's own row for them
+  const ds = useMemo(() => (ex && xray ? V.drawShares(P, ex) : null), [ex, xray]), live = ds ? ds.live : [];
+  const maxR = Math.max(0.02, ...live.map((t, i) => Math.max(Math.abs(ds.parts[i].runs), t.sd ? t.sd.runs : 0))) * 1.08, maxW = Math.max(0.001, ...live.map((t, i) => Math.max(Math.abs(ds.parts[i].wicket), t.sd ? t.sd.wicket : 0))) * 1.08;
   const batC = colors && Ic ? colors[Ic.bat] : 'var(--ink-2)', fldC = colors && Ic ? colors[Ic.fld] : 'var(--ink-3)';
   const weather = h.avail != null ? html`<div class="ck-facts two">
       <div class="ck-fact"><div class="v">${Math.round(h.avail)}</div><div class="k">${h.availSet ? 'overs this match is given' : 'overs the weather allows, of 450'}</div></div>
@@ -316,16 +315,23 @@ export function DayCard({ game, rev, ex, whatIf, xray, setXray, done, colors }) 
         ${weather}
         ${live.length ? html`
           <h4 class="ck-h4">On ${whatIf ? 'the ball you are trying out' : 'the ball about to be bowled'}</h4>
+          ${colors && Ic ? html`<${Legend} items=${[{ c: batC, label: `helps ${V.teamOf(D, m, Ic.bat).short} (batting)`, kind: 'sq' }, { c: fldC, label: `helps ${V.teamOf(D, m, Ic.fld).short} (bowling)`, kind: 'sq' }]} />` : null}
           <div class="ck-why">
             <div class="ck-why-h"><span>Draw</span><span>Runs off the ball</span><span>Wicket chance, points</span><span></span></div>
-            ${live.map((t) => html`<div class="ck-why-row flat" key=${t.key}>
+            ${live.map((t, i) => html`<div class="ck-why-row flat" key=${t.key}>
               <span class="what"><span class="t">${t.label}</span><span class="d">${t.every ? `drawn ${t.every}` : ''}</span></span>
-              <span class="cell"><span class="lab">runs</span><${Diverge} v=${t.runs} max=${maxR} pos=${batC} neg=${fldC} text=${signed(t.runs)} sd=${t.sd ? t.sd.runs : 0} /></span>
-              <span class="cell"><span class="lab">wicket</span><${Diverge} v=${t.wicket} max=${maxW} pos=${fldC} neg=${batC} text=${signed(100 * t.wicket, 1)} sd=${t.sd ? t.sd.wicket : 0} /></span>
+              <span class="cell"><span class="lab">runs</span><${Diverge} v=${ds.runs[i]} max=${maxR} pos=${batC} neg=${fldC} text=${signed(ds.runs[i])} sd=${t.sd ? t.sd.runs : 0} /></span>
+              <span class="cell"><span class="lab">wicket</span><${Diverge} v=${ds.wicket[i] / 100} max=${maxW} pos=${fldC} neg=${batC} text=${signed(ds.wicket[i], 1)} sd=${t.sd ? t.sd.wicket : 0} unit="pts" /></span>
               <span></span>
             </div>`)}
+            <div class="ck-why-row flat sum ck-total">
+              <span class="what"><span class="t">Together</span><span class="d">the hidden row of the ledger</span></span>
+              <span class="cell"><span class="lab">runs</span><span class="ck-abs">${signed(ds.total.runs)}</span></span>
+              <span class="cell"><span class="lab">wicket</span><span class="ck-abs">${signed(ds.total.wicket, 1)}<small class="u"> pts</small></span></span>
+              <span></span>
+            </div>
           </div>
-          <p class="ck-foot">A bar is what the ball would lose without that draw. The notch marks one standard deviation of a draw of that kind, so a bar past its notch is an unusual one.${all ? html` Together they are worth <b>${signed(all.runs)}</b> runs and <b>${signed(100 * all.wicket, 1)}</b> points of wicket chance on this ball.` : ''}</p>` : null}
+          <p class="ck-foot">A bar is that draw's share of what the hidden draws do to this ball: the ball as it is against the same ball without them, shared out over every order the draws could be added in. A bar to the right is more runs, or more chance of a wicket. The notch marks one standard deviation of a draw of that kind, so a bar past its notch is an unusual one.</p>` : null}
         ${rows.length ? html`
           <h4 class="ck-h4">${done ? 'What the draws were worth' : 'What the draws have been worth so far'}</h4>
           <table class="ck-table ck-worth">

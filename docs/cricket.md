@@ -36,7 +36,8 @@ the batting order to the model's captain until play stops. It still stops where 
 would declare or where a follow-on is on offer, and asks you. Only "To the end of the
 match" takes those calls for you too.
 
-The men you can choose from sit above the Ball button in one grid, every man in view.
+The men you can choose from sit above the Ball button in one grid, every man in view
+(four to a row on a phone, three on the narrowest, so that every name is whole).
 The men who have bowled this innings come first, in the order they came on, and the
 rest follow in the order of the model captain's odds. Each chip carries those odds as a
 figure and as a bar, and a dot marks the man his draw fell on. Until you choose, the
@@ -78,7 +79,14 @@ wheels or pitch maps. Nothing on screen is invented.
   ends on the chances the ball is bowled at. A row names the outcome it moves most when
   it moves one by half or more ("no-ball ×2.32"), and opens to a table of what each of
   its terms does to the odds of all ten outcomes against a dot ball. You can put another
-  batter or bowler in to see what changes.
+  batter or bowler in to see what changes. The rows add up to the ball exactly: the
+  visible groups share the gap between the base rate and the ball without the hidden
+  draws, and the hidden draws come last, as the ball as it is against that. Where the
+  model's reading of the crease differs from what happened, the row says so. The model
+  keeps no record of who came in when: after a wicket it reads the striker as the new
+  man unless he has faced more balls than have been bowled since, so a batter who was
+  in before the wicket fell can get the new man's row, and the ledger marks it "read as
+  the new man".
 - **Forecast.** The chance of each result and the likely final score. The game finds
   them by playing the rest of the match many times from the ball about to be bowled
   (3,000 times in a T20, 2,000 in an ODI, 900 in a Test), with the model's captains in
@@ -93,9 +101,9 @@ wheels or pitch maps. Nothing on screen is invented.
   draw how things will go against expectation for the match, each side, each innings,
   each passage of play, each bowler, each spell and each batter, and in Tests how many
   overs the weather will allow. Nobody in the match can see the draws, and the forecast
-  does not know them. The X-ray switch shows them: the draws in play on each ball as
-  rows of the ledger, what they have been worth so far in runs and wickets, and a
-  second forecast that is told them.
+  does not know them. The X-ray switch shows them: the draws in play on each ball, each
+  with its share of the ledger's hidden row (the shares add up to that row), what they
+  have been worth so far in runs and wickets, and a second forecast that is told them.
 - **Scorecard**, with partnerships, run charts and the bowling.
 - **On a phone** the four tabs sit under the title and each takes the whole screen:
   Match (the scoreboard, the men at the crease and the ball-by-ball feed), Scorecard,
@@ -107,8 +115,21 @@ wheels or pitch maps. Nothing on screen is invented.
   the Cricket home screen and behind a link under every forecast: the model's log loss
   beside the model it replaced, a results-only Elo and a coin; how often its favourites
   won against what it said, with the range chance alone allows for that many matches;
-  and its own list of weaknesses. The words and figures are the note's. The range is
-  worked out here and is labelled so.
+  the note's one score for a single ball (the log loss of a delivery, beside the old
+  model's); and its own list of weaknesses. The words and figures are the note's. Three
+  things are worked out here and labelled so: the range; a count of the favourites
+  table's rows against the matches the note scores, said where they differ; and "In
+  plain words", which reads the note's two hardest figures back (whether the odds are
+  too sure of themselves, and whether the model adds anything beside a rating that
+  knows only results). One sentence of the Test note is left out, because it is about
+  associate sides and Tests have none.
+- **Names.** A man has one short name, the one he goes by, wherever space is tight. The
+  data writes a player by initials and family name ("JJ Bumrah") unless he is known by
+  his given name ("Kuldeep Yadav"), and the short name follows that: Bumrah, Kuldeep. A
+  family name shared by many (Sharma, Patel, Singh, Khan and the like) never stands
+  alone. A short table holds the best-known men the rule gets wrong (Rohit, Axar,
+  Rinku, Hardik). Two men in one match who would share a short name get their full
+  names. Scorecards and elevens use the name as published.
 
 ## The five modes
 
@@ -128,8 +149,21 @@ of it on the day you set the match up: its last eleven if it has played within t
 format's fresh days (10 for ODIs, 30 for Tests), else its usual eleven. In Tests the
 usual eleven takes the balance of spin and pace the side picks in that part of the
 world, so it changes with the ground: India's usual eleven in Asia has two more
-spinners than its usual eleven elsewhere. The setup marks which eleven is the model's
-pick and says why. An eleven you choose or change stays as you left it.
+spinners than its usual eleven elsewhere. The last eleven of a side that has just
+played changes its spinners in the same way when the match is in another part of the
+world. The setup marks which eleven is the model's pick and says why. An eleven you
+choose or change stays as you left it.
+
+The IPL's level of play can be set to any season the model fitted. The season to come
+has no level of its own until it is played: the model plays it at the last season's,
+and the setup says so.
+
+For an IPL match the ground picker lists the two sides' home grounds, then the other
+grounds the IPL has used by IPL matches played, then the rest of the world's. A few
+ground names are shortened where the data's name carries a sponsor's alias in brackets
+or a full honorific; the model's term for the ground is untouched. Every ground's
+figures say how many matches they rest on, and are marked as thin evidence under
+twenty. The model publishes no range for them.
 
 Two things are worked out for the game, because the published T20 export carries
 lineups and season terms for the IPL only. Both are marked on screen wherever they are

@@ -26,8 +26,9 @@ function SummaryLines({ sum }) {
 }
 export function Home({ manifest, saved, recent, onMode, onResume, onForget, busy, error, extra }) {
   const modes = (manifest && manifest.modes) || {}, f = (manifest && manifest.formats) || {};
-  const facts = (id) => { const m = modes[id]; if (!m) return ''; return id === 'league' ? `${m.levels} league levels · ${m.sides} sides` : `${m.sides} sides · ${m.grounds} grounds`; };
-  const sum = saved && saved.sum;
+  const facts = (id) => { const m = modes[id]; if (!m) return ''; return id === 'league' ? `${m.levels} levels · ${m.sides} sides` : `${m.sides} sides · ${m.grounds} grounds`; };
+  // a finished match is in the banner above: the list under it starts with the one before
+  const sum = saved && saved.sum, past = (recent || []).filter((r) => !(sum && sum.done && r.id === sum.id));
   return html`
     <div class="view"><div class="col ck-home">
       <div class="ck-topline"><h1>Cricket</h1>${extra}</div>
@@ -43,12 +44,12 @@ export function Home({ manifest, saved, recent, onMode, onResume, onForget, busy
       <div class="ck-modes">
         ${data.MODES.map((m) => html`
           <button key=${m.id} class=${cx('ck-mode', m.id === 'test' && 'wide', busy === m.id && 'busy')} onClick=${() => onMode(m.id)} disabled=${!!busy}>
-            <b>${m.name}</b>${m.long !== m.name ? html`<span class="long">${m.long}</span>` : null}<small>${m.blurb}</small><span class="facts">${busy === m.id ? 'Loading the model…' : facts(m.id)}</span>
+            <b>${m.name}</b><span class="long">${m.card}</span><small>${m.blurb}</small><span class="facts">${busy === m.id ? 'Loading the model…' : facts(m.id)}</span>
           </button>`)}
       </div>
-      ${recent && recent.length ? html`
-        <div class="panel"><h3>Recent results</h3><div>
-          ${recent.map((r) => html`<div class="ck-result-row" key=${r.id}><div class="grow"><div class="t">${r.text}</div><div class="d">${data.modeOf(r.mode).name} · ${r.A.short} ${scoreOf(r, 'A')} · ${r.B.short} ${scoreOf(r, 'B')} · ${r.ground} · ${fmtDate(r.at)}</div></div></div>`)}
+      ${past.length ? html`
+        <div class="panel"><h3>${sum && sum.done ? 'Earlier results' : 'Recent results'}</h3><div>
+          ${past.map((r) => html`<div class="ck-result-row" key=${r.id}><div class="grow"><div class="t">${r.text}</div><div class="d">${data.modeOf(r.mode).name} · ${r.A.short} ${scoreOf(r, 'A')} · ${r.B.short} ${scoreOf(r, 'B')} · ${r.ground} · ${fmtDate(r.at)}</div></div></div>`)}
         </div></div>` : null}
       <div class="panel ck-how">
         <h3>What this is</h3>
@@ -75,7 +76,7 @@ function TeamSheet({ D, cfg, side, onPick, onClose }) {
   const nth = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
   const about = (t, list) => {
     const ranked = list.filter((x) => x.rank).length, men = t.lineups.default.order.slice(0, 3).map((id) => data.playerName(D, id)).join(', ');
-    return `${t.rank && ranked > 1 ? `The model ranks it ${nth(t.rank)} of ${ranked} · ` : ''}${men}…`;
+    return `${t.rank && ranked > 1 ? `${nth(t.rank)} of ${ranked} on the model's rating · ` : ''}${men}…`;
   };
   return html`
     <${Sheet} title="Choose a side" onClose=${onClose}>
@@ -98,10 +99,13 @@ function GroundSheet({ D, cfg, onPick, onClose }) {
   const home = list.filter((v) => v.home), ofA = (v) => v.id === A.home || v.country === A.name, cap = want ? 60 : 8;
   const gA = home.filter(ofA), gB = home.filter((v) => !ofA(v)), split = gA.length + gB.length > 3 && gA.length && gB.length;
   const groups = !home.length ? [] : split ? [[`In ${gA[0].country || A.name}`, gA.slice(0, cap)], [`In ${gB[0].country || B.name}`, gB.slice(0, cap)]] : [['Home grounds', gA.concat(gB).slice(0, cap)]];
-  const shown = new Set(groups.flatMap(([, g]) => g.map((v) => v.id))), rest = list.filter((v) => !shown.has(v.id)).sort((x, y) => (y.n - x.n) || (x.name < y.name ? -1 : 1));
+  const shown = new Set(groups.flatMap(([, g]) => g.map((v) => v.id))), others = list.filter((v) => !shown.has(v.id)).sort((x, y) => (y.n - x.n) || (x.name < y.name ? -1 : 1));
+  // an IPL match: the grounds the IPL has used come before the rest of the world's
+  const league = cfg.mode === 'ipl' ? others.filter((v) => v.ipl > 0).sort((x, y) => (y.ipl - x.ipl) || (x.name < y.name ? -1 : 1)) : [];
+  const rest = league.length ? others.filter((v) => !(v.ipl > 0)) : others;
   const row = (v) => html`
     <button class="ck-opt" key=${v.id} aria-pressed=${cfg.ground.venue === v.id ? 'true' : 'false'} onClick=${() => onPick({ venue: v.id })}>
-      <span class="grow"><span class="t">${v.name}</span><span class="d">${[v.country, `${v.n} ${v.n === 1 ? 'match' : 'matches'} in the data`].filter(Boolean).join(' · ')}</span></span>
+      <span class="grow"><span class="t">${v.name}</span><span class="d">${[v.country, cfg.mode === 'ipl' && v.ipl > 0 ? `${v.ipl} IPL ${v.ipl === 1 ? 'match' : 'matches'} of ${v.n} in the data` : `${v.n} ${v.n === 1 ? 'match' : 'matches'} in the data`].filter(Boolean).join(' · ')}</span></span>
       <span class="r">runs ${delta(v.m.rpo)}<br />wickets ${delta(v.m.wpo)}</span>
     </button>`;
   return html`
@@ -110,7 +114,8 @@ function GroundSheet({ D, cfg, onPick, onClose }) {
       ${intl && !want ? html`<div class="ck-group">No particular ground</div>
         <button class="ck-opt" aria-pressed=${!cfg.ground.venue && !cfg.ground.country ? 'true' : 'false'} onClick=${() => onPick({})}><span class="grow"><span class="t">Neutral ground</span><span class="d">An average host country, nobody at home</span></span></button>` : null}
       ${hosts.length ? html`<div class="ck-group">A country, no particular ground</div>${hosts.map((c) => html`<button class="ck-opt" key=${c} aria-pressed=${!cfg.ground.venue && cfg.ground.country === c ? 'true' : 'false'} onClick=${() => onPick({ country: c })}><span class="grow"><span class="t">Somewhere in ${c}</span><span class="d">The host country's terms, an average ground</span></span></button>`)}` : null}
-      ${rest.length ? html`<div class="ck-group">${want ? (groups.length ? 'Other grounds' : 'Grounds') : `The other ${rest.length} grounds, most matches first`}</div>${rest.slice(0, 80).map(row)}${rest.length > 80 ? html`<p class="ck-foot" style="padding:8px 10px">${rest.length - 80} more. Search to narrow it down.</p>` : null}` : null}
+      ${league.length ? html`<div class="ck-group">${want ? 'Other IPL grounds' : `The other ${league.length} grounds the IPL has used, most IPL matches first`}</div>${league.map(row)}` : null}
+      ${rest.length ? html`<div class="ck-group">${want ? (groups.length || league.length ? 'Other grounds' : 'Grounds') : league.length ? `${rest.length} grounds elsewhere, most matches first` : `The other ${rest.length} grounds, most matches first`}</div>${rest.slice(0, 80).map(row)}${rest.length > 80 ? html`<p class="ck-foot" style="padding:8px 10px">${rest.length - 80} more. Search to narrow it down.</p>` : null}` : null}
       ${!list.length && !hosts.length ? html`<div class="empty">No ground matches that.</div>` : null}
     <//>`;
 }
@@ -126,7 +131,8 @@ function GroundFacts({ D, venue }) {
     : `Spin takes ${word(m.spin_wpo, 'wickets')}, pace ${word(m.pace_wpo, 'wickets')}.`;
   return html`
     <div class="ck-gfacts">${tiles.filter(([v]) => v != null).map(([v, k]) => html`<div class="ck-gfact" key=${k}><div class="v">${delta(v)}</div><div class="k">${k}</div></div>`)}</div>
-    <p class="hint">The model's term for this ground, against an average one. ${split}</p>`;
+    <p class="hint">The model's term for this ground: each figure is against the same thing at an average ground. ${split}</p>
+    <p class=${cx('hint', venue.n < 20 && 'ck-thin')}>${venue.n < 20 ? html`<b>Thin evidence.</b> ` : null}It rests on ${venue.n} ${venue.n === 1 ? 'match' : 'matches'} here, and the model publishes no range for it${venue.n < 20 ? ': read these as rough.' : '.'}</p>`;
 }
 const word = (x, what) => { const d = Math.round((x - 1) * 100); return d === 0 ? `the usual ${what}` : `${Math.abs(d)}% ${d > 0 ? 'more' : 'fewer'} ${what}`; };
 
@@ -210,6 +216,7 @@ function pickedWhy(D, team, key, host) {
   if (key === 'default') return (Date.now() - Date.parse(`${team.last}T00:00:00Z`)) / 864e5 <= fresh
     ? `The model's pick today: ${team.name} last played on ${last}, and within ${fresh} days of a match it expects the same eleven.`
     : `The model's pick today: the latest eleven is also the usual one.`;
+  if (key.startsWith('default_')) return `The model's pick today: ${team.name} last played on ${last}, and within ${fresh} days of a match it expects the same eleven, with the spinners the side picks in this part of the world.`;
   return `The model's pick today: ${team.name} last played on ${last}. After ${fresh} days without a match it expects the usual eleven${key.startsWith('usual_') && host ? `, with the balance the side picks in that part of the world` : ''}.`;
 }
 
@@ -274,12 +281,12 @@ export function Setup({ D, cfg, setCfg, onBack, onStart, extra }) {
             </div>
             <div class="panel">
               <h3>Conditions</h3>
-              ${envs ? html`<div class="ck-field"><div class="lab"><b>Level of play</b><span>${env && env.approx ? 'rebuilt' : 'published season term'}</span></div>
+              ${envs ? html`<div class="ck-field"><div class="lab"><b>Level of play</b><span>${env && env.approx ? 'rebuilt' : env && env.carried ? 'not yet played' : 'fitted to that season'}</span></div>
                 <select class="ck-select" value=${cfg.env} onChange=${(e) => setCfg({ ...cfg, env: e.target.value })} aria-label="Level of play">
                   ${envs.list.some((e) => e.approx) ? html`<optgroup label="Rebuilt from the model's league figures">${envs.list.filter((e) => e.approx).map((e) => html`<option value=${e.key}>${e.label}</option>`)}</optgroup>` : null}
-                  <optgroup label="IPL seasons, as published">${envs.list.filter((e) => !e.approx).slice().reverse().map((e) => html`<option value=${e.key}>${e.label}</option>`)}</optgroup>
+                  <optgroup label="IPL seasons, as published">${envs.list.filter((e) => !e.approx).slice().reverse().map((e) => html`<option value=${e.key}>${e.label}${e.carried ? ' (to come)' : ''}</option>`)}</optgroup>
                 </select>
-                <p class="hint">${env && env.note ? env.note : 'How freely runs came and wickets fell in that season, as the model fitted it.'}</p></div>` : null}
+                <p class="hint">${env && env.note ? env.note : env && env.carried ? `${env.label} has not been played. The model plays it at the level of ${env.carried}, the last season in its data: how freely runs came and wickets fell that year.` : 'How freely runs came and wickets fell in that season, as the model fitted it.'}</p></div>` : null}
               ${cond.pitch ? html`<div class="ck-field"><div class="lab"><b>Pitch</b></div>
                 <div class="togs">${cond.pitch.map((x) => html`<button class="tog" key=${x.key} aria-pressed=${(cfg.conditions.pitch || 'normal') === x.key ? 'true' : 'false'} onClick=${() => setCfg({ ...cfg, conditions: { ...cfg.conditions, pitch: x.key } })}>${x.label}</button>`)}</div>
                 <p class="hint">${pitch ? pitch.note : ''}</p></div>` : null}

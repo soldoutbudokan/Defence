@@ -1,6 +1,6 @@
 {
   "source": "soldoutbudokan/BeatingAnything",
-  "commit": "7f2161f31bc28388269c42e7930201ccc1a6fa51",
+  "commit": "fb39445501d88f5fc135cd5958c3b1e9d008ad69",
   "engines": {
     "ipl-sim.cjs": {
       "from": "docs/models/ipl/sim.js",
