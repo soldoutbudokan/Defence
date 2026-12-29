@@ -42,6 +42,7 @@ also install it from the address bar.
 | `app/state.json` | the app | topics, accounts, limits, levels |
 | `app/days.json` | the app | minutes and counts per day |
 | `app/ratings.json` | the app | alpha, slop and skip |
+| `app/push.json` | the app | the push address of each device with alerts on |
 | `app/srsFacts.json`, `app/srsState.json` | the app | your facts and their schedule |
 
 The app saves within about 25 seconds of a change, and at once when you leave it. It picks

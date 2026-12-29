@@ -39,6 +39,21 @@ self.addEventListener('message', (e) => {
   filling = filling || fillVoice().catch(() => {}).finally(() => { filling = null; });
   e.waitUntil(filling);
 });
+// Breaking news. iPhones show these by themselves; other browsers hand them over here.
+self.addEventListener('push', (e) => {
+  let n = null;
+  try { n = e.data.json().notification; } catch { /* not ours */ }
+  if (n && n.title) e.waitUntil(self.registration.showNotification(n.title, { body: n.body, lang: n.lang, icon: 'icons/icon-512.png', data: { url: n.navigate } }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = String(e.notification.data?.url || '');
+  const to = url.startsWith(self.registration.scope) ? url : self.registration.scope;
+  e.waitUntil((async () => {
+    const open = (await self.clients.matchAll({ type: 'window' }))[0];
+    if (open) { await open.focus(); await open.navigate(to); } else await self.clients.openWindow(to);
+  })());
+});
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin || !u.href.startsWith(self.registration.scope)) return;

@@ -18,6 +18,8 @@ short drills in between, and a hard stop.
   brings no new drills either, apart from one warm-up round on the day's first visit.
 - **Rikken.** The four-player Dutch trick game against three AI players that learned by
   self-play and never see your cards. How it works: `tools/rikken/README.md`.
+- **Breaking news.** A notification when something big happens in sport or the world, so
+  there is no need to check X for it. See `docs/alerts.md`.
 - **Lock in.** Time is counted across the whole day. At your limit it tells you to
   stop, and gets blunter and more effortful to dismiss each time you ignore it.
 - **Interception.** A browser extension and an iPhone Shortcut send X's home feed
@@ -37,6 +39,7 @@ app/         the web app: static files, no build step (Preact + htm, vendored)
 extension/   browser extension that redirects X's feeds
 pipeline/    scripts the feed agent runs: harvest, validate, schedule; the X reader
 agent/       the feed agent's instructions
+alerts/      the breaking-news checker, a Cloudflare Worker
 docs/        setup guides
 tools/voice/ makes the French recordings (see its README)
 tests/       unit tests (node --test) and browser tests (Playwright)
@@ -113,6 +116,7 @@ A run that finds nothing good stores nothing, and the app says so.
 | iPhone Shortcut | `docs/iphone-shortcut.md` |
 | Read your X accounts | `docs/x-reader.md` |
 | Feed refresh schedule | `docs/feed-agent.md` |
+| Breaking-news alerts | `docs/alerts.md` |
 | Cricket: the game and its data | `docs/cricket.md` |
 
 ## Development
