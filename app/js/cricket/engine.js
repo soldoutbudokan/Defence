@@ -729,7 +729,7 @@ export class Match {
       o: 0, lio: 0, step: 0, free: false, ph: 0, since: -1,
       stk: order[0], nst: order.length > 1 ? order[1] : -1, nxt: 2, came: order.slice(0, 2), pend: null,
       runs: zeros(S.n), bf: zeros(S.n), f4: zeros(S.n), s6: zeros(S.n), out: zeros(S.n), outBy: new Array(S.n).fill(-1), batted: zeros(S.n),
-      bBalls: zeros(F.n), bRuns: zeros(F.n), bWk: zeros(F.n), bMaid: zeros(F.n), bOvers: zeros(F.n), bPh: zeros(F.n * 3),
+      bBalls: zeros(F.n), bRuns: zeros(F.n), bWk: zeros(F.n), bMaid: zeros(F.n), bOvers: zeros(F.n), bPh: zeros(F.n * 3), bWd: zeros(F.n), bNb: zeros(F.n),
       // what a captain keeps an eye on: the over each man last bowled, the length of his spell, and how his last over went
       bSeen: new Array(F.n).fill(-99), bL: zeros(F.n), bLw: zeros(F.n), bLc: zeros(F.n), fell: 0,
       bowler: -1, prev: -1, fixed: o.fixed == null ? -1 : o.fixed, ovRuns: 0, ovConc: 0, ovBW: 0, ovWk0: 0, ovClock: 0, ovBB: 0, ovAdd: null,
@@ -1242,7 +1242,7 @@ export class Match {
     if (isl) { I.bBalls[j]++; I.legal++; I.lio++; if (P.isTest) this.balls++; }
     I.bRuns[j] += conc; I.ovConc += conc; I.ovRuns += runs;
     if (gone === 1) { I.bWk[j]++; I.ovBW++; }
-    if (cls === WIDE) I.exW += runs; else if (cls === NOBALL) I.exNb += 1; else if (cls === BYES) I.exB += runs;
+    if (cls === WIDE) { I.exW += runs; I.bWd[j] += runs; } else if (cls === NOBALL) { I.exNb += 1; I.bNb[j] += 1; } else if (cls === BYES) I.exB += runs;
     I.score += runs;
     I.free = cls === NOBALL ? true : (isl ? false : I.free);
     I.step++;
@@ -1256,7 +1256,7 @@ export class Match {
       else if (gone === 2 && rng() >= P.qRo) victim = I.stk === stk0 ? I.nst : I.stk;
       I.out[victim] = gone; I.outBy[victim] = gone === 1 ? j : -1;
       I.wk++; I.since = 0;
-      I.fow.push([I.score, I.wk, I.legal, victim]);
+      I.fow.push([I.score, I.wk, I.legal, victim, isl ? 0 : 1, I.legal + I.exNb]);     // score, wickets, legal balls, the man out, off a ball that did not count, balls faced by the side
       if (I.nxt < I.nb) {
         const stay = I.stk === victim ? I.nst : I.stk;
         I.pend = { victim, stay, striker: I.stk === victim, faces: P.strike ? (gone === 1 ? P.strike.wicket : P.strike.runout[Math.min(ran, 2)][victim === stk0 ? 0 : 1]) : 1 };
@@ -1409,9 +1409,9 @@ export class Match {
 }
 
 /** the version of a saved match; a save of another version is not read */
-export const SAVE_V = 2;
+export const SAVE_V = 3;
 
-const ARRS = ['runs', 'bf', 'f4', 's6', 'out', 'outBy', 'batted', 'bBalls', 'bRuns', 'bWk', 'bMaid', 'bOvers', 'bPh', 'order', 'endB', 'endL', 'bSeen', 'bL', 'bLw', 'bLc', 'came'];
+const ARRS = ['runs', 'bf', 'f4', 's6', 'out', 'outBy', 'batted', 'bBalls', 'bRuns', 'bWk', 'bMaid', 'bOvers', 'bPh', 'bWd', 'bNb', 'order', 'endB', 'endL', 'bSeen', 'bL', 'bLw', 'bLc', 'came'];
 const SWARRS = ['inn', 'bat', 'bowl', 'on', 'stage', 'short', 'spell', 'at'];
 function copyInnings(I) {
   const o = { ...I };
@@ -1465,10 +1465,11 @@ export function declFacts(inn, score, lead, wk, ov, rem, r1, r2, fell) {
 }
 export function logistic(coef, x) { let s = 0; for (let i = 0; i < coef.length; i++) s += coef[i] * x[i]; return 1 / (1 + Math.exp(-s)); }
 
-/** how a delivery is written in an over: 1 4 W . 2wd 1nb 1b */
+/** how a delivery is written in an over: 1 4 W . wd 2wd nb 5nb 1b. A figure before wd or nb is every run off that
+    ball, as scorers write it: four off a no-ball is 5nb. */
 export function symbol(cls, runs, batr, gone) {
   if (cls === WIDE) return (runs > 1 ? runs : '') + 'wd' + (gone ? 'W' : '');
-  if (cls === NOBALL) return (batr || '') + 'nb' + (gone ? 'W' : '');
+  if (cls === NOBALL) return (runs > 1 ? runs : '') + 'nb' + (gone ? 'W' : '');
   if (cls === BYES) return runs + 'b';
   if (cls === WICKET) return 'W';
   if (cls === RUNOUT) return (batr || '') + 'W';

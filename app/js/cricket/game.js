@@ -10,7 +10,7 @@ import * as V from './view.js';
 
 export const SAVE_KEY = 'defence:cricket:save';
 /** the version of a saved game: one written for other models is not read */
-export const GAME_V = 2;
+export const GAME_V = 3;
 const FEED_KEEP = 260, FEED_MAX = 900;
 const STRIDE = { t20: 1, odi: 2, test: 5 };          // overs between points of the win-probability story
 const NOVERS = { overs5: 5, overs10: 10, session: 30, day: 90 };
@@ -211,8 +211,9 @@ export class Game {
     if (e.t === 'result') { this.final(); return this.say({ t: 'res', text: V.resultText(this.D, m) }); }
     if (e.t !== 'ball') return null;
     const I = m.innings[e.k - 1], it = { t: 'b', k: e.k, o: e.o, n: e.n, cls: e.cls, runs: e.runs, batr: e.batr, gone: e.gone, stk: e.stk, j: e.bowler, free: e.free && !m.P.isTest, s: e.score, w: e.wk };
-    const prevFow = I.fow.length > (e.gone ? 1 : 0) ? I.fow[I.fow.length - (e.gone ? 2 : 1)] : [0, 0, 0];
-    if (e.gone) { const v = e.victim; Object.assign(it, { v, vr: I.runs[v], vb: I.bf[v], v4: I.f4[v], v6: I.s6[v], pr: e.score - prevFow[0], pb: I.legal - prevFow[2] }); }
+    const prevFow = I.fow.length > (e.gone ? 1 : 0) ? I.fow[I.fow.length - (e.gone ? 2 : 1)] : [0, 0, 0, -1, 0, 0];
+    // a stand's balls are the balls its two men faced: no-balls count, wides do not
+    if (e.gone) { const v = e.victim; Object.assign(it, { v, vr: I.runs[v], vb: I.bf[v], v4: I.f4[v], v6: I.s6[v], pr: e.score - prevFow[0], pb: I.legal + I.exNb - prevFow[5], ao: I.wk >= I.allOut ? 1 : 0 }); }
     this.say(it);
     this.last = { ...e, day: null, seq: ++this.seq };
     this.dayAdd(I, e);

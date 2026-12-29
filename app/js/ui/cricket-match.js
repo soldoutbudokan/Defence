@@ -370,7 +370,7 @@ function Brief({ game, colors }) {
       <div class="hd"><span class="ck-kicker">The match in brief</span></div>
       ${rows.map((r) => html`
         <div class="inn" key=${r.k}>
-          <div class="h"><i style=${{ background: colors[r.side] }}></i><b>${r.short} ${r.score}</b><span>${r.overs} overs</span></div>
+          <div class="h"><i style=${{ background: colors[r.side] }}></i><b>${r.short} ${r.score}</b><span>${r.allOut ? 'all out, ' : ''}${r.overs} overs</span></div>
           <div class="two">
             <div>${r.bat.map((b) => html`<span><span class="n">${b.short}</span><b>${b.runs}${b.out ? '' : '*'}</b> (${b.bf})</span>`)}</div>
             <div>${r.bowl.map((b) => html`<span><span class="n">${b.short}</span><b>${b.wk}/${b.runs}</b> (${V.oversShort(b.balls)})</span>`)}</div>
@@ -493,7 +493,7 @@ function Dock({ vm, game, running, speed, setSpeed, go, stop, act, pickMan, menu
           </button>`)}
         </div>
       </div>` : null}
-    ${vm.canDeclare && vm.declP >= 0.01 ? html`<div class="ck-decl"><span>${vm.inn === 1 ? `${vm.score} on the board` : vm.lead >= 0 ? `Lead of ${vm.lead}` : `${-vm.lead} behind`}. The model's captain would declare now <b>${pcw(vm.declP)}</b> of the time.</span><button class="ck-link" onClick=${() => { if (window.confirm(`Declare at ${vm.score}?`)) act(() => game.declare()); }}>Declare</button></div>` : null}
+    ${vm.canDeclare && vm.declP >= 0.003 ? html`<div class="ck-decl"><span>${vm.inn === 1 ? `${vm.score} on the board` : vm.lead >= 0 ? `Lead of ${vm.lead}` : `${-vm.lead} behind`}. The model's captain would declare now <b>${pcw(vm.declP)}</b> of the time.</span><button class="ck-link" onClick=${() => { if (window.confirm(`Declare at ${vm.score}?`)) act(() => game.declare()); }}>Declare</button></div>` : null}
     <div class="ck-go">
       <button class="btn" onClick=${() => go('ball')} title="Bowl one ball (B or Space). Press again while it is in the air to hurry it.">Ball</button>
       <button class="btn quiet" onClick=${() => go('over')} title="Bowl the over (O or Enter)">Over</button>

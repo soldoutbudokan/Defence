@@ -54,7 +54,7 @@ export function Home({ manifest, saved, recent, onMode, onResume, onForget, busy
         <h3>What this is</h3>
         <ol>
           <li><b>One model a format.</b> ${f.t20 ? html`The T20 model was fitted to ${f.t20.meta.balls.toLocaleString('en')} deliveries, the ODI model to ${f.odi.meta.balls.toLocaleString('en')}, the Test model to ${f.test.meta.balls.toLocaleString('en')}.` : ''} For every ball each one gives eleven chances: a wide, a no-ball, byes, a wicket, a run out, and 0, 1, 2, 3, 4 or 6 off the bat.</li>
-          <li><b>The game is that model, one draw at a time.</b> The scoreboard shows the chances for the next ball and where the draw fell. Tests in this repository check that the engine here plays the same match, ball for ball, as the simulators published with the models.</li>
+          <li><b>The game is that model, one draw at a time.</b> The scoreboard shows the chances for the next ball and where the draw fell. Automated checks hold the game's engine to the simulators published with the models: the same match, ball for ball.</li>
           <li><b>You captain.</b> Pick the eleven and its order, choose who bowls each over and who comes in at each wicket, declare. The other side is led by the model's own captain, a second model fitted to how real captains use their bowlers. At every choice you see what he would do, and how often.</li>
           <li><b>No dials the model cannot feel.</b> It knows who bowls to whom, the state of the match, the ground and the conditions. It has no fields, lines, lengths or intent, so the game has none either.</li>
           <li><b>A match is more than its balls.</b> The models also draw what nobody can see: how the match, each innings, each spell and each batter will go against expectation. X-ray shows those draws and what they are worth.</li>
@@ -187,7 +187,7 @@ function XiSheet({ D, cfg, side, setCfg, onClose }) {
           <span class="figs">${figures(D, id).map((x) => html`<span>${x}</span>`)}</span>
           <span class="acts"><button onClick=${() => move(i, -1)} disabled=${i === 0} aria-label=${`Move ${sn(id)} up the order`}><${I.up} /></button><button onClick=${() => move(i, 1)} disabled=${i === L.order.length - 1} aria-label=${`Move ${sn(id)} down the order`}><${I.down} /></button><button onClick=${() => setSwap(i)} aria-label=${`Replace ${sn(id)}`}><${I.swap} /></button></span>
         </div>`)}
-        ${impactOn ? html`<div class="ck-xi-row impact"><span class="no">+</span><span class="man"><span class="nm">${L.impact ? data.playerName(D, L.impact) : 'No Impact Player'}</span><span class="meta">Impact Player: bats or bowls as a twelfth man</span></span>
+        ${impactOn ? html`<div class="ck-xi-row impact"><span class="no">+</span><span class="man"><span class="nm">${L.impact ? data.playerName(D, L.impact) : 'No Impact Player'}</span><span class="meta">Impact Player: a twelfth player, who may bat and bowl</span></span>
           <span class="figs">${L.impact ? figures(D, L.impact).map((x) => html`<span>${x}</span>`) : null}</span>
           <span class="acts">${L.impact ? html`<button onClick=${() => apply(L.order, null)} aria-label="Play without an Impact Player"><${I.x} /></button>` : null}<button onClick=${() => setSwap('impact')} aria-label="Choose the Impact Player"><${I.swap} /></button></span></div>` : null}
       </div>
@@ -198,6 +198,11 @@ function XiSheet({ D, cfg, side, setCfg, onClose }) {
     <//>`;
 }
 
+/** averages rarely fill an innings: say what they come to, and who finds the rest */
+function restOf(D, plan, tot) {
+  const all = D.fmt === 't20' ? 20 : 50, sum = plan.reduce((s, x) => s + tot(x), 0);
+  return sum < all - 0.25 ? ` That is ${ov1(sum)} of the ${all}: the captain finds the rest on the day.` : '';
+}
 /** why the model expects that eleven of a side today, in a sentence (models/intl/team.py `expected_lineup`) */
 function pickedWhy(D, team, key, host) {
   const fresh = D.game.freshDays, last = team.last ? longDate(team.last) : null;
@@ -216,7 +221,7 @@ function SideCard({ D, cfg, side, onEdit }) {
       <div class="row" style="min-height:0"><${Badge} short=${team.short} bg=${c.bg} fg=${c.fg} /><h3 class="grow">${team.name}</h3><button class="btn small quiet" onClick=${onEdit}>Change</button></div>
       <ol class="ck-eleven">${L.order.map((id) => html`<li key=${id}>${data.playerName(D, id)}</li>`)}</ol>
       ${L.impact ? html`<p class="hint">Impact Player: <b>${data.playerName(D, L.impact)}</b></p>` : null}
-      <p class="hint">${D.fmt === 'test' ? `Attack: ${plan.map((x) => sn(x.id)).join(', ')}` : `Usual overs: ${plan.map((x) => `${sn(x.id)} ${ov1(tot(x))}`).join(', ')}`}</p>
+      <p class="hint">${D.fmt === 'test' ? `Attack: ${plan.map((x) => sn(x.id)).join(', ')}` : `Overs a match, on average: ${plan.map((x) => `${sn(x.id)} ${ov1(tot(x))}`).join(', ')}.${restOf(D, plan, tot)}`}</p>
       <p class="hint">${L.edited ? 'Your eleven, with its bowling laid again.' : basisOf(team, L)}</p>
     </div>`;
 }

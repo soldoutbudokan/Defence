@@ -8,6 +8,8 @@ import * as data from './data.js';
 const other = (k) => (k === 'A' ? 'B' : 'A');
 export const oversText = (legal) => `${Math.floor(legal / 6)}.${legal % 6}`;
 export const oversShort = (legal) => (legal % 6 === 0 ? String(legal / 6) : oversText(legal));
+/** the ball something happened on, as scorers write it: the last ball of the 56th over is 55.6, never 56.0 */
+export const ballAt = (n) => (n > 0 ? `${Math.floor((n - 1) / 6)}.${((n - 1) % 6) + 1}` : '0.0');
 export const rate = (runs, legal) => (legal > 0 ? runs * 6 / legal : 0);
 export const fx = (x, d = 1) => (Number.isFinite(x) ? x.toFixed(d) : '-');
 export const pct = (p, d = 0) => `${(100 * p).toFixed(d)}%`;
@@ -117,11 +119,12 @@ export function batterLine(D, match, I, m) {
 export function bowlerLine(D, match, I, j) {
   const F = match.sides[I.fld], balls = I.bBalls[j];
   return { j, id: F.ids[j], name: fullName(D, match, I.fld, j), short: shortName(D, match, I.fld, j), balls, overs: oversText(balls), maidens: I.bMaid[j], runs: I.bRuns[j], wk: I.bWk[j],
-    econ: balls ? I.bRuns[j] * 6 / balls : null, spin: !!F.spin[j], kind: data.bowlKind(D, F.ids[j]), started: I.bOvers[j], rated: data.ratedBowl(D, F.ids[j]) };
+    wd: I.bWd[j], nb: I.bNb[j], econ: balls ? I.bRuns[j] * 6 / balls : null, spin: !!F.spin[j], kind: data.bowlKind(D, F.ids[j]), started: I.bOvers[j], rated: data.ratedBowl(D, F.ids[j]) };
 }
+/** the stand in progress. Its balls are the balls its two men have faced: no-balls count, wides do not. */
 export function partnership(I) {
-  const last = I.fow.length ? I.fow[I.fow.length - 1] : [0, 0, 0];
-  return { runs: I.score - last[0], balls: I.legal - last[2], wicket: I.wk + 1 };
+  const last = I.fow.length ? I.fow[I.fow.length - 1] : [0, 0, 0, -1, 0, 0];
+  return { runs: I.score - last[0], balls: I.legal + I.exNb - last[5], wicket: I.wk + 1 };
 }
 export function crease(D, match) {
   const I = match.cur;
@@ -132,9 +135,10 @@ export function crease(D, match) {
 }
 export function phaseName(P, I) {
   if (I.sup) return 'Super over';
-  if (P.isTest) { const age = I.o % 80; return I.ph === 0 ? (age ? `New ball, ${age} ${age === 1 ? 'over' : 'overs'} old` : 'New ball') : I.ph === 1 ? `Ball ${age} overs old` : `Old ball, ${age} overs`; }
-  if (P.isT20) return ['Powerplay', 'Middle overs', 'Death overs'][I.ph];
-  return ['Overs 1-10', 'Overs 11-40', 'Overs 41-50'][I.ph];
+  // Tests: the model has three ages of ball (under 20 overs, 20 to 54, 55 and over), and the age is what a captain watches
+  if (P.isTest) { const age = I.o % 80; return I.ph === 0 ? (age ? `New ball (${age} ${age === 1 ? 'over' : 'overs'} old)` : 'New ball') : I.ph === 1 ? `Ball ${age} overs old` : `Old ball (${age} overs)`; }
+  // one-day cricket has the same three passages as a T20: overs 1 to 10, 11 to 40 and 41 to 50
+  return ['Powerplay', 'Middle overs', 'Death overs'][I.ph];
 }
 
 // ---------------------------------------------------------------- scorecards
@@ -143,16 +147,18 @@ export function scorecard(D, match, I) {
   const bat = I.came.map((m) => {            // in the order they came in, which the model may have changed from the one listed
     const b = batterLine(D, match, I, m);
     b.how = b.out === 1 ? `out to ${b.by}` : (b.out === 2 ? 'run out' : (I.end || match.done ? 'not out' : 'batting'));
+    if (!b.out && !I.sup && I.wk >= I.allOut && (m === I.came[0] || m === I.came[1])) b.how = 'not out: carried his bat';
     return b;
   });
   const dnb = I.order.filter((m) => !I.batted[m]).map((m) => shortName(D, match, I.bat, m));
   const bowl = [];
   for (let j = 0; j < F.n; j++) if (I.bOvers[j] > 0) bowl.push(bowlerLine(D, match, I, j));
   bowl.sort((a, b) => firstOver(I, a.j) - firstOver(I, b.j));
-  const fow = I.fow.map(([score, wk, legal, victim]) => ({ score, wk, overs: oversText(legal), name: shortName(D, match, I.bat, victim) }));
+  // the ball a wicket fell on: the one just bowled, or the one being bowled when it fell off a wide or a no-ball
+  const fow = I.fow.map(([score, wk, legal, victim, off]) => ({ score, wk, overs: ballAt(legal + (off ? 1 : 0)), name: shortName(D, match, I.bat, victim) }));
   const extras = I.exW + I.exNb + I.exB;
   void S;
-  return { label: inningsLabel(D, match, I), bat, dnb, bowl, fow, extras, exW: I.exW, exNb: I.exNb, exB: I.exB, total: scoreFull(match, I), overs: oversShort(I.legal), rr: rate(I.score, I.legal), end: I.end };
+  return { label: inningsLabel(D, match, I), bat, dnb, bowl, fow, extras, exW: I.exW, exNb: I.exNb, exB: I.exB, total: scoreFull(match, I), overs: oversShort(I.legal), rr: rate(I.score, I.legal), end: I.end, allOut: I.wk >= I.allOut };
 }
 function firstOver(I, j) { const o = I.overs.find((x) => x.b === j); return o ? o.o : 1e9; }
 
@@ -169,7 +175,7 @@ function ballWords(ev, isTest) {
   // a wicket can fall off a ball that does not count: stumped off a wide, or run out off either (the model has a small table for each)
   const lost = ev.gone === 2 ? ', and a RUN OUT' : ev.gone ? (c === WIDE ? ', and STUMPED off it' : ', and OUT') : '';
   if (c === WIDE) return { text: (ev.runs === 1 ? 'wide' : (ev.runs === 5 ? 'five wides' : `wide, and they run ${ev.runs - 1}`)) + lost, tone: lost ? 'wicket' : 'extra' };
-  if (c === NOBALL) return { text: 'no-ball' + (ev.batr === 4 ? ', FOUR off it' : ev.batr === 6 ? ', SIX off it' : ev.batr ? `, ${ev.batr} off the bat` : '') + lost + (isTest ? '' : '. Free hit next'), tone: lost ? 'wicket' : ev.batr >= 4 ? 'bound' : 'extra' };
+  if (c === NOBALL) return { text: 'no-ball' + (ev.batr ? `, ${ev.batr === 4 ? 'FOUR' : ev.batr === 6 ? 'SIX' : ev.batr} off the bat` : '') + lost + (isTest ? '' : '. Free hit next'), tone: lost ? 'wicket' : ev.batr >= 4 ? 'bound' : 'extra' };
   if (c === BYES) return { text: `${plural(ev.runs, 'bye')} or leg-bye${ev.runs === 1 ? '' : 's'}`, tone: 'extra' };
   if (c === WICKET) return { text: 'OUT', tone: 'wicket' };
   if (c === RUNOUT) return { text: 'RUN OUT' + (ev.batr ? `, with ${ev.batr} run` : ''), tone: 'wicket' };
@@ -235,15 +241,15 @@ export function manhattan(match) {
 /** every stand of an innings: [{ wk, runs, balls, a, b, open }] */
 export function stands(D, match, I) {
   const out = [], pair = [I.came[0], I.came[1]];
-  let ps = 0, pl = 0, nxt = 2;
-  for (const [score, wk, legal, victim] of I.fow) {
-    out.push({ wk, runs: score - ps, balls: legal - pl, a: shortName(D, match, I.bat, pair[0]), b: pair[1] == null ? '' : shortName(D, match, I.bat, pair[1]), open: false });
-    ps = score; pl = legal;
+  let ps = 0, pl = 0, nxt = 2;                 // pl: the balls the side had faced when the stand began (no-balls count, wides do not)
+  for (const [score, wk, , victim, , faced] of I.fow) {
+    out.push({ wk, runs: score - ps, balls: faced - pl, a: shortName(D, match, I.bat, pair[0]), b: pair[1] == null ? '' : shortName(D, match, I.bat, pair[1]), open: false });
+    ps = score; pl = faced;
     const at = pair.indexOf(victim);
     pair[at < 0 ? 0 : at] = nxt < I.came.length ? I.came[nxt] : null;
     nxt++;
   }
-  if (I.wk < I.allOut && pair[0] != null && pair[1] != null) out.push({ wk: I.wk + 1, runs: I.score - ps, balls: I.legal - pl, a: shortName(D, match, I.bat, pair[0]), b: shortName(D, match, I.bat, pair[1]), open: !I.end });
+  if (I.wk < I.allOut && pair[0] != null && pair[1] != null) out.push({ wk: I.wk + 1, runs: I.score - ps, balls: I.legal + I.exNb - pl, a: shortName(D, match, I.bat, pair[0]), b: shortName(D, match, I.bat, pair[1]), open: !I.end });
   return out;
 }
 
@@ -254,7 +260,7 @@ export function matchSummary(D, match) {
     const bat = I.order.filter((m) => I.batted[m]).map((m) => batterLine(D, match, I, m)).sort((x, y) => y.runs - x.runs || x.bf - y.bf).slice(0, 2);
     for (let j = 0; j < F.n; j++) if (I.bBalls[j] > 0) bowl.push(bowlerLine(D, match, I, j));
     bowl.sort((x, y) => y.wk - x.wk || x.econ - y.econ);
-    return { k: I.k, side: I.bat, short: teamOf(D, match, I.bat).short, score: scoreFull(match, I), overs: oversShort(I.legal), bat, bowl: bowl.slice(0, 2) };
+    return { k: I.k, side: I.bat, short: teamOf(D, match, I.bat).short, score: scoreFull(match, I), overs: oversShort(I.legal), allOut: I.wk >= I.allOut, bat, bowl: bowl.slice(0, 2) };
   });
 }
 

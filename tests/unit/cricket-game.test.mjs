@@ -244,6 +244,7 @@ test('a wicket off a ball that does not count is said, and counted', () => {
   assert.deepEqual(say({ cls: 1, runs: 2, batr: 1, gone: 2 }), { text: 'no-ball, 1 off the bat, and a RUN OUT. Free hit next', tone: 'wicket', flag: 'no-ball, 1 off the bat · RUN OUT' });
   assert.deepEqual(say({ cls: 1, runs: 1, gone: 2 }, true), { text: 'no-ball, and a RUN OUT', tone: 'wicket', flag: 'no-ball · RUN OUT' });
   assert.equal(say({ cls: 1, runs: 5, batr: 4 }).tone, 'bound');
+  assert.equal(say({ cls: 1, runs: 5, batr: 4 }, true).text, 'no-ball, FOUR off the bat', 'one phrasing for runs off a no-ball');
   assert.deepEqual(say({ cls: 3, gone: 1 }), { text: 'OUT', tone: 'wicket', flag: 'OUT' });
   // it comes from a second draw, and the scoreboard says how rare that draw is
   for (const fmt of ['t20', 'odi', 'test']) {
@@ -458,4 +459,48 @@ test("the model's eleven is the one its pipeline expects on the day, and in Test
   // and the match that is built plays the eleven on show
   const g = G.Game.create(D, { ...G.setGround(D, cfg, { venue: asia.id }, late), user: 'none', toss: { how: 'set' }, first: 'A' });
   assert.deepEqual(g.match.sides.A.ids.slice(0, 11), t.lineups.usual_asia.order);
+});
+
+test('the scorebook is written as a scorer writes it', async () => {
+  const { symbol } = await import('../../app/js/cricket/engine.js');
+  // a figure before wd or nb is every run off that ball
+  assert.deepEqual([symbol(0, 1, 0, 0), symbol(0, 2, 0, 0), symbol(0, 5, 0, 0), symbol(0, 1, 0, 1)], ['wd', '2wd', '5wd', 'wdW']);
+  assert.deepEqual([symbol(1, 1, 0, 0), symbol(1, 2, 1, 0), symbol(1, 5, 4, 0), symbol(1, 7, 6, 0), symbol(1, 2, 1, 2)], ['nb', '2nb', '5nb', '7nb', '2nbW']);
+  // the last ball of the 56th over is 55.6
+  assert.deepEqual([1, 6, 7, 336, 337].map(V.ballAt), ['0.1', '0.6', '1.1', '55.6', '56.1']);
+  let lastBall = 0, offBook = 0, stands = 0, nbStands = 0;
+  for (const [fmt, mode, n] of [['t20', 'ipl', 40], ['odi', 'odi', 12], ['test', 'test', 6]]) {
+    const D = load(fmt);
+    for (let i = 0; i < n; i++) {
+      const g = G.Game.create(D, { ...G.newConfig(D, mode), user: 'none', toss: { how: 'set' }, first: i % 2 ? 'A' : 'B', seed: 7100 + i * 13 });
+      const mk = g.mark('match'), said = new Map();
+      while (!g.done) { const r = g.tick(mk); if (r.ev && r.ev.t === 'ball' && r.ev.gone) said.set(`${r.ev.k}:${r.ev.wk}`, r.ev); if (g.need) g.commit(); }
+      for (const I of g.match.innings) {
+        const sc = V.scorecard(D, g.match, I), where = `${fmt} ${i} innings ${I.k}`;
+        // every wicket is written on the ball it fell on, never on ".0"
+        sc.fow.forEach((f, w) => {
+          const ev = said.get(`${I.k}:${w + 1}`), [o, b] = f.overs.split('.').map(Number);
+          assert.ok(b >= 1 && b <= 6, `${where}: fall of wicket at ${f.overs}`);
+          assert.equal(f.overs, `${ev.o}.${ev.legal ? ev.n : ev.n + 1}`, `${where}: the feed and the card agree on the ball`);
+          if (b === 6) lastBall++; if (!ev.legal) offBook++;
+          void o;
+        });
+        // a stand's balls are the balls its two men faced: together they are every ball the side faced
+        const st = V.stands(D, g.match, I), faced = I.bf.reduce((a, x) => a + x, 0);
+        assert.equal(st.reduce((a, x) => a + x.balls, 0), faced, `${where}: the stands hold every ball faced`);
+        assert.equal(faced, I.legal + I.exNb, `${where}: balls faced are the legal ones and the no-balls`);
+        assert.equal(st.reduce((a, x) => a + x.runs, 0), I.score, `${where}: and every run`);
+        stands += st.length; if (I.exNb) nbStands++;
+        // the bowlers' wides and no-balls are the innings' own
+        assert.equal(sc.bowl.reduce((a, b) => a + b.wd, 0), I.exW, `${where}: wides by bowler`);
+        assert.equal(sc.bowl.reduce((a, b) => a + b.nb, 0), I.exNb, `${where}: no-balls by bowler`);
+        // an opener left not out when the side is bowled out has carried his bat
+        for (const b of sc.bat) assert.equal(/carried his bat/.test(b.how), !b.out && !I.sup && I.wk >= I.allOut && (b.m === I.came[0] || b.m === I.came[1]), `${where}: ${b.name}`);
+        assert.equal(sc.allOut, I.wk >= I.allOut);
+      }
+      // the feed never writes ten wickets as a score
+      for (const it of g.feed) if (it.t === 'b' && it.gone) assert.equal(!!it.ao, it.w >= g.match.innings[it.k - 1].allOut, 'all out is said as all out');
+    }
+  }
+  assert.ok(lastBall >= 10 && stands > 500 && nbStands >= 5, `${lastBall} wickets on a last ball, ${stands} stands, ${nbStands} innings with a no-ball, ${offBook} wickets off a ball that did not count`);
 });

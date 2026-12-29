@@ -33,9 +33,9 @@ function FeedItem({ it, D, m, fresh, plan }) {
   }
   if (it.t === 'in') {
     let note = '';
-    if (it.manual) note = it.model != null ? (it.p != null ? `your call: the model's captain would have sent ${B(it.model)}, and sends yours ${pcw(it.p)} of the time` : `your call: ${B(it.model)} was next in the order`) : (it.p != null ? `your call, and the model's captain's (${pcw(it.p)} of the time)` : '');
+    if (it.manual) note = it.model != null ? (it.p != null ? `your call: the model's captain would have sent ${B(it.model)}, and sends yours ${pcw(it.p)} of the time` : `your call: ${B(it.model)} was next in the order`) : (it.p != null ? `your call; the model's captain sends him ${pcw(it.p)} of the time here` : '');
     else if (it.due != null) note = `ahead of ${B(it.due)}${it.p != null ? `: the model's captain does that ${pcw(it.p)} of the time here` : ''}`;
-    else if (it.p != null && it.p < 0.995) note = `next in the order: sent ${pcw(it.p)} of the time here`;
+    else if (it.p != null && it.p < 0.995) note = `next in the order; the model's captain sends him ${pcw(it.p)} of the time here`;
     return html`<div class="ck-note"><span>${V.fullName(D, m, bat, it.m)} comes in</span>${note ? html` <small>${note}</small>` : ''}</div>`;
   }
   if (it.t === 'b') {
@@ -43,7 +43,7 @@ function FeedItem({ it, D, m, fresh, plan }) {
     return html`<div class=${cx('ck-ball', fresh && 'new')}>
       <span class="at">${it.o}.${legal ? it.n : it.n + 1}</span><span class=${cx('ck-tok', TOK(tok))}>${tok === '.' ? '·' : tok}</span>
       <span class="tx">${W(it.j)} to ${B(it.stk)}, <b>${tx.text}</b>${it.free && it.cls > 1 ? ' (free hit)' : ''}
-        ${it.gone ? html`<small>${B(it.v)} ${it.gone === 2 ? 'run out' : it.cls === 0 ? `stumped off ${W(it.j)}` : `out to ${W(it.j)}`} for ${it.vr} (${V.plural(it.vb, 'ball')}${it.v4 ? `, ${it.v4}×4` : ''}${it.v6 ? `, ${it.v6}×6` : ''}). ${it.s}/${it.w}. Stand of ${it.pr} in ${V.plural(it.pb, 'ball')}.</small>` : ''}</span>
+        ${it.gone ? html`<small>${B(it.v)} ${it.gone === 2 ? 'run out' : it.cls === 0 ? `stumped off ${W(it.j)}` : `out to ${W(it.j)}`} for ${it.vr} (${V.plural(it.vb, 'ball')}${it.v4 ? `, ${it.v4}×4` : ''}${it.v6 ? `, ${it.v6}×6` : ''}). ${it.ao ? `${it.s} all out` : `${it.s}/${it.w}`}. Stand of ${it.pr} in ${V.plural(it.pb, 'ball')}.</small>` : ''}</span>
     </div>`;
   }
   if (it.t === 'ms') {
@@ -136,19 +136,19 @@ export function CardPanel({ game, rev, colors }) {
     <div class="ck-card">
       <div class="ck-pills" role="group" aria-label="Innings">${inns.map((x) => html`<button key=${x.k} aria-pressed=${x.k === k ? 'true' : 'false'} onClick=${() => setSel(x.k)}><i class="sw" style=${{ background: colors[x.bat] }}></i>${x.sup ? `${V.teamOf(D, m, x.bat).short} super over` : `${V.teamOf(D, m, x.bat).short} ${V.scoreFull(m, x)}`}</button>`)}</div>
       <table class="ck-table bat">
-        <thead><tr><th>${sc.label}</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr></thead>
+        <thead><tr><th>${sc.label}</th><th>R</th><th>B</th><th class="lc">4s</th><th class="lc">6s</th><th>SR</th></tr></thead>
         <tbody>
-          ${sc.bat.map((b) => html`<tr key=${b.m} class=${cx(b.atCrease && !In.end && 'live')}><td><span class="nm">${b.name}${b.atCrease && !In.end && b.onStrike ? ' *' : ''}</span><span class="how">${b.how}</span></td><td><b>${b.runs}</b></td><td>${b.bf}</td><td>${b.f4}</td><td>${b.s6}</td><td class="dim">${b.sr == null ? '' : b.sr.toFixed(1)}</td></tr>`)}
+          ${sc.bat.map((b) => html`<tr key=${b.m} class=${cx(b.atCrease && !In.end && 'live')}><td><span class="nm">${b.name}</span><span class="how">${b.how}${b.atCrease && !In.end && b.onStrike ? ', on strike' : ''}</span></td><td><b>${b.runs}</b></td><td>${b.bf}</td><td>${b.f4}</td><td>${b.s6}</td><td class="dim">${b.sr == null ? '' : b.sr.toFixed(1)}</td></tr>`)}
           <tr class="pre"><td><span class="nm">Extras</span></td><td><b>${sc.extras}</b></td><td></td><td></td><td></td><td></td></tr>
-          <tr class="nt"><td colspan="6"><span class="how">${V.plural(sc.exW, 'wide')}, ${V.plural(sc.exNb, 'no-ball')}, ${V.plural(sc.exB, 'bye or leg-bye', 'byes and leg-byes')}</span></td></tr>
-          <tr class="tot"><td colspan="4">Total <span class="how" style="display:inline;margin-left:6px;white-space:nowrap">${sc.overs} ov, RR ${sc.rr.toFixed(2)}</span></td><td colspan="2">${sc.total}</td></tr>
+          ${sc.extras ? html`<tr class="nt"><td colspan="6"><span class="how">${[sc.exW && V.plural(sc.exW, 'wide'), sc.exNb && V.plural(sc.exNb, 'no-ball'), sc.exB && V.plural(sc.exB, 'bye or leg-bye', 'byes and leg-byes')].filter(Boolean).join(', ')}</span></td></tr>` : null}
+          <tr class="tot"><td colspan="4">Total <span class="how" style="display:inline;margin-left:6px;white-space:nowrap">${sc.allOut ? 'all out, ' : ''}${sc.overs} ov, RR ${sc.rr.toFixed(2)}</span></td><td colspan="2">${sc.total}</td></tr>
         </tbody>
       </table>
       ${sc.dnb.length ? html`<p class="ck-fow"><b>${In.end ? 'Did not bat' : 'To come'}:</b> ${sc.dnb.join(', ')}</p>` : null}
       ${sc.fow.length ? html`<p class="ck-fow"><b>Fall of wickets:</b> ${sc.fow.map((f, i) => html`${i ? ', ' : ''}<b>${f.wk}-${f.score}</b> (${f.name}, ${f.overs})`)}</p>` : null}
       <table class="ck-table">
-        <thead><tr><th>Bowling</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th></tr></thead>
-        <tbody>${sc.bowl.map((b) => html`<tr key=${b.j}><td><span class="nm">${b.name}</span></td><td>${b.overs.replace(/\.0$/, '')}</td><td>${b.maidens}</td><td>${b.runs}</td><td><b>${b.wk}</b></td><td class="dim">${b.econ == null ? '' : b.econ.toFixed(2)}</td></tr>`)}</tbody>
+        <thead><tr><th>Bowling</th><th>O</th><th>M</th><th>R</th><th>W</th><th>Econ</th><th title="Wides: the runs they cost">Wd</th><th title="No-balls">Nb</th></tr></thead>
+        <tbody>${sc.bowl.map((b) => html`<tr key=${b.j}><td><span class="nm">${b.name}</span></td><td>${b.overs.replace(/\.0$/, '')}</td><td>${b.maidens}</td><td>${b.runs}</td><td><b>${b.wk}</b></td><td class="dim">${b.econ == null ? '' : b.econ.toFixed(2)}</td><td class=${cx(!b.wd && 'z')}>${b.wd}</td><td class=${cx(!b.nb && 'z')}>${b.nb}</td></tr>`)}</tbody>
       </table>
       <p class="ck-foot">The model draws classes of outcome, not strokes or fielders. A wicket to a bowler is bowled, caught, leg before or stumped (it does not say which); a run out belongs to nobody. Byes and leg-byes are one class.</p>
     </div>
