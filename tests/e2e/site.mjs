@@ -197,6 +197,67 @@ test('settings say what the X reader is really doing', async (b) => {
   assert.deepEqual(errors, []);
 });
 
+test('breaking news: turned on by a tap, saved for the checker, shown and opened', async (b) => {
+  const hub = hubWithCards();
+  const { ctx, page, errors, outside } = await open(b, { hub });
+  // A stand-in for the browser's push service, which tests cannot reach.
+  const point = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]);
+  await ctx.addInitScript((KEY) => {
+    window.__DEFENCE_PUSH_KEY__ = KEY;
+    // Headless Chromium refuses notifications whatever it is told.
+    let answer = localStorage.getItem('asked') || 'default';
+    Object.defineProperty(Notification, 'permission', { get: () => answer });
+    Notification.requestPermission = async () => { localStorage.setItem('asked', 'granted'); return (answer = 'granted'); };
+    let sub = null;
+    const make = (o) => { const n = (Number(localStorage.getItem('n')) || 0) + 1; localStorage.setItem('n', n); return { endpoint: 'https://web.push.apple.com/' + n, options: { applicationServerKey: o.applicationServerKey.buffer }, getKey: (k) => new Uint8Array(k === 'auth' ? 16 : 65).fill(9).buffer, unsubscribe: async () => { sub = null; return true; } }; };
+    PushManager.prototype.getSubscription = async () => sub;
+    PushManager.prototype.subscribe = async (o) => { if (!o.userVisibleOnly || o.applicationServerKey.length !== 65) throw new Error('bad'); return (sub = make(o)); };
+  }, point.toString('base64url'));
+  await page.reload();
+  await connect(page);
+  await page.getByRole('button', { name: 'Use defaults' }).click();
+  await page.locator('.slot.top .feed').waitFor();
+  await page.getByRole('button', { name: 'Settings' }).first().click();
+  await page.getByRole('button', { name: 'Turn on alerts' }).click();
+  const saved = () => Object.values(hub.docs('app/push.json') || {})[0];
+  await until(() => saved()?.on, 'the push address is saved at once', 5000);
+  assert.match(saved().endpoint, /^https:\/\/web\.push\.apple\.com\//); assert.equal(saved().p256dh.length, 87);
+  await page.getByRole('switch', { name: 'World alerts' }).click();
+  await until(() => saved().world === false && saved().sports === true, 'the choice is saved');
+  if (process.env.SHOTS) await page.locator('#alerts').screenshot({ path: process.env.SHOTS + '/panel.png' });
+  // The browser gives out a new address: the app notices when it is next opened.
+  const was = saved().endpoint;
+  await page.reload();
+  await until(() => saved().endpoint !== was, 'the new address is saved', 30000);
+  assert.equal(saved().world, false);
+
+  // What the checker sends, through the real service worker and the real page.
+  const { message } = await import('../../alerts/src/push.mjs');
+  const m = message(URL_, { title: 'Warriors trade for Anthony Davis, send Draymond Green to Wizards in blockbuster swap', summary: 'Golden State also gives up Kristaps Porzingis, Moses Moody and a first-round pick.', url: 'https://sports.yahoo.com/nba/x.html', kind: 'sports', at: Date.now() });
+  const cdp = await ctx.newCDPSession(page);
+  const sw = ctx.serviceWorkers()[0];
+  await sw.evaluate(() => { self.shown = []; ServiceWorkerRegistration.prototype.showNotification = async (title, o) => { self.shown.push({ title, ...o }); }; });
+  const reg = new Promise((r) => cdp.on('ServiceWorker.workerRegistrationUpdated', (e) => e.registrations[0] && r(e.registrations[0].registrationId)));
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.deliverPushMessage', { origin: new URL(URL_).origin, registrationId: await reg, data: JSON.stringify(m) });
+  await until(() => sw.evaluate(() => self.shown.length === 1), 'the notification is shown');
+  const n = await sw.evaluate(() => self.shown[0]);
+  assert.match(n.title, /Anthony Davis/); assert.equal(n.data.url, m.notification.navigate);
+  await page.evaluate((u) => { location.href = u; }, m.notification.navigate);
+  await page.locator('.newsflash').waitFor();
+  assert.match(await page.locator('.newsflash h1').textContent(), /Anthony Davis/);
+  assert.equal(await page.getByRole('link', { name: 'Read it at Yahoo Sports' }).getAttribute('href'), 'https://sports.yahoo.com/nba/x.html');
+  if (process.env.SHOTS) { await page.waitForTimeout(400); await page.screenshot({ path: process.env.SHOTS + '/flash.png' }); }
+  await page.getByRole('button', { name: 'That’s all I needed' }).click();
+  await page.locator('.slot.top .feed').waitFor();
+  assert.ok(!page.url().includes('#'));
+
+  await page.getByRole('button', { name: 'Settings' }).first().click();
+  await page.getByRole('button', { name: 'Turn off' }).click();
+  await until(() => saved().on === false && !saved().endpoint, 'the address is taken back');
+  assert.deepEqual(errors, []); assert.deepEqual(outside, []);
+});
+
 test('an unconnected device says so, and the key can be copied from a connected one', async (b) => {
   const hub = hubWithCards();
   const one = await open(b, { hub });

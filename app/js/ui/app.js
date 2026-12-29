@@ -15,6 +15,8 @@ import { SettingsView } from './settings.js';
 import { Shield } from './mascot.js';
 import { FLY_MS, burstFrom } from './fx.js';
 import { Aside } from './aside.js';
+import { AlertPage } from './alerts.js';
+import { keepFresh, readAlert } from '../core/alerts.js';
 
 const TABS = [
   { id: 'deck', label: 'Feed', icon: I.deck },
@@ -32,6 +34,7 @@ export function App() {
   const [deckKey, setDeckKey] = useState(0);
   const deckKeep = useRef(null);
   const [caught, setCaught] = useState(false);
+  const [flash, setFlash] = useState(null);
   const lastInput = useRef(Date.now());
   const lastTick = useRef(Date.now());
   const wasLocked = useRef(false);
@@ -60,6 +63,12 @@ export function App() {
   useEffect(() => {
     if (!booted) return undefined;
     const read = () => {
+      const news = readAlert(location.hash);
+      if (news) {
+        try { history.replaceState(null, '', location.pathname + location.search); } catch { location.hash = ''; }
+        setFlash(news);
+        return;
+      }
       const h = location.hash.replace('#', '');
       if (!INTERCEPTS[h]) return;
       try { history.replaceState(null, '', location.pathname + location.search); } catch { location.hash = ''; }
@@ -118,7 +127,7 @@ export function App() {
 
   // Connecting happens mid-visit, so say so then as well.
   const joined = store.status.mode === 'github' && booted && onboarded;
-  useEffect(() => { if (joined) store.noteDevice(deviceName()); }, [joined]);
+  useEffect(() => { if (joined) { store.noteDevice(deviceName()); keepFresh(); } }, [joined]);
 
   // Re-render every second so the budget ring and lock state stay current.
   const [, force] = useState(0);
@@ -218,6 +227,7 @@ export function App() {
           ${toast.undo ? html`<button onClick=${() => { toast.undo(); setToast(null); }}>Undo</button>` : null}
         </div>`}
       ${locked && html`<${Lock} />`}
+      ${flash && html`<${AlertPage} a=${flash} key=${flash.title} onClose=${() => setFlash(null)} />`}
     </div>`;
 }
 

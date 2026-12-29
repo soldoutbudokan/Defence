@@ -8,13 +8,13 @@
 //   feed/feed.json      cards, digests and run status, written by the feed agent
 //   scans/posts.json    every new post by the chosen X accounts, written by the X reader
 //   scans/status.json   how the X reader's last run went, written by its workflow
-//   app/<name>.json     settings, progress, day totals, ratings and facts, written here
+//   app/<name>.json     settings, progress, day totals, ratings, facts and push addresses, written here
 //
 // Each file is { v: 1, docs: { "<collection>/<id>": {...} } }.
 
 const API = 'https://api.github.com';
 const CONF = 'defence:github';
-export const APP_COLS = ['state', 'days', 'ratings', 'srsFacts', 'srsState'];
+export const APP_COLS = ['state', 'days', 'ratings', 'srsFacts', 'srsState', 'push'];
 export const FEED_COLS = ['cards', 'digests', 'meta', 'home'];
 export const FEED_FILE = 'feed/feed.json';
 export const POSTS_COLS = ['posts'];

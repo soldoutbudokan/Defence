@@ -1,0 +1,15 @@
+{
+  // The breaking-news checker. See docs/alerts.md.
+  "name": "defence-alerts",
+  "main": "src/index.mjs",
+  "compatibility_date": "2026-12-01",
+  "triggers": { "crons": ["* * * * *"] },
+  "ai": { "binding": "AI" },
+  "d1_databases": [{ "binding": "DB", "database_name": "defence-alerts" }],
+  "vars": {
+    "SITE": "https://soldoutbudokan.github.io/Defence/",
+    // The private data repository, the only one whose workflows may set the list of devices.
+    "DATA_REPO": "soldoutbudokan/defence-data"
+  },
+  "observability": { "enabled": true }
+}

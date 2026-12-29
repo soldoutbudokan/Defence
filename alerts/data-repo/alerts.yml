@@ -1,0 +1,40 @@
+# Copy this file to .github/workflows/alerts.yml in your PRIVATE data repository and set CHECKER
+# to the address of your alert checker. See docs/alerts.md in the code repository.
+#
+# It passes the push addresses the app saves in app/push.json to the checker, and once a day
+# looks whether the checker is still running. The log shows counts only.
+name: alerts
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/push.json', '.github/workflows/alerts.yml']
+  schedule:
+    - cron: '23 15 * * *'
+  workflow_dispatch:
+
+env:
+  CHECKER: ''
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: alerts
+  cancel-in-progress: false
+
+jobs:
+  alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pass on the devices
+        run: |
+          if [ -z "$CHECKER" ]; then echo "Set CHECKER in this workflow file."; exit 1; fi
+          if [ ! -f app/push.json ]; then echo "No devices yet."; exit 0; fi
+          token="$(curl -sS --fail --retry 3 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$CHECKER" | jq -r .value)"
+          curl -sS --fail-with-body --retry 3 -X POST -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @app/push.json "$CHECKER/devices"
+      - name: Is the checker running?
+        run: curl -sS --fail-with-body --retry 3 "$CHECKER/health" | jq '{ok, mode, error, alertsToday}'

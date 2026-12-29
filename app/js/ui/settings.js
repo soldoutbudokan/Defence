@@ -2,6 +2,7 @@ import { html, useState, useStore } from './h.js';
 import * as model from '../core/model.js';
 import * as store from '../core/store.js';
 import { ConnectPanel, ConnectionPanel } from './connect.js';
+import { AlertsPanel } from './alerts.js';
 import { FactsView } from './facts.js';
 import { ReaderStatus } from './digest.js';
 import { AccountEditor, TopicPicker, LimitsEditor, FrenchLevel, CountLevel, ImportFacts, Switch, Seg } from './controls.js';
@@ -21,6 +22,7 @@ export function SettingsView() {
     <div class="view" key="settings"><div class="col">
       <h1>Settings</h1>
       ${sync.mode === 'local' || (sync.mode === 'github' && sync.sync === 'error') ? html`<${ConnectPanel} />` : sync.mode === 'github' ? html`<${ConnectionPanel} />` : null}
+      <${AlertsPanel} />
       <div class="panel"><h3>Topics</h3><p class="hint">The feed agent only looks for these.</p><${TopicPicker} /></div>
       <div class="panel"><h3>X accounts</h3>
         <p class="hint">Every post and reply they make goes in your feed, a reply with the post it answers. The alpha rate is the share you marked alpha. Muted accounts stay listed but are left out.</p>
