@@ -575,3 +575,47 @@ test('each model\'s report card opens on its scores in one plain sentence', asyn
   assert.equal(verdictOf(null), null);
   assert.ok(PUBLISHED.test && PUBLISHED.odi && !PUBLISHED.t20, 'only the international prices are blended with Elo');
 });
+
+test('figures on the page add up as written', async () => {
+  // largest remainders: every row comes to its total, and no figure is more than a unit from its own value
+  let seed = 7;
+  const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed / 4294967296; };
+  for (let t = 0; t < 400; t++) {
+    const n = 2 + Math.floor(rnd() * 9), unit = [1, 0.1, 0.01, 0.001][t % 4], signed = t % 3 === 0;
+    const vals = Array.from({ length: n }, () => (signed ? rnd() - 0.5 : rnd()) * unit * 300);
+    const u = V.apportion(vals, unit), sum = vals.reduce((a, b) => a + b, 0);
+    assert.equal(u.reduce((a, b) => a + b, 0), Math.round(sum / unit));
+    assert.ok(u.every((x, i) => Number.isInteger(x) && Math.abs(x - vals[i] / unit) < 1 + 1e-6), `${vals} -> ${u}`);
+  }
+  assert.deepEqual(V.apportion([-4.6, 3.4, -5.3, 10.4], 1), [-4, 3, -5, 10]);
+  assert.deepEqual(V.apportion([1 / 3, 1 / 3, 1 / 3], 0.001, 1), [334, 333, 333]);
+  // the strip: eight figures to one decimal that come to 100.0, and the two compound bands split into parts that come to the band
+  for (const fmt of ['t20', 'odi', 'test']) {
+    const D = load(fmt), cfg = G.newConfig(D, fmt === 't20' ? 'ipl' : fmt);
+    const g = G.Game.create(D, { ...cfg, id: `fig-${fmt}`, user: 'none', first: 'A', toss: { how: 'set' }, seed: 99 }), mk = g.mark('innings');
+    let balls = 0;
+    for (let i = 0; i < 400 && balls < 150; i++) {
+      const r = g.tick(mk), e = r.ev;
+      if (e && e.t === 'ball') {
+        balls++;
+        const p8 = V.showProbs(e.p), fig = V.bandFigures(p8);
+        assert.equal(fig.reduce((a, x) => a + x.u, 0), 1000);
+        assert.ok(fig.every((x, i) => Math.abs(x.u - 1000 * p8[i]) < 1 + 1e-6 && (x.u > 0 ? x.t === (x.u / 10).toFixed(1) : (p8[i] > 0 ? x.t === '<0.1' : x.t === '0.0'))), JSON.stringify(fig));
+        const split = V.bandSplit(e.p, fig);
+        assert.deepEqual(split.map((b) => [b.key, b.parts.length]), [['wkt', 2], ['ext', 3]]);
+        for (const b of split) {
+          const tot = b.parts.reduce((a, x) => a + (x.t === '<0.1' ? 0 : Math.round(10 * Number(x.t))), 0);
+          assert.equal(tot, fig[b.key === 'wkt' ? 6 : 7].u, `${b.label} ${b.t} = ${b.parts.map((x) => x.t).join(' + ')}`);
+        }
+      }
+      if (r.stop) break;
+    }
+    assert.ok(balls >= 100);
+    // the hidden draws: each innings' parts are written to come to the figure above them
+    for (const r of g.dayRows()) assert.equal(V.apportion(r.parts.map((x) => x[0]), 1, Math.round(r.runs)).reduce((a, b) => a + b, 0), Math.round(r.runs));
+    // a ball that does not count can cost a wicket: about one in so many, from the model's own table
+    const lost = V.lostOdds(D.P);
+    assert.ok(lost && lost.wide > 100 && lost.noball > 100, JSON.stringify(lost));
+    assert.ok(Math.abs(1 / lost.noball - (D.P.lost[1][0] + D.P.lost[1][1])) < 0.15 * (D.P.lost[1][0] + D.P.lost[1][1]));
+  }
+});

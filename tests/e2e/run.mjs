@@ -1128,12 +1128,42 @@ test('cricket: an IPL match plays from the first ball to a result, and is kept',
   assert.match(await page.locator('.ck-board').textContent(), /0\/0/);
   const odds = await page.locator('.ck-key .p').allTextContents();
   assert.equal(odds.length, 8, 'eight chances are shown for the next ball');
-  assert.ok(Math.abs(odds.reduce((s, x) => s + parseFloat(x), 0) - 100) < 1.5, `the chances add up: ${odds.join(' ')}`);
+  assert.ok(odds.every((t) => /^(<0\.1|\d+\.\d)%$/.test(t)), odds.join(' '));
+  assert.ok(Math.abs(odds.reduce((s, x) => s + (x.startsWith('<') ? 0 : parseFloat(x)), 0) - 100) < 0.001, `the chances add up to 100 as written: ${odds.join(' ')}`);
+  // the two bands that hold more than one outcome open into them, in figures that add up to the band's own
+  await page.locator('.ck-key .more').first().click();
+  const split = await page.locator('.ck-split p:not(.n)').evaluateAll((els) => els.map((el) => [...el.querySelectorAll('b')].map((x) => x.textContent)));
+  assert.equal(split.length, 2, 'Wicket and Extra are split');
+  for (const [band, ...parts] of split) {
+    const n = (t) => (t.includes('<') ? 0 : parseFloat(t.replace(/^\D+/, '')));
+    assert.ok(Math.abs(parts.reduce((a, t) => a + n(t), 0) - n(band)) < 0.001, `${band} is ${parts.join(' + ')}`);
+  }
+  assert.match(await page.locator('.ck-split .n').textContent(), /eight bands for the model's eleven outcomes.*second draw.*1 wide in \d+, 1 no-ball in \d+/);
+  await page.locator('.ck-key .more').first().click();
+  assert.equal(await page.locator('.ck-split').count(), 0);
   await page.locator('.ck-go .btn', { hasText: 'Ball' }).click();
   await page.locator('.ck-ball').first().waitFor();
   await page.waitForFunction(() => !document.querySelector('.ck-go .btn.stop'));
   assert.equal(await page.locator('.ck-ball').count(), 1, 'one ball, one line of commentary');
-  assert.match(await page.locator('.ck-roll').textContent(), /the draw fell at/);
+  // at rest the last ball stays above the next one: in words, and as the strip it was drawn on, so the sentence about
+  // the draw sits on the chances the draw was made against
+  await page.waitForFunction(() => { const k = document.querySelector('.ck-next-h .k'); return k && k.textContent.trim() !== 'This ball'; });
+  if ((await page.locator('.ck-next-h .k').textContent()).trim() === 'Last ball') {
+    // a wicket first ball: nobody faces yet, so that ball stays on the strip itself
+    assert.match(await page.locator('.ck-flag').textContent(), /OUT|STUMPED/);
+    assert.equal(await page.locator('.ck-mini').count(), 0);
+  } else {
+    await page.locator('.ck-mini').waitFor();
+    const said = await page.locator('.ck-roll .lg').evaluate((el) => el.textContent);
+    const m = said.match(/the draw fell at ([\d.]+)%, in the (\w+) band \((<?[\d.]+)% wide\)/);
+    assert.ok(m, said);
+    const bandAt = ['Dot', '1', '2', '3', 'Four', 'Six', 'Wicket', 'Extra'].indexOf(m[2]);
+    assert.equal(`${m[3]}%`, odds[bandAt], 'the width the sentence gives is the one that stood under that band before the ball');
+    const mini = await page.locator('.ck-mini').evaluate((el) => ({ w: [...el.querySelectorAll('i')].map((x) => parseFloat(x.style.width)), on: [...el.querySelectorAll('i')].findIndex((x) => x.classList.contains('on')), at: parseFloat(el.querySelector('u').style.left) }));
+    assert.ok(Math.abs(mini.w.reduce((a, x) => a + x, 0) - 100) < 0.01 && mini.on === bandAt && Math.abs(mini.at - parseFloat(m[1])) < 0.06, JSON.stringify(mini));
+    assert.equal(await page.locator('.ck-flag').count(), 0, 'the result\'s tag went with its ball');
+    assert.equal(await page.locator('.ck-pin.none').count(), 1);
+  }
   await ckSkip(page, 'end of the innings');
   assert.match(await page.locator('.ck-sit').textContent(), /need \d+ from 120 balls/);
   await ckSkip(page, 'end of the match');
@@ -1230,8 +1260,14 @@ test('cricket: a wicket falls and the captain sends in the next man, with the mo
   await men.first().waitFor();
   assert.ok(await men.count() >= 2, 'more than one man could come in');
   assert.match(await page.locator('.ck-nextin').textContent(), /1 down\. Your call: who comes in\?/);
-  const odds = (await page.locator('.ck-bowlers[aria-label="Next batter"] .pct').allTextContents()).map((t) => (t.includes('<') ? 0.5 : parseFloat(t)));
-  assert.ok(Math.abs(odds.reduce((a, x) => a + x, 0) - 100) <= odds.length * 0.5 + 1, `the model's odds for the men add up: ${odds.join(' ')}`);
+  // nobody faces yet, so the last ball stays on the strip as it fell: marker, tag and band
+  assert.equal((await page.locator('.ck-next-h .k').textContent()).trim(), 'Last ball');
+  assert.match(await page.locator('.ck-flag').textContent(), /OUT|STUMPED/);
+  assert.equal(await page.locator('.ck-seg.lit').count(), 1);
+  assert.equal(await page.locator('.ck-pin:not(.none)').count(), 1);
+  assert.equal(await page.locator('.ck-mini').count(), 0);
+  const odds = (await page.locator('.ck-bowlers[aria-label="Next batter"] .pct').allTextContents()).map((t) => (t.includes('<') ? 0 : t.includes('>') ? 100 : parseFloat(t)));
+  assert.equal(odds.reduce((a, x) => a + x, 0), 100, `the model's odds for the men add up as written: ${odds.join(' ')}`);
   assert.equal(await page.locator('.ck-bowlers[aria-label="Next batter"] .ck-mdot').count(), 1, 'one man is the model\'s own pick');
   // send in someone the model's captain did not
   const other = page.locator('.ck-bowlers[aria-label="Next batter"] .ck-bchip:not(:has(.ck-mdot))').first();
@@ -1317,10 +1353,21 @@ test('cricket: the Why table is a sum that adds up once the hidden draws are sho
   assert.equal(led.names[0], 'Where it starts'); assert.equal(led.names[led.names.length - 1], 'This ball');
   assert.ok(led.mid.length >= 8 && led.mid.every((x) => x.length === 2 && x.every(Number.isFinite)), JSON.stringify(led));
   const runs = led.start[0] + led.mid.reduce((a, x) => a + x[0], 0), wkt = led.start[1] + led.mid.reduce((a, x) => a + x[1], 0);
-  assert.ok(Math.abs(runs - led.total[0]) <= 0.005 * (led.mid.length + 2) + 1e-9, `runs: ${led.start[0]} and the rows make ${runs.toFixed(3)}, the ball is ${led.total[0]}`);
-  assert.ok(Math.abs(wkt - led.total[1]) <= 0.05 * (led.mid.length + 2) + 1e-9, `wicket: ${led.start[1]} and the rows make ${wkt.toFixed(2)}, the ball is ${led.total[1]}`);
-  // the top of the panel and the scoreboard give the same ball
+  // as written: whoever adds the column up gets the figure at its foot
+  assert.ok(Math.abs(runs - led.total[0]) < 0.001, `runs: ${led.start[0]} and the rows make ${runs.toFixed(3)}, the ball is ${led.total[0]}`);
+  assert.ok(Math.abs(wkt - led.total[1]) < 0.01, `wicket: ${led.start[1]} and the rows make ${wkt.toFixed(2)}, the ball is ${led.total[1]}`);
+  // the top of the panel and the scoreboard give the same ball, and the tiles are made of the strip's own figures
   assert.equal(parseFloat(await page.locator('.ck-next-h .exp b').first().textContent()), led.total[0]);
+  assert.equal(parseFloat(await page.locator('.ck-next-h .exp .wk b').evaluate((el) => el.textContent)), led.total[1]);
+  const key = (await page.locator('.ck-key .p').allTextContents()).map((t) => (t.startsWith('<') ? 0 : parseFloat(t)));
+  const tiles = (await page.locator('.ck-facts .ck-fact .v').allTextContents()).slice(0, 3).map(parseFloat);
+  assert.equal(tiles[1], key[6], 'the wicket tile is the strip\'s wicket band');
+  assert.ok(Math.abs(tiles[2] - (key[4] + key[5])) < 0.001, `four or six ${tiles[2]} is ${key[4]} + ${key[5]}`);
+  // an opened row gives every outcome's multiplier, extras too
+  await page.locator('button.ck-why-row', { hasText: 'himself' }).first().click();
+  assert.deepEqual(await page.locator('.ck-why-more .ck-mx thead th').allTextContents(), ['1', '2', '3', '4', '6', 'Out', 'RO', 'Wd', 'Nb', 'B']);
+  const cells = await page.locator('.ck-why-more .ck-mx tbody tr:not(.lab)').first().locator('td').allTextContents();
+  assert.ok(cells.length === 10 && cells.every((t) => /^\d+(\.\d\d)?$|^none$/.test(t)), cells.join(' '));
   assert.deepEqual(errors, []);
 });
 

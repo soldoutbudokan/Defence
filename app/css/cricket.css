@@ -259,7 +259,9 @@
 .ck-win { display: flex; flex-direction: column; gap: 5px; transition: opacity .2s; }
 .ck-win.stale { opacity: .5; }
 .ck-win .lab { display: flex; align-items: baseline; font-size: 12.5px; font-weight: 700; color: var(--ck-board-ink-2); gap: 6px; }
-.ck-win .lab b { color: var(--ck-board-ink); font-weight: 800; font-size: 13.5px; }
+.ck-win .lab b { color: var(--ck-board-ink); font-weight: 800; font-size: 13.5px; transition: color .15s; }
+/* still counting for this moment: the figures wait in a quieter ink for the finished count */
+.ck-win.part .lab b { color: var(--ck-board-ink-3); }
 .ck-win .lab .mid { flex: 1; text-align: center; color: var(--ck-board-ink-3); font-weight: 600; font-size: 12px; }
 .ck-win .lab.x { font-size: 12px; margin-top: 3px; }
 .ck-win .bar { display: flex; height: 8px; gap: 2px; }
@@ -283,19 +285,20 @@
 .ck-next-h .exp { font-size: 12.5px; font-weight: 600; color: var(--ck-board-ink-2); white-space: nowrap; }
 .ck-next-h .exp b { color: var(--ck-board-ink); font-weight: 800; }
 .ck-lane { position: relative; height: 36px; margin-top: 1px; z-index: 2; }
-.ck-pin { position: absolute; top: 0; left: 0; height: 100%; width: 0; pointer-events: none; transition: left var(--slide, 420ms) cubic-bezier(.16, .84, .3, 1), opacity .2s; will-change: left; }
+.ck-pin { position: absolute; top: 0; left: 0; height: 100%; width: 0; pointer-events: none; transition: left var(--slide, 420ms) cubic-bezier(.33, .5, .45, 1); will-change: left; }
 .ck-pin::after { content: ""; position: absolute; left: -6px; bottom: 0; border: 6px solid transparent; border-top: 8px solid var(--ck-board-ink); border-bottom: 0; }
 .ck-pin .stem { position: absolute; left: -1px; top: 100%; margin-top: -1px; width: 2px; height: 31px; background: var(--ck-board-ink); border-radius: 1px; box-shadow: 0 0 0 1px rgba(11, 18, 32, .7); }
-.ck-pin.none { opacity: 0; transition: opacity .2s; }
+/* no fade either way: the marker belongs to one ball, and is gone in the frame the strip moves on to the next */
+.ck-pin.none { opacity: 0; }
+/* the result, centred on the marker and moved only as far as keeps it on the strip (--fw is its own measured width) */
 .ck-flag {
-  position: absolute; bottom: 10px; left: 0; translate: -50% 0; white-space: nowrap; height: 18px; padding: 0 7px; border-radius: 5px;
+  position: absolute; bottom: 10px; left: clamp(calc(var(--fw, 40px) / 2 - 8px), var(--x, 50%), calc(100% - var(--fw, 40px) / 2 + 8px)); translate: -50% 0;
+  white-space: nowrap; height: 18px; padding: 0 7px; border-radius: 5px; pointer-events: none;
   font-size: 11.5px; font-weight: 800; letter-spacing: .03em; line-height: 18px; background: var(--ck-board-ink); color: var(--ck-board);
-  opacity: 0; transform: translateY(4px) scale(.9);
 }
-.ck-flag.left { translate: calc(-100% + 8px) 0; }
-.ck-flag.right { translate: -8px 0; }
-/* the flag pops in and never fades out on its own: it goes with the pin when the ball is over, and at once when the next one starts */
-.ck-flag.on { opacity: 1; transform: none; transition: opacity .14s, transform .2s var(--ease-spring); }
+/* it is whole in the frame the score changes: only its size springs */
+.ck-flag.pop { animation: ck-flag-in .22s var(--ease-spring); }
+@keyframes ck-flag-in { from { transform: translateY(3px) scale(.88); } to { transform: none; } }
 .ck-flag.t-wicket { background: var(--ck-o-wkt); color: var(--ck-t-wkt); }
 .ck-flag.t-extra { background: var(--ck-o-ext); color: var(--ck-t-ext); }
 .ck-flag.t-dot { background: var(--ck-o-r1); color: var(--ck-t-r1); }
@@ -305,19 +308,43 @@
 .ck-seg:last-child > i { right: 0; }
 .ck-seg > i > span { font-style: normal; font-size: 12.5px; font-weight: 800; color: var(--t); line-height: 1; white-space: nowrap; }
 @container (max-width: 19px) { .ck-seg > i > span { display: none; } }
+.ck-seg.nolab > i > span { visibility: hidden; }
 @container (max-width: 7px) { .ck-seg > i { right: 1px; border-radius: 1.5px; } }
-.ck-seg.hit > i { animation: ck-hit .55s var(--ease-out); z-index: 1; }
-@keyframes ck-hit { 0% { transform: scaleY(1); filter: brightness(1); } 28% { transform: scaleY(1.3); filter: brightness(1.3); } 100% { transform: scaleY(1); filter: brightness(1); } }
+/* the band the draw fell in stands a little proud for as long as its ball is on show */
+.ck-seg.hit > i { animation: ck-hit .5s var(--ease-out) forwards; z-index: 1; }
+.ck-seg.lit > i { transform: scaleY(1.14); filter: brightness(1.12); z-index: 1; }
+@keyframes ck-hit { 0% { transform: scaleY(1); filter: brightness(1); } 30% { transform: scaleY(1.34); filter: brightness(1.3); } 100% { transform: scaleY(1.14); filter: brightness(1.12); } }
 .ck-key { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; margin-top: 8px; margin-bottom: -2px; }
-.ck-key div { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; border-radius: 7px; padding: 2px 0 3px; transition: background .2s; }
+.ck-key > * { display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; border-radius: 7px; padding: 2px 0 3px; }
+.ck-key button { appearance: none; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; margin: 0; -webkit-tap-highlight-color: transparent; }
 .ck-key .n { font-size: 10.5px; font-weight: 700; color: var(--ck-board-ink-3); display: flex; align-items: center; gap: 4px; white-space: nowrap; line-height: 1.3; }
 .ck-key .n::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--c); flex: none; }
-.ck-key .p { font-size: 13px; font-weight: 800; color: var(--ck-board-ink); line-height: 1.25; }
-.ck-key div.hit { background: var(--ck-board-2); }
-.ck-next.past .ck-odds, .ck-next.past .ck-key { opacity: .55; }
-.ck-roll { position: absolute; left: 0; right: 0; bottom: 6px; font-size: 11.5px; font-weight: 500; color: var(--ck-board-ink-3); line-height: 1.3; transition: opacity .2s .1s; text-wrap: balance; }
-.ck-roll.off { opacity: 0; transition: opacity .08s; }
+.ck-key .p { font-size: 13px; font-weight: 800; color: var(--ck-board-ink); line-height: 1.25; white-space: nowrap; }
+.ck-key .p small { font-size: .74em; font-weight: 700; color: var(--ck-board-ink-3); margin-left: .5px; }
+.ck-key .hit { background: var(--ck-board-2); }
+/* the two bands that hold more than one outcome open into them */
+.ck-key .more .n { text-decoration: underline dotted var(--ck-board-ink-3); text-underline-offset: 3px; }
+.ck-key .more[aria-expanded="true"] { background: var(--ck-board-2); }
+.ck-key .more:focus-visible { outline: 2px solid var(--ck-board-ink); outline-offset: 1px; }
+@media (hover: hover) { .ck-key .more:hover { background: var(--ck-board-2); } }
+.ck-split { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ck-board-line); display: flex; flex-direction: column; gap: 3px; font-size: 12px; line-height: 1.45; color: var(--ck-board-ink-2); font-weight: 500; }
+.ck-split p { margin: 0; }
+.ck-split p > i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; background: var(--c); margin-right: 6px; }
+.ck-split b { color: var(--ck-board-ink); font-weight: 700; }
+.ck-split .n { color: var(--ck-board-ink-3); font-size: 11.5px; margin-top: 2px; text-wrap: pretty; }
+/* above the strip while it is at rest: the last ball, in words and as the strip it was drawn on */
+.ck-roll { position: absolute; left: 0; right: 0; top: 0; margin: 0; display: flex; white-space: nowrap; font-size: 11.5px; font-weight: 500; color: var(--ck-board-ink-3); line-height: 15px; animation: ck-fade .18s; }
+.ck-roll .o { flex: none; }
+.ck-roll .t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.ck-roll .sm { display: none; }
+@container (max-width: 460px) { .ck-roll .lg { display: none; } .ck-roll .sm { display: inline; } }
 .ck-roll b { color: var(--ck-board-ink-2); font-weight: 700; }
+.ck-roll.first { display: block; white-space: normal; top: auto; bottom: 6px; line-height: 1.3; text-wrap: balance; animation: none; }
+.ck-mini { position: absolute; left: 0; right: 0; bottom: 5px; height: 6px; display: flex; animation: ck-fade .18s; }
+.ck-mini i { height: 100%; flex: none; min-width: 0; background: var(--c); opacity: .55; border-radius: 1.5px; box-shadow: inset -1px 0 0 var(--ck-board); }
+.ck-mini i.on { opacity: 1; }
+.ck-mini u { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ck-board-ink); border-radius: 1px; box-shadow: 0 0 0 1.5px var(--ck-board); text-decoration: none; }
+@keyframes ck-fade { from { opacity: 0; } }
 
 /* the two at the crease, and the bowler */
 .ck-crease { background: var(--card); border-radius: 20px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; border: 2px solid var(--line); flex: none; }
@@ -617,6 +644,18 @@
 .ck-term { display: flex; flex-direction: column; gap: 4px; }
 .ck-term .tl { font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
 .ck-term .tl small { font-size: 12px; font-weight: 600; color: var(--ink-3); margin-left: 4px; }
+/* what each term does to the odds of each outcome: one row a term, one column an outcome */
+.ck-mx-cap { margin: 0 0 -4px; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
+.ck-mx { width: 100%; border-collapse: separate; border-spacing: 2px 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
+.ck-mx thead th { font-size: 10.5px; font-weight: 700; color: var(--ink-3); text-align: center; padding: 0 0 2px; }
+.ck-mx abbr { text-decoration: none; }
+.ck-mx .lab th { text-align: left; font-size: 12.5px; font-weight: 700; color: var(--ink-2); padding: 7px 0 3px; }
+.ck-mx .lab th small { font-size: 12px; font-weight: 600; color: var(--ink-3); margin-left: 4px; }
+.ck-mx td { text-align: center; font-size: 11.5px; font-weight: 600; color: var(--ink-2); padding: 3px 0; border-radius: 5px; background: var(--card-2); white-space: nowrap; overflow: hidden; }
+.ck-mx td.z { color: var(--ink-3); font-weight: 500; }
+/* a move of a tenth or more stands out, the more the larger it is (the figure itself says which way) */
+.ck-mx td.big { color: var(--ink); font-weight: 800; background: color-mix(in srgb, var(--ink) calc(var(--a) * 100%), var(--card-2)); }
+.ck-why-row .what .so { color: var(--ink-2); font-weight: 700; white-space: nowrap; }
 .ck-mults { display: flex; flex-wrap: wrap; gap: 4px; }
 .ck-mult { font-size: 11.5px; font-weight: 600; padding: 2px 7px; border-radius: 8px; background: var(--card-2); color: var(--ink-2); white-space: nowrap; }
 .ck-mult b { font-weight: 800; color: var(--ink); }
@@ -791,6 +830,8 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .ck-pin { transition: none; }
+  .ck-flag.pop, .ck-roll, .ck-mini { animation: none; }
+  .ck-seg.hit > i { animation: none; transform: scaleY(1.14); filter: brightness(1.12); }
 }
 
 /* ---------------------------------------------------------------- how far to trust the models (their own report cards) */

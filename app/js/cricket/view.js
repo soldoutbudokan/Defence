@@ -52,6 +52,27 @@ export function shares(f) {
   const text = (i) => (out[i] === 0 && v[i] > 0.0001 ? '<1%' : out[i] === 100 && v[i] < 99.9999 ? '>99%' : `${out[i]}%`);
   return { A: text(0), mid: !hasMid && mid0 > 0.000001 ? '<1%' : text(1), B: text(2), hasMid, n: out };
 }
+/** Figures that add up as written. Each value is rounded to `unit` and the odd units go to the largest remainders, so
+    the lot comes to `total` (their own sum, unless told) rounded the same way: whoever adds the row up gets the figure
+    beside it. Returns whole numbers of units. */
+export function apportion(vals, unit = 1, total) {
+  const T = Math.round((total == null ? vals.reduce((a, b) => a + b, 0) : total) / unit);
+  const q = vals.map((v) => v / unit), out = q.map((v) => Math.floor(v + 1e-9));
+  let left = T - out.reduce((a, b) => a + b, 0);
+  const order = q.map((v, i) => [v - out[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (let k = 0; left > 0 && k < order.length; k++, left--) out[order[k][1]]++;
+  for (let k = order.length - 1; left < 0 && k >= 0; k--, left++) out[order[k][1]]--;
+  return out;
+}
+/** Chances that share out one whole (the men a captain could turn to) in whole per cent that add up to a hundred;
+    never a chance rounded to nothing or to a certainty: "<1%", ">99%". */
+export function wholeShares(ps) {
+  const tot = ps.reduce((a, b) => a + b, 0);
+  if (!(tot > 0)) return ps.map(() => '');
+  return apportion(ps.map((p) => p / tot), 0.01, 1).map((u, i) => (u === 0 && ps[i] > 0 ? '<1%' : u === 100 && ps[i] / tot < 0.99995 ? '>99%' : `${u}%`));
+}
+/** tenths of a per cent as text: "28.4", and "<0.1" for a chance that is there but too small to write */
+export const tenths = (u, p) => (u === 0 && p > 0 ? '<0.1' : (u / 10).toFixed(1));
 export function scoreText(I) { return I.wk >= I.allOut ? String(I.score) : `${I.score}/${I.wk}`; }
 export function scoreFull(match, I) {
   const dec = I.end === 'declared' ? ' dec' : '';
@@ -208,6 +229,26 @@ const SHOW_OF = new Array(NC);
 SHOW.forEach((s, i) => s.cls.forEach((c) => { SHOW_OF[c] = i; }));
 /** eight widths that sum to 1 */
 export function showProbs(p) { return SHOW.map((s) => s.cls.reduce((a, c) => a + p[c], 0)); }
+/** The eight bands' chances as the page writes them: per cent to one decimal, and the eight add up to 100.0.
+    [{ u: tenths of a per cent, t: "28.4" }] */
+export function bandFigures(p8) {
+  return apportion(p8, 0.001, 1).map((u, i) => ({ u, t: tenths(u, p8[i]) }));
+}
+const PART_NAME = { [WIDE]: 'wide', [NOBALL]: 'no-ball', [BYES]: 'byes or leg-byes', [WICKET]: 'out to the bowler', [RUNOUT]: 'run out' };
+/** The two bands that hold more than one of the model's eleven outcomes, taken apart: for each, its parts in figures
+    that add up to the band's own. p: the eleven chances; figs: bandFigures of them. */
+export function bandSplit(p, figs) {
+  return SHOW.map((s, i) => ({ s, i })).filter((x) => x.s.cls.length > 1).map(({ s, i }) => {
+    const u = apportion(s.cls.map((c) => p[c]), 0.001, figs[i].u * 0.001);
+    return { key: s.key, label: s.label, t: figs[i].t, parts: s.cls.map((c, k) => ({ name: PART_NAME[c], t: tenths(u[k], p[c]) })) };
+  });
+}
+/** how often a ball that does not count costs a wicket as well (its second draw): one wide in so many, one no-ball in so many */
+export function lostOdds(P) {
+  if (!P.lost) return null;
+  const one = (a) => { const q = a[0] + a[1]; if (!(q > 0)) return 0; const n = 1 / q, step = Math.pow(10, Math.max(0, Math.floor(Math.log10(n)) - 1)); return Math.round(n / step) * step; };
+  return { wide: one(P.lost[WIDE]), noball: one(P.lost[NOBALL]) };
+}
 /** where a draw u in [0,1) over the model's own order of outcomes falls on the page's order: { seg, x } with x in [0,1) */
 export function showDraw(p, u, cls) {
   let before = 0;

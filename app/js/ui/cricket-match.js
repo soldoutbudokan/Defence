@@ -16,9 +16,11 @@ import { matchColors } from '../cricket/colors.js';
 import { LivePanel, CardPanel, WhyPanel, ForecastPanel, DayCard } from './cricket-panels.js';
 import { ReportBody, FORMAT_NAMES, verdictOf } from './cricket-report.js';
 
-const SPEEDS = { slow: { slide: 640, hold: 900, label: '1×' }, normal: { slide: 360, hold: 420, label: '2×' }, fast: { slide: 150, hold: 200, label: '4×' } };
+const SPEEDS = { slow: { slide: 460, hold: 1000, label: '1×' }, normal: { slide: 300, hold: 460, label: '2×' }, fast: { slide: 150, hold: 200, label: '4×' } };
+const LAND = 0.9;                                         // the marker is within a hundredth of its rest by then: the result is declared on arrival
 const PER_FRAME = { t20: 2, odi: 4, test: 9 };            // balls a frame when skipping ahead
-const LIVE_N = FUTURES.live, HIST_N = FUTURES.story, SHOW_FROM = 200;
+const LIVE_N = FUTURES.live, HIST_N = FUTURES.story;
+const PART = { t20: 1 / 3, odi: 1 / 3, test: 1 / 2 };       // how much of a count has to be in before it is shown part-way
 const TABS = [['live', 'Ball by ball'], ['card', 'Scorecard'], ['why', 'Why'], ['fc', 'Forecast']];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** a wait the run it belongs to can cut short: asking for the next ball while this one is still on show hurries it along */
@@ -45,13 +47,13 @@ function buildVM(game, xray) {
   if (Ic && !Ic.end && Ic.stk >= 0 && !Ic.pend) {
     const j = Ic.bowler >= 0 ? Ic.bowler : (need && need.what === 'bowler' ? (game.pick != null ? game.pick : -1) : -1);
     const p = j >= 0 ? m.probs(Ic.stk, j) : null;
-    if (p) next = { p: V.showProbs(p), e: expected(P, p), stk: V.shortName(D, m, Ic.bat, Ic.stk), bowl: V.shortName(D, m, Ic.fld, j), j, pending: Ic.bowler < 0 };
+    if (p) { const p8 = V.showProbs(p); next = { p: p8, raw: p, fig: V.bandFigures(p8), e: expected(P, p), stk: V.shortName(D, m, Ic.bat, Ic.stk), bowl: V.shortName(D, m, Ic.fld, j), j, pending: Ic.bowler < 0 }; }
   }
   const last = game.last && Ic && game.last.k === Ic.k ? game.last : null;
   let draw = null;
   if (last) {
     const d = V.showDraw(last.p, last.u, last.cls), sp = V.showProbs(last.p);
-    draw = { x: d.x, seg: d.seg, p: sp[d.seg], all: sp, text: V.ballText(last, P.isTest), second: V.secondDraw(P, last), who: `${V.shortName(D, m, Ic.fld, last.bowler)} to ${V.shortName(D, m, Ic.bat, last.stk)}` };
+    draw = { x: d.x, seg: d.seg, p: sp[d.seg], all: sp, raw: last.p, fig: V.bandFigures(sp), text: V.ballText(last, P.isTest), second: V.secondDraw(P, last), who: `${V.shortName(D, m, Ic.fld, last.bowler)} to ${V.shortName(D, m, Ic.bat, last.stk)}` };
   }
   const wait = Ic && !Ic.end ? m.waiting() : [];
   let decl = null;
@@ -62,7 +64,7 @@ function buildVM(game, xray) {
     const past = men.find((x) => Ic.runs[x] >= 100 && Ic.runs[x] % 100 < 6);
     decl = { fell: on('fell'), hundred: on('hundred') && past != null ? V.shortName(D, m, Ic.bat, past) : '' };
   }
-  return { rev: game.rev, seq: game.seq, done: m.done, teams, sit: V.situation(D, m, { xray }), crease: Ic && !Ic.end ? V.crease(D, m) : null, next, draw,
+  return { rev: game.rev, seq: game.seq, done: m.done, teams, sit: V.situation(D, m, { xray }), crease: Ic && !Ic.end ? V.crease(D, m) : null, next, draw, lost: V.lostOdds(P),
     need: need ? { what: need.what, side: need.side, lead: need.lead, p: need.p, model: need.model, odds: !!need.odds } : null, mine, mineBowl, mineBat, pick: game.pick, decl,
     wkts: Ic ? Ic.wk : 0, order: !!(Ic && game.isUser(Ic.bat) && m.ctl[Ic.bat].bat === 'manual' && !Ic.sup),
     bat: Ic ? Ic.bat : null, fld: Ic ? Ic.fld : null, k: Ic ? Ic.k : 0, sup: !!(Ic && Ic.sup), inn: Ic ? Ic.inn : 0, over: Ic ? Ic.o : 0, lio: Ic ? Ic.lio : 0,
@@ -96,8 +98,9 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, manifest, o
     const S = SPEEDS[sp.current], d = V.showDraw(ev.p, ev.u, ev.cls), calm = still(), I = game.match.innings[ev.k - 1];
     // the board goes on naming this ball's two men while it is shown, though the engine has already moved on
     const who = I ? `${V.shortName(D, game.match, I.fld, ev.bowler)} to ${V.shortName(D, game.match, I.bat, ev.stk)}` : '';
-    setAnim({ seq: ev.seq, x: d.x, seg: d.seg, p: V.showProbs(ev.p), phase: 'slide', ms: calm ? 0 : S.slide, who });
-    await nap(calm ? 40 : S.slide, token);
+    const p8 = V.showProbs(ev.p);
+    setAnim({ seq: ev.seq, x: d.x, seg: d.seg, p: p8, raw: ev.p, fig: V.bandFigures(p8), phase: 'slide', ms: calm ? 0 : S.slide, who });
+    await nap(calm ? 40 : Math.round(LAND * S.slide), token);
     if (!alive.current) return;
     const bt = V.ballText(ev, P.isTest);
     setVm(buildVM(game, xr.current));
@@ -155,17 +158,15 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, manifest, o
     if (vm.done) { const r = game.match.result; setFc({ A: r.winner === 'A' ? 1 : 0, B: r.winner === 'B' ? 1 : 0, draw: r.by === 'draw' ? 1 : 0, tie: r.by === 'tie' ? 1 : 0, n: 0, done: true, final: true }); setFcx(null); shown.current = {}; return undefined; }
     if (busyLong || paused) return undefined;
     const state = game.match.snapshot(), seed = forecastSeed(game.cfg.seed, vm.clock), ids = [];
-    // A forecast is shown when it is finished. A part-counted one is shown sooner only if it says something the figure
-    // on show does not (a move well outside its own noise), or if the count is taking long: otherwise the bar would
-    // twitch a point or two several times after every ball.
+    // A forecast is shown twice at most: once part-way, when enough futures are in for it to be within a point or two
+    // of where it will end, and once finished. Shown any sooner it would say one thing and then another, and the bar
+    // would twitch after every ball. Until the finished one is in, the figures on the board are dimmed.
     const take = (key, set) => {
-      let last = performance.now();
+      let part = false;
       return (s, done, e) => {
         if (!alive.current || e || !s) return;
-        const now = performance.now(), cur = shown.current[key];
-        const far = !cur || Math.max(Math.abs(s.A - cur.A), Math.abs(s.B - cur.B)) > 2.5 * s.se;
-        if (!done && !(s.n >= SHOW_FROM && (far || (now - last >= 900 && s.n < 0.7 * LIVE_N[fmt])))) return;
-        last = now;
+        if (!done && (part || s.n < PART[fmt] * LIVE_N[fmt])) return;
+        part = true;
         const v = { ...s, done, rev: vm.rev };
         shown.current[key] = v; set(v);
         // counted in full: where the story has a point for this moment, it is this figure and no other
@@ -260,7 +261,7 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, manifest, o
       </div>
       <div class="ckm-body">
         <div class="ckm-left" ref=${left}>
-          <${Board} vm=${vm} anim=${anim} fc=${fc} fcx=${fcx} xray=${xray} colors=${colors} game=${game} speed=${speed} busy=${busyLong} />
+          <${Board} vm=${vm} anim=${anim} fc=${fc} fcx=${fcx} xray=${xray} colors=${colors} game=${game} speed=${speed} busy=${busyLong} split=${!!prefs.split} setSplit=${(v) => setPrefs({ split: !!v })} />
           ${vm.crease ? html`<${Crease} vm=${vm} game=${game} anim=${anim} />` : null}
           ${vm.done ? html`<${Brief} game=${game} colors=${colors} /><${DayCard} game=${game} xray=${true} done=${true} />` : null}
         </div>
@@ -308,12 +309,14 @@ function TeamRow({ t, color, ink, sup }) {
         : html`<span class="yet">${sup ? '' : 'yet to bat'}</span>`}
     </div>`;
 }
-function WinBar({ fc, fcx, xray, names, hasDraw, busy }) {
+function WinBar({ fc, fcx, xray, names, hasDraw, busy, rev }) {
   if (!fc) return html`<div class="ck-win wait" aria-label="Working out the forecast"><div class="lab"><span>Forecast</span><span class="mid">playing the match out…</span><span></span></div><div class="bar"><i style="flex:1"></i></div></div>`;
   const sh = V.shares(fc), shx = fcx ? V.shares(fcx) : null, midName = hasDraw ? 'draw' : 'tie';
   const bar = (f) => html`<div class="bar" aria-hidden="true"><i class="a" style=${{ flexGrow: Math.max(f.A, 0.0001) }}></i>${f.draw + f.tie > 0.004 ? html`<i class="d" style=${{ flexGrow: f.draw + f.tie }}></i>` : null}<i class="b" style=${{ flexGrow: Math.max(f.B, 0.0001) }}></i></div>`;
+  // the figures are firm when they are a finished count of this very moment; until then they are shown dimmed
+  const firm = !!fc.final || (!!fc.done && fc.rev === rev);
   return html`
-    <div class=${cx('ck-win', busy && 'stale')} role="group" aria-label=${`Forecast: ${names.A} ${sh.A}, ${names.B} ${sh.B}${hasDraw || sh.hasMid ? `, ${midName} ${sh.mid}` : ''}`}>
+    <div class=${cx('ck-win', busy && 'stale', !firm && 'part')} role="group" aria-label=${`Forecast: ${names.A} ${sh.A}, ${names.B} ${sh.B}${hasDraw || sh.hasMid ? `, ${midName} ${sh.mid}` : ''}`}>
       <div class="lab"><span><b>${names.A} ${sh.A}</b></span>
         <span class="mid">${fc.final ? 'Result' : (hasDraw || sh.hasMid ? `${midName} ${sh.mid}` : 'win chance')}</span>
         <span><b>${names.B} ${sh.B}</b></span></div>
@@ -322,39 +325,61 @@ function WinBar({ fc, fcx, xray, names, hasDraw, busy }) {
     </div>`;
 }
 const KEY = ['Dot', '1', '2', '3', '4', '6', 'Wkt', 'Extra'];
-function NextBall({ vm, anim, speed }) {
-  const showing = anim && (anim.phase === 'slide' || anim.phase === 'land');
-  const past = !showing && !vm.next && !!vm.draw;            // nothing to forecast yet (a new batter is awaited): the last ball stays
-  const p = showing ? anim.p : (vm.next ? vm.next.p : (past ? vm.draw.all : null));
-  if (!p) return null;
-  const e = vm.next ? vm.next.e : null, x = anim ? anim.x : 0, land = anim && anim.phase === 'land', flagged = !!(anim && anim.flag && anim.phase !== 'slide');
-  const S = SPEEDS[speed], flagSide = x > 0.84 ? 'left' : x < 0.16 ? 'right' : '';
+/** The strip: one band for each kind of outcome, as wide as its chance, and the draw as a point on it.
+    It is in one of three states. A ball being bowled: its own chances, the marker sliding to the draw and the result
+    declared as it comes to rest. At rest with a ball to come: that ball's chances, and above them, in small, the last
+    ball as it fell, so that the sentence about the last draw sits on the chances that draw was made against. At rest
+    with nobody to face (a new batter is awaited, or the innings is over): the last ball stays as it fell, marker and all. */
+function NextBall({ vm, anim, speed, split, setSplit }) {
+  const showing = !!anim && (anim.phase === 'slide' || anim.phase === 'land'), land = showing && anim.phase === 'land';
+  const held = !showing && !vm.next && !!vm.draw;
+  const src = showing ? anim : (vm.next || (held ? { p: vm.draw.all, raw: vm.draw.raw, fig: vm.draw.fig } : null));
+  const lane = useRef(null), flagEl = useRef(null), [fw, setFw] = useState(0);
+  const flag = land ? anim.flag : held ? { tone: vm.draw.text.tone, text: vm.draw.text.flag } : null;
+  // the result's tag is centred on the marker, and moved only as far as keeps it on the strip
+  useLayoutEffect(() => { const el = flagEl.current; if (el) { const w = el.offsetWidth; if (w && w !== fw) setFw(w); } });
+  if (!src) return null;
+  const p = src.p, fig = src.fig, e = vm.next ? vm.next.e : null;
+  const pinX = showing ? anim.x : vm.draw ? vm.draw.x : (anim ? anim.x : 0), lit = land ? anim.seg : held ? vm.draw.seg : -1;
+  const last = !showing && !held && vm.draw ? vm.draw : null;
+  const S = SPEEDS[speed], parts = split ? V.bandSplit(src.raw, fig) : null;
+  // where the marker stands on a band's own label, the label gives way: the tag above says what the band is
+  let clash = false;
+  if (lit >= 0) { let c0 = 0; for (let i = 0; i < lit; i++) c0 += p[i]; clash = Math.abs(pinX - (c0 + p[lit] / 2)) * (lane.current ? lane.current.clientWidth : 330) < 10; }
+  const what = showing ? 'ball being bowled' : held ? 'last ball' : 'next ball';
   return html`
-    <div class=${cx('ck-next', past && 'past')} style=${{ '--slide': `${anim ? anim.ms : 0}ms`, '--morph': `${Math.min(320, S.slide)}ms` }}>
+    <div class=${cx('ck-next', held && 'held')} style=${{ '--slide': `${showing ? anim.ms : 0}ms`, '--morph': `${Math.min(320, S.slide)}ms` }}>
       <div class="ck-next-h">
-        <span class="k">${showing ? 'This ball' : past ? 'Last ball' : 'Next ball'}</span>
-        <span class="pairs">${showing && anim.who ? html`<span class="pair">${anim.who}</span>` : vm.next ? html`<span class="pair">${vm.next.bowl} to ${vm.next.stk}</span>${vm.next.pending ? html`<span class="pend"> · your pick</span>` : ''}` : past ? html`<span class="pair">${vm.draw.who}</span>` : ''}</span>
-        ${e && !showing ? html`<span class="exp" title="What the model expects from this ball"><b>${e.runs.toFixed(2)}</b> runs<span class="wk"> · <b>${pc(e.wicket)}</b> wicket</span></span>` : null}
+        <span class="k">${showing ? 'This ball' : held ? 'Last ball' : 'Next ball'}</span>
+        <span class="pairs">${showing && anim.who ? html`<span class="pair">${anim.who}</span>` : vm.next ? html`<span class="pair">${vm.next.bowl} to ${vm.next.stk}</span>${vm.next.pending ? html`<span class="pend"> · your pick</span>` : ''}` : held ? html`<span class="pair">${vm.draw.who}</span>` : ''}</span>
+        ${e && !showing ? html`<span class="exp" title="What the model expects from this ball"><b>${e.runs.toFixed(2)}</b> runs<span class="wk"> · <b>${fig[6].t}%</b> wicket</span></span>` : null}
       </div>
-      <div class="ck-lane">
-        <p class=${cx('ck-roll', showing && 'off')}>${vm.draw
-          ? html`Last ball: the draw fell at <b>${(vm.draw.x * 100).toFixed(1)}%</b>, in the <b>${V.SHOW[vm.draw.seg].label}</b> band (${pc(vm.draw.p)} wide)${vm.draw.second
-            ? `. A second draw made it ${vm.draw.second.what}, as about 1 ${vm.draw.second.of} in ${vm.draw.second.oneIn.toLocaleString('en')} is.` : ''}`
-          : 'Each band is one outcome, as wide as its chance. The draw is one point on the line.'}</p>
-        <div class=${cx('ck-pin', (!anim || !showing) && 'none')} style=${{ left: `${(x * 100).toFixed(3)}%` }} aria-hidden="true">
-          <span class="stem"></span>
-          <span class=${cx('ck-flag', flagged && 'on', flagSide, flagged && `t-${anim.flag.tone}`)}>${flagged ? anim.flag.text : ''}</span>
-        </div>
+      <div class="ck-lane" ref=${lane}>
+        ${showing || held ? null : last ? html`
+          <p class="ck-roll" key=${`r${vm.seq}`}><span class="o">Last ball: <b>${last.text.flag}</b></span><span class="t"><span class="lg"> · the draw fell at <b>${(last.x * 100).toFixed(1)}%</b>, in the ${V.SHOW[last.seg].label} band (${last.fig[last.seg].t}% wide)</span><span class="sm"> · draw at <b>${(last.x * 100).toFixed(1)}%</b> · ${V.SHOW[last.seg].label} band ${last.fig[last.seg].t}%</span></span></p>
+          <div class="ck-mini" key=${`m${vm.seq}`} aria-hidden="true">${V.SHOW.map((b, i) => html`<i class=${cx(i === last.seg && 'on')} style=${{ width: `${(last.all[i] * 100).toFixed(3)}%`, '--c': `var(--ck-o-${b.key})` }}></i>`)}<u style=${{ left: `${(last.x * 100).toFixed(3)}%` }}></u></div>`
+          : html`<p class="ck-roll first">Each band is one kind of outcome, as wide as its chance. The draw is one point on the line.</p>`}
+        <div class=${cx('ck-pin', !(showing || held) && 'none')} style=${{ left: `${(pinX * 100).toFixed(3)}%` }} aria-hidden="true"><span class="stem"></span></div>
+        ${flag ? html`<span ref=${flagEl} class=${cx('ck-flag', `t-${flag.tone}`, land && 'pop')} style=${{ '--x': `${(pinX * 100).toFixed(3)}%`, '--fw': `${fw || Math.round(flag.text.length * 7.6 + 14)}px` }}>${flag.text}</span>` : null}
       </div>
-      <div class="ck-odds" role="img" aria-label=${`Chances for the ${showing ? 'ball being bowled' : past ? 'last ball' : 'next ball'}: ${V.SHOW.map((s, i) => `${s.label} ${pc(p[i])}`).join(', ')}`}>
-        ${V.SHOW.map((s, i) => html`<div key=${s.key} class=${cx('ck-seg', land && anim.seg === i && 'hit')} style=${{ width: `${(p[i] * 100).toFixed(3)}%`, '--c': `var(--ck-o-${s.key})`, '--t': `var(--ck-t-${s.key})` }}><i><span>${s.short}</span></i></div>`)}
+      <div class="ck-odds" role="img" aria-label=${`Chances for the ${what}: ${V.SHOW.map((b, i) => `${b.label} ${fig[i].t}%`).join(', ')}`}>
+        ${V.SHOW.map((b, i) => html`<div key=${b.key} class=${cx('ck-seg', lit === i && (land ? 'hit' : 'lit'), lit === i && clash && 'nolab')} style=${{ width: `${(p[i] * 100).toFixed(3)}%`, '--c': `var(--ck-o-${b.key})`, '--t': `var(--ck-t-${b.key})` }}><i><span>${b.short}</span></i></div>`)}
       </div>
-      <div class="ck-key" aria-hidden="true">
-        ${V.SHOW.map((s, i) => html`<div key=${s.key} class=${cx(land && anim.seg === i && 'hit')} style=${{ '--c': `var(--ck-o-${s.key})` }}><span class="n">${KEY[i]}</span><span class="p">${pc(p[i])}</span></div>`)}
+      <div class="ck-key">
+        ${V.SHOW.map((b, i) => {
+          const body = html`<span class="n">${KEY[i]}</span><span class="p">${fig[i].t}<small>%</small></span>`, c = { '--c': `var(--ck-o-${b.key})` };
+          return b.cls.length > 1
+            ? html`<button key=${b.key} class=${cx('more', lit === i && 'hit')} style=${c} aria-expanded=${split ? 'true' : 'false'} aria-label=${`${b.label} ${fig[i].t}%: ${split ? 'hide' : 'show'} the outcomes inside it`} onClick=${() => setSplit(!split)}>${body}</button>`
+            : html`<div key=${b.key} class=${cx(lit === i && 'hit')} style=${c} aria-hidden="true">${body}</div>`;
+        })}
       </div>
+      ${parts ? html`<div class="ck-split">
+        ${parts.map((b) => html`<p key=${b.key}><i style=${{ '--c': `var(--ck-o-${b.key})` }}></i><b>${b.label} ${b.t}%</b> = ${b.parts.map((x, k) => html`${k ? ' + ' : ''}${x.name} <b>${x.t}%</b>`)}</p>`)}
+        ${vm.lost ? html`<p class="n">The strip has eight bands for the model's eleven outcomes. A wide or a no-ball gets a second draw, for the runs it goes for and for a wicket: ${[vm.lost.wide ? `1 wide in ${vm.lost.wide.toLocaleString('en')}` : '', vm.lost.noball ? `1 no-ball in ${vm.lost.noball.toLocaleString('en')}` : ''].filter(Boolean).join(', ')}.</p>` : null}
+      </div>` : null}
     </div>`;
 }
-function Board({ vm, anim, fc, fcx, xray, colors, game, speed, busy }) {
+function Board({ vm, anim, fc, fcx, xray, colors, game, speed, busy, split, setSplit }) {
   const hasDraw = game.D.P.isTest, names = { A: vm.teams[0].short, B: vm.teams[1].short };
   const sup = vm.sup || vm.teams.some((t) => t.sup.length);
   return html`
@@ -364,7 +389,7 @@ function Board({ vm, anim, fc, fcx, xray, colors, game, speed, busy }) {
         <${TeamRow} t=${vm.teams[1]} color=${colors.B} ink=${colors.inkB} sup=${sup} />
       </div>
       ${vm.done ? html`<div class="ck-final"><h2>${vm.result}</h2></div>` : html`<div class="ck-sit"><b>${vm.sit.head}</b><span class="sp"></span><span>${vm.sit.tail}</span></div>`}
-      ${!vm.done ? html`<${WinBar} fc=${fc} fcx=${fcx} xray=${xray} names=${names} hasDraw=${hasDraw} busy=${busy} /><${NextBall} vm=${vm} anim=${busy ? null : anim} speed=${speed} />` : null}
+      ${!vm.done ? html`<${WinBar} fc=${fc} fcx=${fcx} xray=${xray} names=${names} hasDraw=${hasDraw} busy=${busy} rev=${vm.rev} /><${NextBall} vm=${vm} anim=${busy ? null : anim} speed=${speed} split=${split} setSplit=${setSplit} />` : null}
     </section>`;
 }
 
@@ -478,9 +503,9 @@ function Dock({ vm, game, running, speed, setSpeed, go, stop, act, pickMan, menu
         <div class="q"><b>Over ${vm.over + 1}: who bowls?</b><span title="The dot marks the man the model's captain picked this time. The percentage is how often he turns to each man from here."><i class="ck-mdot"></i>model's pick · % his odds</span><button class="ck-link" onClick=${openCompare}>Compare</button></div>
         <div class=${cx('ck-bowlers', edge & 1 && 'more-l', edge & 2 && 'more-r')} ref=${chips} role="radiogroup" aria-label="Bowler for the over" onScroll=${fade} onWheel=${wheel}>
           ${shown.map((r, i) => html`<button key=${r.j} class="ck-bchip" role="radio" aria-checked=${r.isPick ? 'true' : 'false'} aria-pressed=${r.isPick ? 'true' : 'false'} disabled=${!!r.bar}
-            title=${r.bar ? `${r.short} ${r.bar}` : `${r.name}, ${(r.kind || (r.spin ? 'spin' : 'pace')).toLowerCase()}, ${r.state.text}. The model's captain turns to him ${pcw(r.model)} of the time here.${i < 9 ? ` Key ${i + 1}.` : ''}`} onClick=${() => pickMan(r.j)}>
+            title=${r.bar ? `${r.short} ${r.bar}` : `${r.name}, ${(r.kind || (r.spin ? 'spin' : 'pace')).toLowerCase()}, ${r.state.text}. The model's captain turns to him ${r.pct} of the time here.${i < 9 ? ` Key ${i + 1}.` : ''}`} onClick=${() => pickMan(r.j)}>
             <span class="n">${r.isModel ? html`<i class="ck-mdot" title="The model's captain's pick"></i>` : null}${r.short}</span>
-            <span class="pct">${r.bar ? '' : pcw(r.model)}</span>
+            <span class="pct">${r.bar ? '' : r.pct}</span>
             <span class="f">${r.bar ? (r.bar === 'bowled the last over' ? 'just bowled' : 'bowled out') : `${r.balls ? `${V.oversShort(r.balls)}-${r.maidens}-${r.runs}-${r.wk}` : 'yet to bowl'}${r.left != null ? ` · ${r.left} left` : ''}`}</span>
             ${bar(r.bar ? 0 : r.model)}
           </button>`)}
@@ -491,9 +516,9 @@ function Dock({ vm, game, running, speed, setSpeed, go, stop, act, pickMan, menu
         <div class="q"><b>${vm.wkts} down: who comes in?</b><span title=${vm.need.odds ? 'The dot marks the man the model\'s captain sent in this time. The percentage is how often he sends each man in from here.' : 'The model has no choice to make here: the next man in the order comes in.'}><i class="ck-mdot"></i>${vm.need.odds ? 'model\'s pick · % his odds' : 'the model keeps to the order'}</span></div>
         <div class=${cx('ck-bowlers', edge & 1 && 'more-l', edge & 2 && 'more-r')} ref=${chips} role="radiogroup" aria-label="Next batter" onScroll=${fade} onWheel=${wheel}>
           ${men.map((r, i) => html`<button key=${r.m} class="ck-bchip" role="radio" aria-checked=${r.isPick ? 'true' : 'false'} aria-pressed=${r.isPick ? 'true' : 'false'}
-            title=${`${r.name}, ${r.hand === 'L' ? 'left' : 'right'}-hand bat${r.isDue ? ', next in the order' : ''}${r.model != null ? `. The model's captain sends him in ${pcw(r.model)} of the time here.` : ''}${i < 9 ? ` Key ${i + 1}.` : ''}`} onClick=${() => pickMan(r.m)}>
+            title=${`${r.name}, ${r.hand === 'L' ? 'left' : 'right'}-hand bat${r.isDue ? ', next in the order' : ''}${r.model != null ? `. The model's captain sends him in ${r.pct} of the time here.` : ''}${i < 9 ? ` Key ${i + 1}.` : ''}`} onClick=${() => pickMan(r.m)}>
             <span class="n">${r.isModel ? html`<i class="ck-mdot" title="The model's captain's pick"></i>` : null}${r.short}</span>
-            <span class="pct">${r.model != null ? pcw(r.model) : ''}</span>
+            <span class="pct">${r.model != null ? r.pct : ''}</span>
             <span class="f">${r.isDue ? 'due · ' : ''}${r.hand === 'L' ? 'LHB' : 'RHB'}${r.ba ? (fmt === 't20' ? ` · SR ${r.ba[1].toFixed(0)}` : ` · avg ${r.ba[0].toFixed(1)}`) : (r.rated ? '' : ' · unrated')}</span>
             ${r.model != null ? bar(r.model) : null}
           </button>`)}
@@ -555,7 +580,7 @@ function BowlerSheet({ game, vm, onPick, onClose }) {
           <tr key=${r.j} class=${cls} onClick=${pick}>
             <td><button class="nm" disabled=${!!r.bar} aria-pressed=${r.isPick ? 'true' : 'false'}>${r.isModel ? html`<i class="ck-mdot" title="The model's captain's pick"></i>` : null}${r.short}</button></td>
             ${bats.map((_, k) => { const v = r.vs[k]; return v ? html`<td class=${cx(!r.bar && lowR[k] != null && v.runs.toFixed(2) === lowR[k].toFixed(2) && 'best')}>${v.runs.toFixed(2)}</td><td class=${cx(!r.bar && hiW[k] != null && pc(v.wicket) === pc(hiW[k]) && 'best')}>${pc(v.wicket)}</td>` : html`<td></td><td></td>`; })}
-            <td class=${cx(r.isModel && 'best')}>${r.bar || !r.usual ? '' : pcw(r.model)}</td>
+            <td class=${cx(r.isModel && 'best')}>${r.bar || !r.usual ? '' : r.pct}</td>
             <td class="plan">${r.usual ? r.usual.map((q, i) => html`<span class=${cx(i === ph && 'on', !q && 'z')}>${usual(q)}</span>`) : html`<span class="dim ck-wide-only">not a bowler</span>`}</td>
           </tr>
           <tr key=${`${r.j}s`} class=${cx('about', cls)} onClick=${pick}>

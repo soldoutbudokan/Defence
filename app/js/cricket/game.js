@@ -281,17 +281,21 @@ export class Game {
       for (const b of [I.stk, I.nst]) if (b >= 0) { const e = V.matchup(m, b, j); if (e) row.vs.push({ m: b, short: V.shortName(D, m, I.bat, b), runs: e.runs, wicket: e.wicket, four: e.four, six: e.six, dot: e.dot }); }
       rows.push(row);
     }
+    // the captain's odds as they are written: whole per cent that add up to a hundred over the men he could turn to
+    V.wholeShares(rows.map((r) => (r.bar ? 0 : r.model))).forEach((t, i) => { rows[i].pct = rows[i].bar ? '' : (t || '0%'); });
     return rows;
   }
   /** the men who could come in at this wicket, as the order lists them, with the chance the model gives each (null where it keeps to the order) */
   batterSheet() {
     const m = this.match, I = m.cur, D = this.D, n = m.need;
     if (!I || !n || n.what !== 'batter') return [];
-    return n.options.map((x) => {
+    const rows = n.options.map((x) => {
       const od = n.odds ? n.odds.find((q) => q.m === x) : null, id = V.idOf(m, I.bat, x), p = D.players[id] || {};
       return { m: x, id, name: V.fullName(D, m, I.bat, x), short: V.shortName(D, m, I.bat, x), hand: m.sides[I.bat].left[x] ? 'L' : 'R', rated: data.ratedBat(D, id), ba: p.ba || null,
         model: od ? od.p : null, isModel: x === n.model, isDue: x === n.due, isPick: x === this.pick };
     });
+    if (n.odds) V.wholeShares(rows.map((r) => r.model || 0)).forEach((t, i) => { rows[i].pct = rows[i].model != null ? (t || '0%') : ''; });
+    return rows;
   }
   setPick(x) {
     const m = this.match, n = m.need;

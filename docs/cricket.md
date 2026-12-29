@@ -42,20 +42,41 @@ wheels or pitch maps. Nothing on screen is invented.
 
 ## What the screens show
 
-- **The next ball.** The band on the scoreboard is the model's forecast for the ball
-  about to be bowled: one segment for each outcome, as wide as its chance. When the ball
-  is bowled a marker slides to the random draw, and the outcome is the segment it stops
-  in.
+- **The next ball.** The strip on the scoreboard is the model's forecast for the ball
+  about to be bowled: one band for each kind of outcome, as wide as its chance, with the
+  chance under it. When the ball is bowled a marker slides to the random draw; the
+  outcome is the band it stops in, and the score, the result's tag and the lit band all
+  change in the same frame. At rest the last ball stays above the next one, in words and
+  as the small strip it was drawn on, so the sentence about where the draw fell sits on
+  the chances that draw was made against. When nobody is facing yet (a wicket has fallen
+  and the next batter is not in), the last ball stays on the strip itself, marker and all.
+- **Eight bands, eleven outcomes.** The model has eleven outcomes for a ball and the
+  strip has eight bands. Tap Wkt or Extra to split them: a wicket into out to the bowler
+  and run out; an extra into wide, no-ball and byes or leg-byes. A wide or a no-ball
+  then gets a second draw from a small table, for the runs it goes for and, now and
+  then, a wicket.
+- **Figures that add up.** A row of figures on the page is rounded as a row, so that it
+  adds up as written: the eight chances come to 100.0, a split band's parts come to the
+  band, the rows of the Why ledger come to the gap between its first figure and its
+  last, and a captain's odds over the men he could turn to come to 100.
 - **Why.** For each ball the model adds up a set of terms (the state of the innings, the
   batter, the bowler, the pair of them, the ground, the league and season, and others).
   The Why tab is a ledger: it starts from the model's base rate, gives each group of
   terms a row with what it is worth for this ball in runs and in chance of a wicket, and
-  ends on the chances the ball is bowled at. The rows add up exactly. A row opens to its
-  separate terms, and you can put another batter or bowler in to see what changes.
+  ends on the chances the ball is bowled at. A row names the outcome it moves most when
+  it moves one by half or more ("no-ball ×2.32"), and opens to a table of what each of
+  its terms does to the odds of all ten outcomes against a dot ball. You can put another
+  batter or bowler in to see what changes.
 - **Forecast.** The chance of each result and the likely final score. The game finds
   them by playing the rest of the match many times from the ball about to be bowled
   (3,000 times in a T20, 2,000 in an ODI, 900 in a Test), with the model's captains in
-  charge of both sides. It states its own sampling error.
+  charge of both sides. One moment of a match has one forecast: the toss counts the
+  match as the game then begins it and hands the count to the first ball, and the story
+  chart's point for a moment is the scoreboard's finished count of it. Every chance
+  carries the noise of its count (a band round the story's lines, a plus-or-minus at the
+  toss), and the panel says that this noise is not the model's accuracy. A count shows
+  on the scoreboard twice at most, part-way and finished, and the figures stay in a
+  quieter ink until the finished one is in.
 - **The hidden day.** The models do not treat a match as so many separate balls. They
   draw how things will go against expectation for the match, each side, each innings,
   each passage of play, each bowler, each spell and each batter, and in Tests how many

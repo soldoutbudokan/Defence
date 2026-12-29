@@ -66,7 +66,8 @@ const span = (lo, hi) => (hi == null ? `${lo}+` : (hi - 1 === lo ? `${lo}` : `${
 
 /**
  * The terms of the next ball, with `stk` on strike to bowler `j` (the men in place by default).
- * Returns { terms: [{ key, group, label, v, runs, wicket }], logits, probs, steps, groups, now, start, share, rules } or null.
+ * Returns { terms: [{ key, group, label, v, runs, wicket }], logits, probs, p0, steps, groups, now, start, share, rules } or null.
+ * `p0` is the eleven chances where the ball starts (the state of the innings alone), and `start` what they mean on the scoreboard.
  * `terms` are in the order the page shows them; `steps` is the running total after each group is added. A term's
  * `runs` and `wicket` are what the ball would lose if that one term were taken away. `start` is the ball with nothing
  * but the state of the innings known, and `share()` gives each other group's share of the gap from there to `now`.
@@ -294,7 +295,7 @@ export function explain(match, stk, j) {
   // adds, averaged over every order in which the groups could be added (its Shapley value), so the shares come to exactly
   // the gap between the start and the ball, whichever group is looked at first. Worked out only when the page asks.
   const at = order.indexOf('situation'), rest = groups.filter((_, i) => i !== at);
-  const start = at >= 0 ? expected(P, softmax(law(Float64Array.from(groups[at].v)))) : null;
+  const p0 = at >= 0 ? softmax(law(Float64Array.from(groups[at].v))) : null, start = p0 ? expected(P, p0) : null;
   let shares = null;
   const share = () => {
     if (shares) return shares;
@@ -331,7 +332,7 @@ export function explain(match, stk, j) {
     for (let k = 0; k < s.n; k++) { let a = 0, e = 0; for (let c = 0; c < NC; c++) { a += gr[c] * s.v[k * NC + c]; e += gw[c] * s.v[k * NC + c]; } r2 += a * a; w2 += e * e; }
     t.sd = { runs: Math.sqrt(r2), wicket: Math.sqrt(w2) }; t.every = d.every;
   }
-  return { terms, logits, probs, steps, groups, now, start, share, rules, stk, j, rated: { bat: bRated, bowl: wRated }, classes: CLASSES };
+  return { terms, logits, probs, p0, steps, groups, now, start, share, rules, stk, j, rated: { bat: bRated, bowl: wRated }, classes: CLASSES };
 }
 /** the swing a draw comes from: a Test's later innings and passages have tables of their own */
 function swingName(P, I, key, name) {
