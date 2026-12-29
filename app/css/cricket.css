@@ -844,3 +844,18 @@
   .ck-rc-fh .ax { margin-top: 2px; }
   .ck-rc-frow { row-gap: 0; }
 }
+/* narrow phones: a name and its loss on one line, its bar under them at full width */
+@media (max-width: 369px) {
+  .ck-rc-sh, .ck-rc-score { grid-template-columns: minmax(0, 1fr) auto; row-gap: 2px; }
+  .ck-rc-sh .ax, .ck-rc-score .ck-rc-bar { grid-column: 1 / -1; }
+  .ck-rc-score .nm { flex-direction: row; align-items: baseline; flex-wrap: wrap; column-gap: 8px; }
+  .ck-rc-bar { height: 16px; }
+}
+/* the narrowest: the favourites table gives up a little of each column */
+@media (max-width: 359px) {
+  .ck-rc-scores, .ck-rc-fav { padding-left: 9px; padding-right: 9px; }
+  .ck-rc-fh, .ck-rc-frow { grid-template-columns: minmax(0, 1fr) 48px 50px 50px; gap: 6px; }
+  .ck-rc-fh { font-size: 10px; letter-spacing: .03em; }
+  .ck-rc-fh .ax span:nth-child(even) { display: none; }      /* every other figure: the lines are all still there */
+  .ck-rc-frow { font-size: 12.5px; }
+}
