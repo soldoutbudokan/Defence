@@ -63,7 +63,7 @@ export function explain(match, stk, j) {
   const push = (key, group, label, v, short) => { if (v && v.some((x) => x !== 0)) terms.push({ key, group, label, short: short || label, v: Float64Array.from(v) }); };
   const phName = P.isTest ? ['new ball', 'middle-aged ball', 'old ball'][ph] : (P.isT20 ? ['powerplay', 'middle overs', 'death overs'][ph] : ['first ten overs', 'middle overs', 'last ten overs'][ph]);
   const bfB = bl(P.bfEdges, sbf), bfLo = P.bfEdges[bfB], bfHi = P.bfEdges[bfB + 1];
-  const bfName = bfHi == null ? `${bfLo}+ balls faced` : (bfHi - bfLo === 1 ? `${bfLo} ball${bfLo === 1 ? '' : 's'} faced` : `${bfLo}-${bfHi - 1} balls faced`);
+  const bfName = bfHi == null ? `${bfLo}+ balls faced` : (bfHi - bfLo === 1 ? `${bfLo} ball${bfLo === 1 ? '' : 's'} faced` : `${bfLo}–${bfHi - 1} balls faced`);
 
   if (P.isT20) {
     const oo = I.maxOvers === 20 ? I.o : 19, wkc = Math.min(I.wk, P.nWk - 1), inn = I.inn;
@@ -103,7 +103,7 @@ export function explain(match, stk, j) {
   } else {
     const wkc = I.wk < 9 ? I.wk : 9, inn0 = I.inn - 1, ovb = bl(P.overEdges, I.o);
     const ovLo = P.overEdges[ovb], ovHi = P.overEdges[ovb + 1];
-    push('base', 'situation', `Innings ${I.inn}, overs ${ovLo + 1}${ovHi == null ? '+' : '-' + ovHi}, ${wkc} down`, row(P.base, ((inn0 * P.nOvb + ovb) * 10 + wkc) * NC));
+    push('base', 'situation', `Innings ${I.inn}, overs ${ovLo + 1}${ovHi == null ? '+' : '–' + ovHi}, ${wkc} down`, row(P.base, ((inn0 * P.nOvb + ovb) * 10 + wkc) * NC));
     push('ipw', 'situation', `Innings ${I.inn}, ${phName}, ${wkc} down`, row(P.ipw, ((inn0 * 3 + ph) * 10 + wkc) * NC), phName);
     push('bf', 'settled', `Any batter with ${bfName} (${phName})`, row(P.bf, (ph * P.nBf + bfB) * NC), `${bfName}, ${phName}`);
     if (sbf < P.earlyBf) push('ea', 'settled', `His own way of starting (first ${P.earlyBf} balls)`, b.ea, 'his own way of starting');
@@ -153,9 +153,9 @@ export function explain(match, stk, j) {
       const clock = I.lio || I.step ? I.ovClock : match.balls, bb = j === I.bowler ? I.ovBB : I.bBalls[j];
       const mob = bl(raw.mo_edges, clock / 6), moLo = raw.mo_edges[mob], moHi = raw.mo_edges[mob + 1];
       const v = row(P.mo, mob * NC); if (spin) plus(v, row(P.mo_spin, mob * NC));
-      push('mo', 'wear', `The pitch after ${moLo}${moHi == null ? '+' : '-' + moHi} overs of the match${spin ? ', for spin' : ''}`, v);
+      push('mo', 'wear', `The pitch after ${moLo}${moHi == null ? '+' : '–' + moHi} overs of the match${spin ? ', for spin' : ''}`, v);
       const spk = bl(raw.spell_edges, Math.floor(bb / 6)), spLo = raw.spell_edges[spk], spHi = raw.spell_edges[spk + 1];
-      push('spell', 'wear', `A ${spin ? 'spinner' : 'seamer'} with ${spLo}${spHi == null ? '+' : '-' + (spHi - 1)} overs in his legs this innings`, row(P.spell, (spin * raw.spell_edges.length + spk) * NC));
+      push('spell', 'wear', `A ${spin ? 'spinner' : 'seamer'} with ${spLo}${spHi == null ? '+' : '–' + (spHi - 1)} overs in his legs this innings`, row(P.spell, (spin * raw.spell_edges.length + spk) * NC));
     }
     push('sub', 'type', `${typeName(w.sub)}`, raw.sub[w.sub]);
     push('sub_ph', 'type', `${typeName(w.sub)} ${P.isTest ? 'with' : 'in'} the ${phName}`, raw.sub_phase[w.sub][ph], `${P.isTest ? 'with' : 'in'} the ${phName}`);

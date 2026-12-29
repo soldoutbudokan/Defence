@@ -624,6 +624,29 @@ test('cricket: the captain chooses the bowler, and the odds follow the choice', 
   assert.deepEqual(errors, []);
 });
 
+test('cricket: the controls stay put for a single ball, and a second press bowls the next at once', async (b) => {
+  const { page, errors } = await ckOpen(b, H.DESKTOP);
+  await ckStart(page, 'Indian Premier League', { captain: 0, first: 1 });
+  const ball = page.locator('.ck-go .btn', { hasText: 'Ball' });
+  await ball.waitFor();
+  await page.locator('.ck-speed button').first().click();                    // the slowest show: about a second and a half a ball
+  const t0 = Date.now();
+  for (let i = 0; i < 6; i++) {
+    await ball.click();
+    assert.equal(await page.locator('.ck-go .btn.stop').count(), 0, 'no Stop for one ball: the dock does not change');
+    await page.waitForTimeout(90);
+  }
+  await page.waitForFunction(() => document.querySelectorAll('.ck-ball').length >= 5, null, { timeout: 5000 });
+  assert.ok(Date.now() - t0 < 5000, 'six presses did not wait for six slow shows');
+  // a ball, and the over asked for while it is still on show: the over follows it
+  await ball.click();
+  await page.locator('.ck-go .btn', { hasText: 'Over' }).click();
+  await page.locator('.ck-go .btn.stop').waitFor({ timeout: 4000 });
+  await page.locator('.ck-go .btn.stop').waitFor({ state: 'detached', timeout: 30000 });
+  assert.ok(await page.locator('.ck-oe').count() >= 1, 'the over was bowled out');
+  assert.deepEqual(errors, []);
+});
+
 test('cricket: a Test runs to its end with the model captaining both sides', async (b) => {
   const { page, errors } = await ckOpen(b, H.DESKTOP);
   await ckStart(page, 'Test match', { captain: 3, first: 1 });

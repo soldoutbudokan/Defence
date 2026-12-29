@@ -130,10 +130,15 @@ function figures(D, id) {
   if (p.bo) out.push(D.fmt === 'test' ? `bowling avg ${p.bo[1].toFixed(1)}` : `econ ${p.bo[0].toFixed(2)}`);
   return out;
 }
+/** short names within one side: a surname, or the whole name where two of its men share one */
+function namer(D, L) {
+  const nm = data.shortNames(D, L.order.concat(L.plan.map((x) => x.id), L.impact ? [L.impact] : []));
+  return (id) => nm.get(id) || data.surname(D, id);
+}
 function PlanTable({ D, lineup }) {
-  const F = data.FORMAT[D.fmt], keys = F.planKeys;
+  const F = data.FORMAT[D.fmt], keys = F.planKeys, sn = namer(D, lineup);
   return html`<table class="ck-plan"><thead><tr><th>Bowling plan</th>${F.phases.map((p) => html`<th>${p}</th>`)}${D.fmt === 'test' ? null : html`<th>All</th>`}</tr></thead>
-    <tbody>${lineup.plan.map((x) => html`<tr key=${x.id}><td>${data.surname(D, x.id)}</td>${keys.map((k) => html`<td class=${cx(!x[k] && 'z')}>${D.fmt === 'test' ? `${Math.round(x[k])}%` : x[k]}</td>`)}${D.fmt === 'test' ? null : html`<td>${keys.reduce((s, k) => s + x[k], 0)}</td>`}</tr>`)}</tbody></table>`;
+    <tbody>${lineup.plan.map((x) => html`<tr key=${x.id}><td>${sn(x.id)}</td>${keys.map((k) => html`<td class=${cx(!x[k] && 'z')}>${D.fmt === 'test' ? `${Math.round(x[k])}%` : x[k]}</td>`)}${D.fmt === 'test' ? null : html`<td>${keys.reduce((s, k) => s + x[k], 0)}</td>`}</tr>`)}</tbody></table>`;
 }
 function XiSheet({ D, cfg, side, setCfg, onClose }) {
   const s = cfg.sides[side], team = D.teams[s.team], L = s.lineup, comp = data.compOf(D, cfg.mode), impactOn = D.fmt === 't20' && comp && comp.impact;
@@ -143,11 +148,11 @@ function XiSheet({ D, cfg, side, setCfg, onClose }) {
   const apply = (order, impact) => setCfg(G.editLineup(D, cfg, side, order, impactOn ? impact : null));
   const move = (i, d) => { const o = L.order.slice(), j = i + d; if (j < 0 || j >= o.length) return; [o[i], o[j]] = [o[j], o[i]]; apply(o, L.impact); };
   const put = (id) => { if (swap === 'impact') apply(L.order, id); else { const o = L.order.slice(); o[swap] = id; apply(o, L.impact); } setSwap(null); };
-  const gap = data.planGap(D, L.plan), choices = data.lineupChoices(D, team);
+  const gap = data.planGap(D, L.plan), choices = data.lineupChoices(D, team), sn = namer(D, L);
   if (swap != null) {
     const out = swap === 'impact' ? L.impact : L.order[swap];
     return html`
-      <${Sheet} title=${out ? `Replace ${data.surname(D, out)} with` : 'Choose the Impact Player'} onClose=${() => setSwap(null)}>
+      <${Sheet} title=${out ? `Replace ${sn(out)} with` : 'Choose the Impact Player'} onClose=${() => setSwap(null)}>
         ${swap !== 'impact' && L.impact ? html`<button class="ck-opt" onClick=${() => { const o = L.order.slice(), imp = L.impact; o[swap] = imp; apply(o, out); setSwap(null); }}><span class="grow"><span class="t">${data.playerName(D, L.impact)}</span><span class="d">The Impact Player: the two change places</span></span></button>` : null}
         ${bench.map((p) => html`<button class="ck-opt" key=${p.id} onClick=${() => put(p.id)}>
           <span class="grow"><span class="t">${p.n}</span><span class="d">${role(D, p.id)}${p.rated ? '' : ' · unrated'}${p.apps != null ? ` · ${p.apps} ${p.apps === 1 ? 'match' : 'matches'}` : ''}</span></span>
@@ -163,27 +168,27 @@ function XiSheet({ D, cfg, side, setCfg, onClose }) {
         ${L.order.map((id, i) => html`<div class="ck-xi-row" key=${id}>
           <span class="no">${i + 1}</span><span class="who"><span class="nm">${data.playerName(D, id)}</span><span class="meta">${role(D, id)}${data.ratedBat(D, id) ? '' : ' · unrated'}</span></span>
           <span class="figs">${figures(D, id).map((x) => html`<span>${x}</span>`)}</span>
-          <span class="acts"><button onClick=${() => move(i, -1)} disabled=${i === 0} aria-label=${`Move ${data.surname(D, id)} up the order`}><${I.up} /></button><button onClick=${() => move(i, 1)} disabled=${i === L.order.length - 1} aria-label=${`Move ${data.surname(D, id)} down the order`}><${I.down} /></button><button onClick=${() => setSwap(i)} aria-label=${`Replace ${data.surname(D, id)}`}><${I.swap} /></button></span>
+          <span class="acts"><button onClick=${() => move(i, -1)} disabled=${i === 0} aria-label=${`Move ${sn(id)} up the order`}><${I.up} /></button><button onClick=${() => move(i, 1)} disabled=${i === L.order.length - 1} aria-label=${`Move ${sn(id)} down the order`}><${I.down} /></button><button onClick=${() => setSwap(i)} aria-label=${`Replace ${sn(id)}`}><${I.swap} /></button></span>
         </div>`)}
         ${impactOn ? html`<div class="ck-xi-row impact"><span class="no">+</span><span class="who"><span class="nm">${L.impact ? data.playerName(D, L.impact) : 'No Impact Player'}</span><span class="meta">Impact Player: bats or bowls as a twelfth man</span></span>
           <span class="figs">${L.impact ? figures(D, L.impact).map((x) => html`<span>${x}</span>`) : null}</span>
           <span class="acts">${L.impact ? html`<button onClick=${() => apply(L.order, null)} aria-label="Play without an Impact Player"><${I.x} /></button>` : null}<button onClick=${() => setSwap('impact')} aria-label="Choose the Impact Player"><${I.swap} /></button></span></div>` : null}
       </div>
       <div style="padding-top:12px"><${PlanTable} D=${D} lineup=${L} /></div>
-      ${L.filled && L.filled.length ? html`<p class="ck-foot"><span class="ck-tag warn">Short of bowling</span> ${L.filled.map((id) => data.surname(D, id)).join(', ')} ${L.filled.length === 1 ? 'fills' : 'fill'} in as part-time bowling.</p>` : null}
+      ${L.filled && L.filled.length ? html`<p class="ck-foot"><span class="ck-tag warn">Short of bowling</span> ${L.filled.map((id) => sn(id)).join(', ')} ${L.filled.length === 1 ? 'fills' : 'fill'} in as part-time bowling.</p>` : null}
       ${gap ? html`<p class="err">${gap}</p>` : null}
     <//>`;
 }
 
 function SideCard({ D, cfg, side, onEdit }) {
   const s = cfg.sides[side], team = D.teams[s.team], L = s.lineup, c = teamColor(team.name);
-  const tot = (x) => (D.fmt === 'test' ? 0 : x.pp + x.mid + x.death);
+  const tot = (x) => (D.fmt === 'test' ? 0 : x.pp + x.mid + x.death), sn = namer(D, L);
   return html`
     <div class="panel">
       <div class="row" style="min-height:0"><${Badge} short=${team.short} bg=${c.bg} fg=${c.fg} /><h3 class="grow">${team.name}</h3><button class="btn small quiet" onClick=${onEdit}>Change</button></div>
       <ol class="ck-eleven">${L.order.map((id) => html`<li key=${id}>${data.playerName(D, id)}</li>`)}</ol>
       ${L.impact ? html`<p class="hint">Impact Player: <b>${data.playerName(D, L.impact)}</b></p>` : null}
-      <p class="hint">${D.fmt === 'test' ? `Attack: ${L.plan.map((x) => data.surname(D, x.id)).join(', ')}` : `Bowling: ${L.plan.map((x) => `${data.surname(D, x.id)} ${tot(x)}`).join(', ')}`}</p>
+      <p class="hint">${D.fmt === 'test' ? `Attack: ${L.plan.map((x) => sn(x.id)).join(', ')}` : `Bowling: ${L.plan.map((x) => `${sn(x.id)} ${tot(x)}`).join(', ')}`}</p>
       <p class="hint">${L.edited ? 'Your eleven, with the plan laid again.' : (team.lineups[L.key].basis || '')}</p>
     </div>`;
 }

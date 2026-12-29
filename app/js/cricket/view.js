@@ -18,7 +18,14 @@ export const ordinal = (n) => ORD[n] || `${n}th`;
 // ---------------------------------------------------------------- people
 export function idOf(match, side, m) { return match.sides[side].ids[m]; }
 export function fullName(D, match, side, m) { return data.playerName(D, idOf(match, side, m)); }
-export function shortName(D, match, side, m) { return data.surname(D, idOf(match, side, m)); }
+const SHORTS = new WeakMap();
+/** a surname where that is enough in this match; the whole name where two men in it share one ("AR Patel to Urvil Patel") */
+export function shortName(D, match, side, m) {
+  let c = SHORTS.get(match);
+  if (!c) { c = data.shortNames(D, [...match.sides.A.ids, ...match.sides.B.ids]); SHORTS.set(match, c); }
+  const id = idOf(match, side, m);
+  return c.get(id) || data.surname(D, id);
+}
 export function teamOf(D, match, side) {
   const t = D.teams[match.sides[side].name];
   return { name: match.sides[side].name, short: (t && t.short) || match.sides[side].name.slice(0, 3).toUpperCase() };
@@ -69,14 +76,14 @@ export function situation(D, match, { xray = false } = {}) {
   const bat = teamOf(D, match, I.bat), ballsLeft = I.maxOvers < 1e6 ? I.maxOvers * 6 - I.legal : null;
   if (I.sup) return I.target ? { head: `${bat.short} need ${I.target - I.score} from ${plural(ballsLeft, 'ball')}`, tail: 'Super over' } : { head: 'Super over', tail: `${plural(ballsLeft, 'ball')} left` };
   if (!P.isTest) {
-    if (I.target === null) return { head: `Run rate ${fx(rate(I.score, I.legal), 2)}`, tail: `${oversShort(ballsLeft)} overs left` };
+    if (I.target === null) return { head: I.legal ? `Run rate ${fx(rate(I.score, I.legal), 2)}` : 'First ball to come', tail: `${oversShort(ballsLeft)} overs left` };
     const need = I.target - I.score;
     return { head: `${bat.short} need ${need} from ${plural(ballsLeft, 'ball')}`, tail: `Required rate ${fx(need * 6 / Math.max(ballsLeft, 1), 2)}` };
   }
   const lead = I.lead0 + I.score, c = testClock(match);
   const tail = xray ? `${fx(c.left, 0)} overs left in the match` : `Day ${c.day}, match over ${Math.floor(c.overs) + 1}`;
   if (I.inn === 4) return { head: `${bat.short} need ${I.target - I.score} to win`, tail };
-  if (I.inn === 1) return { head: `Run rate ${fx(rate(I.score, I.legal), 2)}`, tail };
+  if (I.inn === 1) return { head: I.legal ? `Run rate ${fx(rate(I.score, I.legal), 2)}` : 'First ball to come', tail };
   return { head: lead === 0 ? 'Scores level' : `${bat.short} ${lead > 0 ? 'lead' : 'trail'} by ${Math.abs(lead)}`, tail };
 }
 
@@ -99,7 +106,7 @@ export function resultText(D, match) {
 export function settled(P, bf) {
   const edges = P.bfEdges, k = bl(edges, bf), lo = edges[k], hi = edges[k + 1];
   return { step: k, steps: edges.length, frac: k / (edges.length - 1), lo, hi: hi == null ? null : hi - 1, early: bf < P.earlyBf,
-    text: hi == null ? `${lo}+ balls` : (hi - lo === 1 ? plural(lo, 'ball') : `${lo}-${hi - 1} balls`) };
+    text: hi == null ? `${lo}+ balls` : (hi - lo === 1 ? plural(lo, 'ball') : `${lo}–${hi - 1} balls`) };
 }
 export function batterLine(D, match, I, m) {
   const out = I.out[m];

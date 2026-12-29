@@ -77,6 +77,13 @@ export function surname(D, id) {
   const tail = parts.slice(1).join(' ');
   return /^[A-Z]{1,4}$/.test(parts[0]) || parts.length === 2 ? tail : parts.slice(-1)[0];
 }
+/** short names for men who will be named together: the surname, or the whole name where two of them share one */
+export function shortNames(D, ids) {
+  const uniq = [...new Set(ids)], seen = new Map(), out = new Map();
+  for (const id of uniq) { const s = surname(D, id); seen.set(s, (seen.get(s) || 0) + 1); }
+  for (const id of uniq) { const s = surname(D, id); out.set(id, seen.get(s) > 1 ? playerName(D, id) : s); }
+  return out;
+}
 export function isSpin(D, id) {
   const w = D.raw.bowlers[id];
   if (w) return !!w.spin;

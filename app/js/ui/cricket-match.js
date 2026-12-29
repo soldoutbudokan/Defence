@@ -19,6 +19,12 @@ const PER_FRAME = { t20: 2, odi: 4, test: 9 };            // balls a frame when 
 const LIVE_N = { t20: 3000, odi: 2000, test: 900 }, HIST_N = { t20: 1000, odi: 700, test: 300 }, SHOW_FROM = 200;
 const TABS = [['live', 'Ball by ball'], ['card', 'Scorecard'], ['why', 'Why'], ['fc', 'Forecast']];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** a wait the run it belongs to can cut short: asking for the next ball while this one is still on show hurries it along */
+const nap = (ms, token) => new Promise((r) => {
+  const done = () => { clearTimeout(t); if (token.wake === done) token.wake = null; r(); };
+  const t = setTimeout(done, ms);
+  token.wake = done;
+});
 const nextFrame = () => new Promise((r) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => r()) : setTimeout(r, 16)));
 const still = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
 
@@ -74,17 +80,21 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, onExit, onA
     // the board goes on naming this ball's two men while it is shown, though the engine has already moved on
     const who = I ? `${V.shortName(D, game.match, I.fld, ev.bowler)} to ${V.shortName(D, game.match, I.bat, ev.stk)}` : '';
     setAnim({ seq: ev.seq, x: d.x, seg: d.seg, p: V.showProbs(ev.p), phase: 'slide', ms: calm ? 0 : S.slide, who });
-    await sleep(calm ? 40 : S.slide);
+    await nap(calm ? 40 : S.slide, token);
     if (!alive.current) return;
     const bt = V.ballText(ev, P.isTest);
     setVm(buildVM(game, xr.current));
     setAnim((a) => (a ? { ...a, phase: 'land', flag: bt } : a));
     if (bt.tone === 'wicket') { sfx.slop(); buzz(14); } else if (bt.tone === 'four' || bt.tone === 'six' || bt.tone === 'bound') sfx.skip(); else sfx.deal();
-    await sleep(token.stop ? 140 : S.hold);
-    if (alive.current) setAnim((a) => (a && a.seq === ev.seq ? { ...a, phase: 'rest' } : a));
+    await nap(token.then ? 110 : token.stop ? 140 : S.hold, token);
+    if (alive.current && !token.then) setAnim((a) => (a && a.seq === ev.seq ? { ...a, phase: 'rest' } : a));
   };
+  const goRef = useRef(null);
   const go = useCallback(async (kind) => {
     const m = game.match;
+    // one ball at a time is the usual way to play, so the controls stay live while it is on show: whatever is asked for
+    // then is queued, and this ball's show is cut short to get to it
+    if (run.current && run.current.kind === 'ball') { run.current.then = kind; setMenu(null); if (run.current.wake) run.current.wake(); return; }
     if (run.current || m.done) return;
     if (m.need && m.need.what === 'followon' && kind !== 'match') return;
     const token = { stop: false, kind }, mark = game.mark(kind);
@@ -111,8 +121,11 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, onExit, onA
     } catch (e) { if (alive.current) setErr(String((e && e.message) || e)); }
     run.current = null;
     saveGame(game);
+    const then = alive.current && !game.match.done ? token.then : null;
     if (alive.current) { setRunning(null); if (mark.long) setAnim(null); refresh(); }
+    if (then) goRef.current(then);
   }, [game, fmt]);
+  goRef.current = go;
   const stop = () => { if (run.current) run.current.stop = true; };
   useEffect(() => { if (paused) stop(); }, [paused]);
 
@@ -171,7 +184,7 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, onExit, onA
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || (tag === 'BUTTON' && (e.key === ' ' || e.key === 'Enter'))) return;
       const k = e.key.toLowerCase();
       if (k === 'escape') { if (menu) setMenu(null); else stop(); return; }
-      if (run.current) { if (k === ' ') { e.preventDefault(); stop(); } return; }
+      if (run.current && run.current.kind !== 'ball') { if (k === ' ') { e.preventDefault(); stop(); } return; }
       if (k === ' ' || k === 'b') { e.preventDefault(); go('ball'); } else if (k === 'o' || k === 'enter') { e.preventDefault(); go('over'); } else if (k === 'w') go('wicket'); else if (k === 'i') go('innings');
       else if (k === 'x') setPrefs({ xray: !xr.current });
       else if (/^[1-9]$/.test(k) && game.need && game.need.what === 'bowler') { const rows = game.bowlerSheet().filter((r) => !r.bar && (r.planned || r.started)); const r = rows[Number(k) - 1]; if (r) pickBowler(r.j); }
@@ -363,7 +376,7 @@ function Crease({ vm, game, anim, onPromote, busy }) {
         <div class=${cx('ck-bat', b.onStrike && 'on')} key=${b.m}>
           <i class="mk" aria-hidden="true"></i><span class="nm">${b.name}${b.onStrike ? html`<span class="sr"> (on strike)</span>` : ''}</span>
           <span class="rb">${b.runs}<small>(${b.bf})</small></span>
-          <span class="sub"><${Pips} s=${b.settled} /><span class="st">${b.settled.early ? 'new at the crease' : `in for ${b.settled.text}`}</span><span class="by"><span class="x46">${b.f4}×4 ${b.s6}×6</span>${b.bf ? html`<span class="sr-rate"><span class="x46"> · </span>SR ${b.sr.toFixed(0)}</span>` : ''}</span></span>
+          <span class="sub"><${Pips} s=${b.settled} /><span class="st">${b.settled.early ? (b.bf ? `new, ${b.settled.text} in` : 'new at the crease') : `in for ${b.settled.text}`}</span><span class="by"><span class="x46">${b.f4}×4 ${b.s6}×6</span>${b.bf ? html`<span class="sr-rate"><span class="x46"> · </span>SR ${b.sr.toFixed(0)}</span>` : ''}</span></span>
         </div>`)}
       ${bw ? html`
         <div class=${cx('ck-bowl', pend && 'pend')}>
@@ -390,7 +403,8 @@ function Dock({ vm, game, running, speed, setSpeed, go, stop, act, pickBowler, m
       <button class="btn quiet" onClick=${onNew}>New match</button>
     </div>`;
   }
-  if (running) {
+  const one = !!running && running.kind === 'ball';
+  if (running && !one) {
     return html`<div class="ck-go"><button class="btn stop" onClick=${stop}>Stop</button><span class="ck-running">${running.long ? 'Skipping ahead: the model\'s captains make every call' : (running.kind === 'over' ? 'Bowling the over' : 'Bowling')}</span></div>`;
   }
   if (vm.need && vm.need.what === 'followon') {
@@ -418,7 +432,7 @@ function Dock({ vm, game, running, speed, setSpeed, go, stop, act, pickBowler, m
       </div>` : null}
     ${vm.canDeclare && vm.declP >= 0.01 ? html`<div class="ck-decl"><span>${vm.inn === 1 ? `${vm.score} on the board` : `Lead of ${vm.lead}`}. The model's captain would declare now <b>${pc(vm.declP, 0)}</b> of the time.</span><button class="ck-link" onClick=${() => { if (window.confirm(`Declare at ${vm.score}?`)) act(() => game.declare()); }}>Declare</button></div>` : null}
     <div class="ck-go">
-      <button class="btn" onClick=${() => go('ball')} title="Bowl one ball (B or Space)">Ball</button>
+      <button class="btn" onClick=${() => go('ball')} title="Bowl one ball (B or Space). Press again while it is in the air to hurry it.">Ball</button>
       <button class="btn quiet" onClick=${() => go('over')} title="Bowl the over (O or Enter)">Over</button>
       <button class="btn quiet narrow" aria-haspopup="menu" aria-expanded=${menu === 'skip' ? 'true' : 'false'} onClick=${() => setMenu(menu === 'skip' ? null : 'skip')}>Skip<${I.caret} /></button>
       <div class="ck-speed" role="group" aria-label="Speed of each ball">${Object.keys(SPEEDS).map((k) => html`<button aria-pressed=${speed === k ? 'true' : 'false'} onClick=${() => setSpeed(k)}>${SPEEDS[k].label}</button>`)}</div>

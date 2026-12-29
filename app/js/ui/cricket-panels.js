@@ -140,7 +140,7 @@ export function CardPanel({ game, rev, colors }) {
       <${Worm} lines=${charts.lines} xMax=${charts.xMax} target=${charts.target} />
       <h3 style="margin-top:6px">${charts.bin > 1 ? `Runs every ${charts.bin} overs` : 'Runs an over'} <small>dots above a column are wickets</small></h3>
       <${Manhattan} rows=${charts.rows} xMax=${charts.xMax} bin=${charts.bin} />
-      <${Numbers} head=${['Innings', 'Over', 'Runs', 'Wkts']} rows=${charts.rows.flatMap((r) => r.bars.map((b) => [r.label, charts.bin > 1 ? `${b.o}-${b.o2}` : b.o, b.r, b.w]))} />
+      <${Numbers} head=${['Innings', 'Over', 'Runs', 'Wkts']} rows=${charts.rows.flatMap((r) => r.bars.map((b) => [r.label, charts.bin > 1 ? `${b.o}–${b.o2}` : b.o, b.r, b.w]))} />
     </div>` : null}`;
 }
 
@@ -295,17 +295,37 @@ export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names
   const story = useMemo(() => {
     const pts = game.hist.map((h) => ({ x: h.x / 6, A: h.A, B: h.B, draw: h.draw + h.tie }));
     const marks = []; let at = 0, seen = {};
-    for (const In of m.innings) { if (In.sup) continue; seen[In.bat] = (seen[In.bat] || 0) + 1; if (at > 0) marks.push({ x: at / 6, label: `${V.teamOf(D, m, In.bat).short}${P.isTest ? ` ${seen[In.bat] === 1 ? '1st' : '2nd'}` : ''}` }); at += In.legal; }
+    for (const In of m.innings) { if (In.sup) continue; seen[In.bat] = (seen[In.bat] || 0) + 1; if (at > 0) marks.push({ x: at / 6, label: `${V.teamOf(D, m, In.bat).short} ${P.isTest ? (seen[In.bat] === 1 ? '1st' : '2nd') : 'bat'}` }); at += In.legal; }
     const xMax = P.isTest ? Math.max(90, Math.ceil(at / 6 / 30) * 30) : (P.isT20 ? 40 : 100);
     return { pts, marks, xMax };
   }, [rev, histRev]);
   const full = { A: V.teamOf(D, m, 'A').name, B: V.teamOf(D, m, 'B').name };
+  // the finished match in three plain facts: where it started, the over that moved it most, and how far down the winner had been
   const turn = useMemo(() => {
-    const h = game.hist; let best = null;
+    const h = game.hist.filter((x) => !x.final), win = m.result && m.result.winner;
+    let best = null, low = null;
     for (let i = 1; i < h.length; i++) { const d = h[i].A - h[i - 1].A - (h[i].B - h[i - 1].B); if (!best || Math.abs(d) > Math.abs(best.d)) best = { d, a: h[i - 1], b: h[i] }; }
-    return { first: h.length && !h[0].final ? h[0] : null, best: best && Math.abs(best.d) >= 0.16 ? best : null };
+    if (win) for (const x of h) if (!low || x[win] < low[win]) low = x;
+    return { first: h.length && h[0].x === 0 ? h[0] : null, best: best && Math.abs(best.d) >= 0.16 ? best : null, low: low && low[win] < 0.4 && low !== h[0] ? low : null, win };
   }, [rev, histRev]);
-  const ov = (x) => (x % 6 === 0 ? String(x / 6) : V.oversText(x));
+  /** a count of balls in the match as a place in an innings: "8 overs of the Delhi Capitals innings" */
+  const place = (x) => {
+    let at = 0, hit = null;
+    for (const In of m.innings) { if (In.sup) continue; if (x >= at) hit = { In, at }; at += In.legal; }
+    if (!hit) return null;
+    const t = V.teamOf(D, m, hit.In.bat).name, nth = m.innings.filter((q) => !q.sup && q.bat === hit.In.bat && q.k <= hit.In.k).length;
+    return { k: hit.In.k, balls: x - hit.at, of: P.isTest ? `${t}${/s$/.test(t) ? '’' : '’s'} ${nth === 1 ? 'first' : 'second'} innings` : `the ${t} innings` };
+  };
+  const ovs = (n) => (n % 6 === 0 ? String(n / 6) : V.oversText(n));
+  const when = (x) => { const q = place(x); return !q ? '' : q.balls === 0 ? `at the start of ${q.of}` : `after ${ovs(q.balls)} ${q.balls === 6 ? 'over' : 'overs'} of ${q.of}`; };
+  const span = (a, b) => {
+    const p = place(a.x), q = place(b.x);
+    if (!p || !q) return '';
+    if (p.k !== q.k && q.balls !== 0) return 'across the change of innings';
+    const end = p.k !== q.k ? null : q.balls;
+    if (end != null && end - p.balls === 6 && end % 6 === 0) return `in over ${end / 6} of ${p.of}`;
+    return end == null ? `at the end of ${p.of}` : `between overs ${ovs(p.balls)} and ${ovs(end)} of ${p.of}`;
+  };
   const mid = fc ? fc.draw + fc.tie : 0;
   const live = fc && !fc.final && fc.score && Ic && !Ic.end;
   const refs = live ? [{ v: Math.round(fc.score.mid), label: `median ${Math.round(fc.score.mid)}`, strong: true }, ...(Ic.target ? [{ v: Ic.target, label: `target ${Ic.target}` }] : [])] : [];
@@ -314,7 +334,8 @@ export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names
       <h3>${fc && fc.final ? 'How it went' : 'Who wins from here'}</h3>
       ${fc && fc.final ? html`
         <p class="lede"><b>${V.resultText(D, m)}.</b>${turn.first ? ((sh) => ` Before a ball was bowled the model had ${full.A} at ${sh.A}${hasDraw ? `, ${full.B} at ${sh.B} and the draw at ${sh.mid}` : ` and ${full.B} at ${sh.B}`}.`)(V.shares(turn.first)) : ''}</p>
-        ${turn.best ? html`<p class="lede">The biggest swing came between overs ${ov(turn.best.a.x)} and ${ov(turn.best.b.x)} of the match: ${turn.best.d > 0 ? full.A : full.B} went from ${pc(turn.best.d > 0 ? turn.best.a.A : turn.best.a.B, 0)} to ${pc(turn.best.d > 0 ? turn.best.b.A : turn.best.b.B, 0)}.</p>` : null}`
+        ${turn.best ? html`<p class="lede">The biggest swing came ${span(turn.best.a, turn.best.b)}: ${turn.best.d > 0 ? full.A : full.B} went from ${pc(turn.best.d > 0 ? turn.best.a.A : turn.best.a.B, 0)} to ${pc(turn.best.d > 0 ? turn.best.b.A : turn.best.b.B, 0)}.</p>` : null}
+        ${turn.low ? html`<p class="lede">${full[turn.win]} had been as low as ${pc(turn.low[turn.win], 0)}, ${when(turn.low.x)}.</p>` : null}`
       : fc ? html`
         <${Split} f=${fc} full=${full} hasDraw=${hasDraw} />
         ${html`
