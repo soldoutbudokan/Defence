@@ -2,6 +2,8 @@
 // Each test opens a fresh browser context with its own storage and clock.
 import assert from 'node:assert/strict';
 import * as H from './helpers.mjs';
+import * as R from '../../app/js/core/rikken.js';
+import { mulberry32 } from '../../app/js/core/rng.js';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
@@ -933,6 +935,87 @@ test('synced store: waits for the saved copy before writing, then round-trips', 
   await page.clock.runFor(1500);
   await page.getByRole('button', { name: /Show 1/ }).click(); await page.clock.runFor(400);
   assert.equal(await topTitle(page), 'Arrived live');
+  await ctx.close();
+});
+
+// ------------------------------------------------------------------ Rikken
+// A hand well under way, played by the rules with the first legal card each time.
+function rikkenAt(tricks, seed = 3) {
+  const rng = mulberry32(seed); let g = R.newHand({ rng, dealer: 3 });
+  g = R.bid(g, R.BID.rik); g = R.bid(R.bid(R.bid(g, 0), 0), 0); g = R.declare(g, { trump: 0, called: R.callable(g.dealt[0], 0)[0] });
+  while (g.won.length < tricks || g.turn !== 0) g = g.phase === 'trick' ? R.sweep(g) : R.play(g, R.legalCards(g)[0]);
+  return g;
+}
+const rikken = async (b, g, extra = {}) => {
+  const o = await H.open(b, { seed: { 'state/profile': plain, ...(g ? { 'state/rikken': { g, totals: [0, 0, 0, 0], notes: [], _u: 1 } } : {}), ...extra }, clock: T0 });
+  await o.page.locator('.tab:visible', { hasText: 'Train' }).click(); await o.page.locator('.rk-door').click(); await o.page.clock.runFor(300);
+  return o;
+};
+const saved = (page) => H.state(page, 'state/rikken');
+// Lets the computer players have their turns; they think in real time, on their own thread.
+async function until(page, sel, ms = 20000) {
+  for (const t = Date.now(); Date.now() - t < ms;) { if (await page.locator(sel).count()) return; await page.clock.runFor(400); await page.waitForTimeout(60); }
+  throw new Error('never saw ' + sel);
+}
+
+test('Rikken: the end of a hand is played out, scored, reviewed and counted once', async (b) => {
+  const { page, ctx, errors } = await rikken(b, rikkenAt(10));
+  for (let i = 0; i < 12 && !(await page.locator('.rk-out').count()); i++) {
+    await until(page, '.rk-seat.self.turn, .rk-out'); if (await page.locator('.rk-out').count()) break;
+    const before = (await saved(page)).g.hands[0].length;
+    await page.locator('.rkc.mine:not(.off)').last().tap(); await page.clock.runFor(50);
+    assert.equal((await saved(page)).g.hands[0].length, before - 1, 'one tap, one card');
+  }
+  await until(page, '.rk-out'); await page.clock.runFor(1500); await page.waitForTimeout(900); await page.clock.runFor(100);
+  const s = await saved(page), d = await day(page);
+  assert.equal(s.g.phase, 'done'); assert.deepEqual(s.totals, s.g.result.points);
+  assert.equal(d.rikken, 1); assert.equal(d.rikkenUp - d.rikkenDown, s.g.result.points[0]);
+  assert.equal(d.rikkenChoices, s.notes.length); assert.equal(d.rikkenGood, s.notes.filter((n) => !n.cost).length);
+  assert.match(await page.locator('.rk-out .how').textContent(), /You and \w+ (made|missed) Rik/);
+  // Leaving and coming back must not count it again.
+  await page.getByRole('button', { name: 'Finish' }).click(); await page.locator('.rk-door').click(); await page.clock.runFor(1500);
+  assert.equal((await day(page)).rikken, 1);
+  await page.getByRole('button', { name: 'Next hand' }).click(); await page.clock.runFor(1200);
+  assert.equal((await saved(page)).g.no, s.g.no + 1); assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Rikken: a card that may not be played stays put and says why; half a hand is still there after a reload', async (b) => {
+  let g; for (let k = 1; ; k++) { g = rikkenAt(1, k); if (g.leader !== 0 && R.legalCards(g).length > 1 && R.legalCards(g).length < g.hands[0].length) break; }
+  const { page, ctx } = await rikken(b, g);
+  await page.locator('.rkc.mine.off').first().tap({ position: { x: 12, y: 12 } }); await page.clock.runFor(100);
+  assert.match(await page.locator('.rk-line').textContent(), /Follow (spades|hearts|clubs|diamonds)/);
+  assert.equal((await saved(page)).g.hands[0].length, 12);
+  await page.locator('.rkc.mine:not(.off)').first().tap({ position: { x: 12, y: 12 } }); await page.clock.runFor(50);
+  const left = (await saved(page)).g.hands[0];
+  await page.reload(); await page.waitForSelector('.frame');
+  await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.locator('.rk-door').click(); await page.clock.runFor(200);
+  assert.deepEqual((await saved(page)).g.hands[0], left);
+  await ctx.close();
+});
+
+test('Rikken: the bulb shows a card, and a choice made with its help is not counted as yours', async (b) => {
+  let g; for (let k = 1; ; k++) { g = rikkenAt(8, k); if (R.legalCards(g).length > 1) break; }
+  const { page, ctx } = await rikken(b, g);
+  await page.locator('.rk-hint').click(); await until(page, '.rkc.best');
+  assert.match(await page.locator('.rk-line').textContent(), /^Play/);
+  await page.locator('.rkc.best').tap({ position: { x: 12, y: 12 } }); await page.waitForTimeout(100); await page.clock.runFor(50);
+  assert.equal((await saved(page)).notes.at(-1).hinted, true);
+  await ctx.close();
+});
+
+test('Rikken: bidding, naming trump and calling a card; play time counts, and a lock stops the table', async (b) => {
+  let g; for (let k = 1; ; k++) { g = R.newHand({ rng: mulberry32(k), dealer: 3 }); if (R.callable(g.dealt[0], 0).length > 1) break; }
+  const { page, ctx } = await rikken(b, g, { 'state/profile': { ...plain, limits: { visitMin: 5, dayMin: 40, harshness: 'firm' } } });
+  await page.locator('.rk-bids .opt', { hasText: 'Solo slim' }).click(); assert.match(await page.locator('.rk-says').textContent(), /every trick.*\+45/);
+  await page.getByRole('button', { name: 'Bid Solo slim' }).click();
+  await until(page, '.rk-suits');
+  await page.locator('.rk-suits .opt').first().click(); await page.locator('.rk-go .btn').click(); await page.clock.runFor(100);
+  assert.equal((await saved(page)).g.contract.trump, 0);
+  await use(page, 6);
+  assert.ok(await page.locator('.lock').count(), 'time at the table is time spent');
+  const n = (await saved(page)).g.plays.length; await page.clock.runFor(8000); await page.waitForTimeout(1200); await page.clock.runFor(8000);
+  assert.equal((await saved(page)).g.plays.length, n);
   await ctx.close();
 });
 

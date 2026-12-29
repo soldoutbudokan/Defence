@@ -94,6 +94,21 @@ export function answer(skillId, correct, part = '') {
   return { ...res, streakEvent, before };
 }
 
+// One hand of Rikken: points won or lost, and how many of the player's choices
+// matched the best one. Points up and down are counted apart, because a day's
+// counters only ever grow.
+export function rikkenHand({ points, choices, good }) {
+  const p = progress(), gained = 5 + good;
+  const s = p.skills.rikken || { hands: 0, points: 0, choices: 0, good: 0 };
+  p.skills = { ...p.skills, rikken: { hands: s.hands + 1, points: s.points + points, choices: s.choices + choices, good: s.good + good, at: Date.now() } };
+  p.xp += gained;
+  const streakEvent = touchStreak(p);
+  saveProgress(p);
+  bumpDay({ rikken: 1, rikkenUp: Math.max(0, points), rikkenDown: Math.max(0, -points), rikkenChoices: choices, rikkenGood: good, xp: gained });
+  return { gained, streakEvent };
+}
+export const rikkenTotals = () => progress().skills.rikken || null;
+
 // The player says a typed answer marked wrong was in fact right (a valid
 // phrasing the checker does not know). Re-scores that one answer.
 export function overrule(skillId, before, part = '') {
@@ -566,6 +581,7 @@ export function week(offset = 0, now = Date.now()) {
     french: sum('french'), frenchRight: sum('frenchRight'),
     count: sum('count'), countRight: sum('countRight'),
     games: sum('games'), gamesRight: sum('gamesRight'),
+    rikken: sum('rikken'), rikkenPoints: sum('rikkenUp') - sum('rikkenDown'), rikkenChoices: sum('rikkenChoices'), rikkenGood: sum('rikkenGood'),
     xp: sum('xp'), activeDays: days.filter((d) => d.activeMs > 0).length,
   };
 }

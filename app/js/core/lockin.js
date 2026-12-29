@@ -28,6 +28,7 @@ export function newDay(key) {
     feedSeen: 0, alpha: 0, slop: 0, skipped: 0, opened: 0,
     srs: 0, srsRight: 0, french: 0, frenchRight: 0, count: 0, countRight: 0,
     games: 0, gamesRight: 0, xp: 0, drillSlots: {},
+    rikken: 0, rikkenUp: 0, rikkenDown: 0, rikkenChoices: 0, rikkenGood: 0,
   };
 }
 
@@ -35,7 +36,8 @@ export function newDay(key) {
 // total is their sum: with one shared number, two devices merging would have to
 // guess, and three interceptions here and two there came out as four.
 export const COUNTED = ['visits', 'ignores', 'dayIgnores', 'checks', 'intercepts', 'locks', 'closedAfterLock', 'opened', 'overruled', 'drillsDone', 'srsNew',
-  'srs', 'srsRight', 'french', 'frenchRight', 'count', 'countRight', 'games', 'gamesRight', 'xp'];
+  'srs', 'srsRight', 'french', 'frenchRight', 'count', 'countRight', 'games', 'gamesRight', 'xp',
+  'rikken', 'rikkenUp', 'rikkenDown', 'rikkenChoices', 'rikkenGood'];
 const FROM = 'from:';
 const flat = (d) => { const o = {}; for (const k of COUNTED) o[k] = d?.[k] || 0; for (const [k, v] of Object.entries(d?.interceptFrom || {})) o[FROM + k] = v || 0; return o; };
 

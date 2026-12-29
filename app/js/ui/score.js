@@ -86,6 +86,11 @@ export function ScoreView() {
         <p class="hint">${w.games ? `${w.games} answers ${wk}, ${pct(w.gamesRight, w.games)} right.` : `No games yet ${wk}.`} The target is about 83%: lower means it is too hard, higher too easy, and the level moves to fix that.</p>
       </div>
 
+      ${model.rikkenTotals() ? html`<div class="panel"><h3>Rikken</h3>
+        <div class="skillrow"><span class="t">${w.rikken ? `${w.rikkenPoints > 0 ? '+' : w.rikkenPoints < 0 ? '−' : ''}${Math.abs(w.rikkenPoints)} points ${wk}` : `No hands ${wk}`}</span><span class="n">${w.rikken ? `${w.rikken} ${w.rikken === 1 ? 'hand' : 'hands'}` : ''}</span>
+          <div class="meter good"><i style=${{ width: (w.rikkenChoices ? (100 * w.rikkenGood) / w.rikkenChoices : 0) + '%' }}></i></div>
+          <span class="d">${w.rikkenChoices ? `${pct(w.rikkenGood, w.rikkenChoices)} of your ${w.rikkenChoices} choices were the best or close to it. ` : ''}${model.rikkenTotals().hands} hands all time.</span></div></div>` : null}
+
       <div class="panel"><h3>What your ratings taught the feed</h3>
         ${sum.total < 5 ? html`<p class="hint">Rate a few more cards. After about five it starts to reorder and filter.</p>` : html`
           ${sum.likes.length ? html`<div><span class="label">More of</span><div class="togs">${sum.likes.map((x) => html`<span class="chip" style="--tone:var(--alpha-fill)">${x.label} · ${x.alpha}/${x.n}</span>`)}</div></div>` : null}

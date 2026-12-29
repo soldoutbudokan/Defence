@@ -20,6 +20,7 @@ export const TONE = {
   memory: ['#7a3df0', '#5a22c4', '#ffffff'],
   logic: ['#a6dd3c', '#79ab1c', '#122a08'],
   reflex: ['#ff4b6b', '#cc2847', '#33000a'],
+  rikken: ['#0b6b80', '#064a5a', '#ffffff'],
   strategy: ['#26334d', '#121a2b', '#ffffff'],
 };
 export const toneVars = (k) => { const [t, l, o] = TONE[k] || TONE.game; return { '--tone': t, '--tone-lip': l, '--tone-on': o, '--tone-no': o === '#ffffff' ? '#ff7468' : o }; };

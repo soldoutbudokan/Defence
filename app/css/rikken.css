@@ -1,0 +1,134 @@
+/* Rikken: the table fills the drill, cards are laid out in pixels by ui/rikken.js. */
+.rk { background: var(--tone); color: var(--tone-on); }
+.rk .st { font-style: normal; font-family: var(--font-ui); }
+.rk .cn { white-space: nowrap; font-weight: 800; }
+.rk .cn .st { margin-left: 1px; }
+.rk .drill-head { padding-bottom: 9px; z-index: 3; }
+.rk-q { width: 40px; height: 40px; border-radius: 13px; background: color-mix(in srgb, var(--tone-on) 16%, transparent); font-weight: 800; font-size: 18px; }
+.rk-felt { flex: 1; min-height: 0; position: relative; isolation: isolate; z-index: 0; }
+.rk-seats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 2px 12px 0; }
+.rk-seat { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; background: rgba(0, 0, 0, .18); border-radius: 18px; padding: 7px 9px 8px 7px; min-width: 0; position: relative; transition: background .2s; }
+.rk-seat .face { width: 32px; height: 32px; border-radius: 50%; background: #fff; color: #0f1220; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 16px; }
+.rk-seat .who-n { min-width: 0; line-height: 1.12; }
+.rk-seat .who-n b { display: flex; align-items: center; gap: 4px; font-size: 14.5px; font-weight: 800; }
+.rk-seat .who-n u { text-decoration: none; font-size: 10.5px; line-height: 15px; width: 15px; text-align: center; border-radius: 50%; background: color-mix(in srgb, var(--tone-on) 24%, transparent); }
+.rk-seat .who-n small { font-size: 12.5px; font-weight: 700; opacity: .82; font-variant-numeric: tabular-nums; }
+.rk-seat .took, .rk-seat .bubble { grid-column: 1 / -1; margin-top: 6px; border-radius: 11px; padding: 4px 6px; font-size: 13px; line-height: 18px; font-weight: 800; text-align: center; background: rgba(0, 0, 0, .2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rk-seat .took b { display: inline-block; } .rk-seat .took { white-space: pre; } .rk-seat .took .hit { animation: hit .42s var(--ease-out); }
+.rk-seat .bubble { background: rgba(255, 255, 255, .92); color: #0f1220; animation: pop .2s var(--ease-out); }
+.rk-seat .bubble.passed { background: rgba(0, 0, 0, .2); color: inherit; opacity: .8; }
+.rk-seat .bubble.none { background: none; color: inherit; opacity: .6; animation: none; }
+.rk-seat .bubble.top { background: var(--alpha-fill); color: var(--alpha-ink); }
+.rk-seat.play .took { background: var(--alpha-fill); color: var(--alpha-ink); }
+.rk-seat.against .took { background: rgba(255, 255, 255, .92); color: #0f1220; }
+.rk-seat::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 2.5px #fff; opacity: 0; transition: opacity .18s; pointer-events: none; }
+.rk-seat.turn::after { opacity: 1; }
+.rk-seat.self { display: flex; padding: 5px 6px 5px 12px; border-radius: 14px; gap: 9px; flex: none; }
+.rk-seat.self .who-n { display: flex; align-items: baseline; gap: 6px; }
+.rk-seat.self .who-n small { font-size: 13.5px; }
+.rk-seat.self .took, .rk-seat.self .bubble { margin: 0; padding: 3px 9px; }
+.rk-me { position: absolute; left: 12px; right: 12px; display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.rk-line { flex: 1; min-width: 0; font-size: 14.5px; line-height: 1.2; font-weight: 700; text-align: center; text-wrap: balance; }
+.rk-hint { flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: color-mix(in srgb, var(--tone-on) 16%, transparent); transition: opacity .2s; }
+.rk-hint svg { width: 24px; height: 24px; }
+.rk-hint:disabled { opacity: .3; cursor: default; }
+.rk-open { position: absolute; z-index: 2; left: 12px; right: 12px; top: 104px; background: #fff; color: #0f1220; border-radius: 14px; padding: 7px 12px; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 15px; font-weight: 700; }
+.rk-open b { font-size: 13px; flex-basis: 100%; }
+.rk-open span { white-space: nowrap; } .rk-open .st { margin-right: 3px; }
+.rk-open .st.red, .rk-sheet .st.red, .rk-out .st.red { color: #e0263a; }
+.rk-call { position: absolute; left: 50%; top: 42%; translate: -50% -50%; font-family: var(--font-display); font-size: 28px; line-height: 1.05; font-weight: 800; letter-spacing: -.015em; text-align: center; width: 80%; animation: pop .25s var(--ease-out); }
+
+.rk-cards { position: absolute; inset: 0; pointer-events: none; }
+.rkc { position: absolute; left: 0; top: 0; border-radius: .13em; background: #fff; color: #11141f; font-weight: 800; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  box-shadow: 0 0 0 1px rgba(15, 18, 32, .16), 0 2px 5px rgba(0, 0, 0, .2); transition: transform .24s cubic-bezier(.2, .8, .25, 1), translate .27s cubic-bezier(.5, 0, .8, .6), scale .27s ease-in, opacity .27s ease-in, width .2s, height .2s; }
+.rkc.red { color: #e0263a; }
+.rkc b { position: absolute; left: .085em; top: .08em; font-size: .36em; line-height: .95; letter-spacing: -.06em; text-align: center; font-family: var(--font-ui); }
+.rkc b { left: .2em; top: .2em; }
+.rkc b i { display: block; font-style: normal; font-size: .82em; letter-spacing: 0; }
+.rkc em { position: absolute; right: .14em; bottom: .1em; font-style: normal; font-size: .56em; line-height: 1; }
+.rkc.mine { pointer-events: auto; touch-action: none; }
+.rkc::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--tone-lip); opacity: 0; transition: opacity .16s; }
+.rkc.off::after { opacity: .46; }
+.rkc.best { box-shadow: 0 0 0 3px var(--alpha-fill), 0 3px 8px rgba(0, 0, 0, .3); }
+.rkc.fly { animation: rk-in .26s cubic-bezier(.15, .75, .3, 1) backwards; }
+.rkc.dealt { animation: rk-in .3s var(--wait) cubic-bezier(.15, .75, .3, 1) backwards; }
+@keyframes rk-in { from { translate: var(--fx) var(--fy); scale: .5; opacity: 0; } 35% { opacity: 1; } }
+.rkc.gone { scale: .3; opacity: 0; }
+.rkc.shake { animation: rk-no .3s; }
+@keyframes rk-no { 20%, 60% { translate: -5px 0; } 40%, 80% { translate: 5px 0; } }
+
+/* Bidding sits over the empty middle of the table, so the hand stays in view. */
+.rk-sheet { position: absolute; z-index: 6; left: 10px; right: 10px; bottom: var(--hand, 180px); background: var(--card); color: var(--ink); border-radius: 24px; padding: 13px 14px 12px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 10px 34px rgba(0, 0, 0, .28); animation: rk-up .24s var(--ease-out); }
+@keyframes rk-up { from { transform: translateY(26px); opacity: 0; } }
+.rk-ask { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rk-ask b { font-family: var(--font-display); font-size: 20px; line-height: 1.12; letter-spacing: -.012em; }
+.rk-sheet .rk-hint { background: var(--card-2); color: var(--ink-2); margin: -4px -2px -4px 0; }
+.rk-bids { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.rk-sheet .opt { justify-content: center; text-align: center; min-height: 44px; padding: 4px 4px; font-size: 14.5px; font-weight: 800; border-radius: 13px; }
+.rk-sheet .opt[aria-pressed="true"] { --edge: var(--brand); background: var(--brand-wash); color: var(--link); }
+.rk-says { font-size: 14.5px; line-height: 1.34; color: var(--ink-2); min-height: 3.9em; }
+.rk-says span { color: var(--ink); font-weight: 700; }
+.rk-go { display: flex; gap: 10px; } .rk-go .btn { min-width: 0; padding: 0 10px; }
+.rk-go .btn.quiet { flex: 0 1 34%; }
+.rk-go .btn .st.red { color: inherit; }
+.rk-suits { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } .rk-suits.three { grid-template-columns: repeat(3, 1fr); }
+.rk-sheet .rk-suits .opt { font-size: 25px; min-height: 54px; gap: 6px; }
+.rk-suits small { font-size: 14px; color: var(--ink-3); }
+.rk-note { position: absolute; z-index: 6; left: 24px; right: 24px; top: 40%; background: var(--card); color: var(--ink); border-radius: 18px; padding: 16px 18px; font-weight: 800; text-align: center; box-shadow: var(--shadow); animation: rk-up .24s var(--ease-out); }
+
+.rk-out { position: absolute; inset: 0; z-index: 7; background: var(--card); color: var(--ink); display: flex; flex-direction: column; animation: rk-over .32s var(--ease-out); }
+@keyframes rk-over { from { transform: translateY(100%); } }
+.rk-out-in { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 18px 10px; display: flex; flex-direction: column; gap: 14px; align-items: center; }
+.rk-out-in > * { flex: none; }
+.rk-out > .rk-go { padding: 10px 18px 14px; flex: none; }
+.rk-out .shield { width: 84px; margin-top: auto; }
+.rk-out .big { text-align: center; font-size: 76px; line-height: .9; margin-top: -2px; font-variant-numeric: tabular-nums; }
+.rk-out .big.won { color: var(--good); } .rk-out .big.lost { color: var(--bad); }
+.rk-out .how { font-size: 17px; line-height: 1.35; font-weight: 600; text-align: center; text-wrap: balance; }
+.rk-pts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 100%; }
+.rk-pts div { border: 2px solid var(--line); border-radius: 16px; padding: 9px 4px 8px; text-align: center; display: grid; gap: 1px; }
+.rk-pts .up { background: var(--good-wash); border-color: var(--good-wash); }
+.rk-pts b { font-family: var(--font-display); font-size: 24px; line-height: 1.05; font-weight: 800; }
+.rk-pts span { font-size: 13.5px; font-weight: 700; } .rk-pts small { font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.rk-rev { width: 100%; display: grid; gap: 0; }
+.rk-rev h3 { font-size: 19px; line-height: 1.2; font-weight: 800; letter-spacing: -.012em; padding-bottom: 7px; }
+.slip { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); font-size: 15.5px; line-height: 1.32; font-weight: 600; }
+.slip > b { color: var(--bad); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rk-rev .note { padding-top: 6px; }
+.rk-four { width: 100%; display: grid; gap: 9px; }
+.rk-four div { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 12px; font-size: 14.5px; font-weight: 600; border-top: 1px solid var(--line); padding-top: 8px; }
+.rk-four b { grid-column: 1 / -1; font-weight: 800; } .rk-four .st { margin-right: 5px; }
+.rk-out > .rk-out-in > .linkish { margin-bottom: auto; }
+.rk-out.rules .rk-out-in { align-items: stretch; gap: 12px; }
+.rk-out h2 { font-size: 34px; line-height: 1; font-weight: 800; letter-spacing: -.03em; }
+.rules p { font-size: 16px; line-height: 1.42; }
+.rk-table div { display: grid; grid-template-columns: 96px 1fr; gap: 10px; border-top: 1px solid var(--line); padding: 9px 0; font-size: 14.5px; line-height: 1.36; }
+.rk-table span { color: var(--ink-2); }
+
+/* The way in, from Train. */
+.rk-door { display: grid; grid-template-columns: 1fr auto; align-items: center; background: var(--tone); color: var(--tone-on); border-radius: 22px; padding: 15px 17px 17px; text-align: left; box-shadow: 0 5px 0 var(--tone-lip); margin: 8px 0 5px; overflow: hidden; transition: transform .07s, box-shadow .07s; }
+.rk-door:active { transform: translateY(5px); box-shadow: 0 0 0 var(--tone-lip); }
+.rk-door b { font-family: var(--font-display); font-size: 26px; line-height: 1.05; font-weight: 800; letter-spacing: -.02em; display: block; }
+.rk-door small { font-size: 14.5px; line-height: 1.32; font-weight: 600; opacity: .9; display: block; margin-top: 4px; }
+.rk-door .fan { display: flex; padding: 4px 6px 0 14px; }
+.rk-door .fan span { width: 42px; height: 58px; border-radius: 7px; background: #fff; color: #11141f; font-weight: 800; font-size: 19px; line-height: 1; padding: 6px 0 0 6px; box-shadow: 0 0 0 1px rgba(15, 18, 32, .14), 0 2px 5px rgba(0, 0, 0, .2); }
+.rk-door .fan span + span { margin-left: -16px; }
+.rk-door .fan span:nth-child(1) { rotate: -9deg; } .rk-door .fan span:nth-child(2) { translate: 0 -3px; } .rk-door .fan span:nth-child(3) { rotate: 9deg; }
+.rk-door .fan .red { color: #e0263a; }
+
+@media (min-width: 900px) {
+  /* A table wants room: the side column steps aside while you play. */
+  .frame:has(.rk) { grid-template-columns: 220px minmax(0, 1fr); grid-template-areas: "rail main"; }
+  .frame:has(.rk) .aside { display: none; }
+  .session:has(.rk), .main:has(> .strip) > .session:has(.rk) { width: min(100%, 760px); }
+  .rk-sheet, .rk-note { left: 50%; right: auto; translate: -50% 0; width: 470px; }
+  .rk-out-in > *, .rk-out > .rk-go { width: min(100%, 460px); margin-inline: auto; }
+  .rk-out .shield { width: 84px; }
+  .rk-out.rules .rk-out-in > *, .rk-out.rules > .rk-go { width: min(100%, 580px); }
+}
+@media (max-height: 700px) {
+  .rk-seat .took, .rk-seat .bubble { margin-top: 4px; padding-block: 1px; }
+  .rk-sheet { gap: 7px; padding-block: 10px; } .rk-sheet .opt { min-height: 38px; } .rk-says { font-size: 13.5px; min-height: 2.7em; }
+  /* Three rows, not four, so what the others bid stays in view. */
+  .rk-bids { grid-template-columns: repeat(4, 1fr); } .rk-bids .opt { font-size: 13px; line-height: 1.1; }
+}

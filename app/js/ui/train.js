@@ -13,6 +13,7 @@ import { FrenchDrill } from '../drills/french.js';
 import { CountDrill, STAGE_ICON } from '../drills/count.js';
 import { GameDrill, GAME_ICON } from '../drills/games.js';
 import { Seg } from './controls.js';
+import { RikkenTable } from './rikken.js';
 import { FactsView } from './facts.js';
 
 export function TrainView({ paused }) {
@@ -24,6 +25,12 @@ export function TrainView({ paused }) {
   const p = model.profile();
 
   if (browse) return html`<${FactsView} from="Train" onBack=${() => setBrowse(false)} />`;
+
+  if (session?.type === 'rikken') return html`
+    <div class="session" key="rikken">
+      <div class="bar"><button class="icon-btn" aria-label="Done" onClick=${() => setSession(null)}><${I.x} /></button><span style="flex:1"></span></div>
+      <div class="paper"><${RikkenTable} active=${!paused} onExit=${() => setSession(null)} /></div>
+    </div>`;
 
   if (session) {
     const C = { srs: SrsDrill, french: FrenchDrill, count: CountDrill, game: GameDrill }[session.type];
@@ -51,6 +58,7 @@ export function TrainView({ paused }) {
   const head = (tone, title, sub, right) => html`<div class="unit" style=${toneVars(tone)}><div><h3>${title}</h3><p>${sub}</p></div>${right || null}</div>`;
   const at = p.count.unlocked;
   const fr = lv('french');
+  const rk = model.rikkenTotals();
 
   return html`
     <div class="view" key="menu"><div class="col">
@@ -60,6 +68,10 @@ export function TrainView({ paused }) {
         <span class="badge"><${I.bulb} /></span><span class="grow"><b>${due ? `${due} ${due === 1 ? 'fact' : 'facts'} due` : 'Facts are up to date'}</b><small>${nFacts} stored. Eight at a time.</small></span>${due ? html`<${I.right} />` : null}</button>
         <button class="btn small quiet see-facts" onClick=${() => setBrowse(true)}>See all ${nFacts} facts</button>`
         : html`<div class="train-tile wide" style=${toneVars('srs')}><span class="badge"><${I.bulb} /></span><span class="grow"><b>No facts yet</b><small>Import your RemNote export in Settings.</small></span></div>`}
+
+      <button class="rk-door" style=${toneVars('rikken')} onClick=${() => start('rikken')}>
+        <span><b>Rikken</b><small>${rk ? `${rk.hands} ${rk.hands === 1 ? 'hand' : 'hands'}, ${rk.choices ? Math.round((100 * rk.good) / rk.choices) + '% of choices right' : 'just started'}` : 'Bid, find your partner, take tricks. Three computer players.'}</small></span>
+        <span class="fan" aria-hidden="true"><span>A<br />♠</span><span class="red">K<br />♥</span><span>Q<br />♣</span></span></button>
 
       <section class="unit-box">${head('count', 'Card counting', `Stage ${Math.min(at, model.COUNT_STAGES.length)} of ${model.COUNT_STAGES.length}: ${model.COUNT_STAGES[Math.min(at, model.COUNT_STAGES.length) - 1].name}`)}
         <div class="path" style=${toneVars('count')}>${model.COUNT_STAGES.map((st, k) => {
