@@ -84,7 +84,12 @@ function GroundSheet({ D, cfg, onPick, onClose }) {
   const all = useMemo(() => data.groundsFor(D, A, B), [D, A, B]);
   const want = q.trim().toLowerCase();
   const list = want ? all.filter((v) => `${v.name} ${v.city || ''} ${v.country || ''}`.toLowerCase().includes(want)) : all;
-  const home = list.filter((v) => v.home), rest = list.filter((v) => !v.home), hosts = intl ? data.hostsFor(D).filter((c) => !want || c.toLowerCase().includes(want)) : [];
+  const hosts = intl ? data.hostsFor(D).filter((c) => !want || c.toLowerCase().includes(want)) : [];
+  // each side's own grounds first, under its own heading; every other ground is in the long list below
+  const home = list.filter((v) => v.home), ofA = (v) => v.id === A.home || v.country === A.name, cap = want ? 60 : 8;
+  const gA = home.filter(ofA), gB = home.filter((v) => !ofA(v)), split = gA.length + gB.length > 3 && gA.length && gB.length;
+  const groups = !home.length ? [] : split ? [[`In ${gA[0].country || A.name}`, gA.slice(0, cap)], [`In ${gB[0].country || B.name}`, gB.slice(0, cap)]] : [['Home grounds', home.slice(0, cap)]];
+  const shown = new Set(groups.flatMap(([, g]) => g.map((v) => v.id))), rest = list.filter((v) => !shown.has(v.id)).sort((x, y) => (y.n - x.n) || (x.name < y.name ? -1 : 1));
   const row = (v) => html`
     <button class="ck-opt" key=${v.id} aria-pressed=${cfg.ground.venue === v.id ? 'true' : 'false'} onClick=${() => onPick({ venue: v.id })}>
       <span class="grow"><span class="t">${v.name}</span><span class="d">${[v.country, `${v.n} ${v.n === 1 ? 'match' : 'matches'} in the data`].filter(Boolean).join(' · ')}</span></span>
@@ -92,11 +97,11 @@ function GroundSheet({ D, cfg, onPick, onClose }) {
     </button>`;
   return html`
     <${Sheet} title="Choose a ground" onClose=${onClose} search="Search grounds, cities, countries" onSearch=${setQ}>
-      ${home.length ? html`<div class="ck-group">Home grounds</div>${home.slice(0, want ? 60 : 12).map(row)}` : null}
+      ${groups.map(([label, g]) => html`<div class="ck-group" key=${label}>${label}</div>${g.map(row)}`)}
       ${intl && !want ? html`<div class="ck-group">No particular ground</div>
         <button class="ck-opt" aria-pressed=${!cfg.ground.venue && !cfg.ground.country ? 'true' : 'false'} onClick=${() => onPick({})}><span class="grow"><span class="t">Neutral ground</span><span class="d">An average host country, nobody at home</span></span></button>` : null}
       ${hosts.length ? html`<div class="ck-group">A country, no particular ground</div>${hosts.map((c) => html`<button class="ck-opt" key=${c} aria-pressed=${!cfg.ground.venue && cfg.ground.country === c ? 'true' : 'false'} onClick=${() => onPick({ country: c })}><span class="grow"><span class="t">Somewhere in ${c}</span><span class="d">The host country's terms, an average ground</span></span></button>`)}` : null}
-      ${rest.length ? html`<div class="ck-group">${want ? 'Grounds' : `All ${all.length} grounds, most matches first`}</div>${rest.slice(0, 80).map(row)}${rest.length > 80 ? html`<p class="ck-foot" style="padding:8px 10px">${rest.length - 80} more. Search to narrow it down.</p>` : null}` : null}
+      ${rest.length ? html`<div class="ck-group">${want ? (groups.length ? 'Other grounds' : 'Grounds') : `The other ${rest.length} grounds, most matches first`}</div>${rest.slice(0, 80).map(row)}${rest.length > 80 ? html`<p class="ck-foot" style="padding:8px 10px">${rest.length - 80} more. Search to narrow it down.</p>` : null}` : null}
       ${!list.length && !hosts.length ? html`<div class="empty">No ground matches that.</div>` : null}
     <//>`;
 }
@@ -219,7 +224,7 @@ export function Setup({ D, cfg, setCfg, onBack, onStart, extra }) {
       <div class="ck-setup-scroll" data-scroll>
         <div class="ck-setup-grid">
           <div class="ck-topline full"><button class="ck-icon-btn" onClick=${onBack} aria-label="Back to the formats"><${I.left} /></button><h1>${mode.long}</h1>${extra}</div>
-          ${comp && comp.note ? html`<p class="ck-prov full"><span class="ck-tag warn">Built for the game</span> ${comp.note}</p>` : null}
+          ${comp && comp.note ? html`<details class="ck-prov full"><summary><span class="ck-tag warn">Built for the game</span> <span class="b">${comp.brief || ''}</span> <span class="more"></span></summary><p>${comp.note}</p></details>` : null}
           <div class="ck-setup-col">
             <div class="panel">
               <h3>Sides</h3>

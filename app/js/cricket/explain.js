@@ -103,7 +103,7 @@ export function explain(match, stk, j) {
   } else {
     const wkc = I.wk < 9 ? I.wk : 9, inn0 = I.inn - 1, ovb = bl(P.overEdges, I.o);
     const ovLo = P.overEdges[ovb], ovHi = P.overEdges[ovb + 1];
-    push('base', 'situation', `Innings ${I.inn}, overs ${ovLo + 1}${ovHi == null ? '+' : '–' + ovHi}, ${wkc} down`, row(P.base, ((inn0 * P.nOvb + ovb) * 10 + wkc) * NC));
+    push('base', 'situation', `Innings ${I.inn}, ${ovHi === ovLo + 1 ? `over ${ovHi}` : `overs ${ovLo + 1}${ovHi == null ? '+' : '–' + ovHi}`}, ${wkc} down`, row(P.base, ((inn0 * P.nOvb + ovb) * 10 + wkc) * NC));
     push('ipw', 'situation', `Innings ${I.inn}, ${phName}, ${wkc} down`, row(P.ipw, ((inn0 * 3 + ph) * 10 + wkc) * NC), phName);
     push('bf', 'settled', `Any batter with ${bfName} (${phName})`, row(P.bf, (ph * P.nBf + bfB) * NC), `${bfName}, ${phName}`);
     if (sbf < P.earlyBf) push('ea', 'settled', `His own way of starting (first ${P.earlyBf} balls)`, b.ea, 'his own way of starting');

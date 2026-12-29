@@ -293,7 +293,7 @@ function Split({ f, full, hasDraw, thin }) {
 export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names, liveN }) {
   const D = game.D, m = game.match, P = m.P, Ic = m.cur, hasDraw = P.isTest;
   const story = useMemo(() => {
-    const pts = game.hist.map((h) => ({ x: h.x / 6, A: h.A, B: h.B, draw: h.draw + h.tie }));
+    const pts = game.hist.map((h) => ({ x: h.x / 6, A: h.A, B: h.B, draw: h.draw + h.tie, final: !!h.final }));
     const marks = []; let at = 0, seen = {};
     for (const In of m.innings) { if (In.sup) continue; seen[In.bat] = (seen[In.bat] || 0) + 1; if (at > 0) marks.push({ x: at / 6, label: `${V.teamOf(D, m, In.bat).short} ${P.isTest ? (seen[In.bat] === 1 ? '1st' : '2nd') : 'bat'}` }); at += In.legal; }
     const xMax = P.isTest ? Math.max(90, Math.ceil(at / 6 / 30) * 30) : (P.isT20 ? 40 : 100);
@@ -309,17 +309,18 @@ export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names
     return { first: h.length && h[0].x === 0 ? h[0] : null, best: best && Math.abs(best.d) >= 0.16 ? best : null, low: low && low[win] < 0.4 && low !== h[0] ? low : null, win };
   }, [rev, histRev]);
   /** a count of balls in the match as a place in an innings: "8 overs of the Delhi Capitals innings" */
-  const place = (x) => {
+  const place = (x, who) => {
     let at = 0, hit = null;
     for (const In of m.innings) { if (In.sup) continue; if (x >= at) hit = { In, at }; at += In.legal; }
     if (!hit) return null;
     const t = V.teamOf(D, m, hit.In.bat).name, nth = m.innings.filter((q) => !q.sup && q.bat === hit.In.bat && q.k <= hit.In.k).length;
-    return { k: hit.In.k, balls: x - hit.at, of: P.isTest ? `${t}${/s$/.test(t) ? '’' : '’s'} ${nth === 1 ? 'first' : 'second'} innings` : `the ${t} innings` };
+    const nthText = nth === 1 ? 'first' : 'second';
+    return { k: hit.In.k, balls: x - hit.at, of: who === t ? (P.isTest ? `their ${nthText} innings` : 'their innings') : P.isTest ? `${t}${/s$/.test(t) ? '’' : '’s'} ${nthText} innings` : `the ${t} innings` };
   };
   const ovs = (n) => (n % 6 === 0 ? String(n / 6) : V.oversText(n));
-  const when = (x) => { const q = place(x); return !q ? '' : q.balls === 0 ? `at the start of ${q.of}` : `after ${ovs(q.balls)} ${q.balls === 6 ? 'over' : 'overs'} of ${q.of}`; };
-  const span = (a, b) => {
-    const p = place(a.x), q = place(b.x);
+  const when = (x, who) => { const q = place(x, who); return !q ? '' : q.balls === 0 ? `at the start of ${q.of}` : `after ${ovs(q.balls)} ${q.balls === 6 ? 'over' : 'overs'} of ${q.of}`; };
+  const span = (a, b, who) => {
+    const p = place(a.x, who), q = place(b.x, who);
     if (!p || !q) return '';
     if (p.k !== q.k && q.balls !== 0) return 'across the change of innings';
     const end = p.k !== q.k ? null : q.balls;
@@ -334,8 +335,8 @@ export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names
       <h3>${fc && fc.final ? 'How it went' : 'Who wins from here'}</h3>
       ${fc && fc.final ? html`
         <p class="lede"><b>${V.resultText(D, m)}.</b>${turn.first ? ((sh) => ` Before a ball was bowled the model had ${full.A} at ${sh.A}${hasDraw ? `, ${full.B} at ${sh.B} and the draw at ${sh.mid}` : ` and ${full.B} at ${sh.B}`}.`)(V.shares(turn.first)) : ''}</p>
-        ${turn.best ? html`<p class="lede">The biggest swing came ${span(turn.best.a, turn.best.b)}: ${turn.best.d > 0 ? full.A : full.B} went from ${pc(turn.best.d > 0 ? turn.best.a.A : turn.best.a.B, 0)} to ${pc(turn.best.d > 0 ? turn.best.b.A : turn.best.b.B, 0)}.</p>` : null}
-        ${turn.low ? html`<p class="lede">${full[turn.win]} had been as low as ${pc(turn.low[turn.win], 0)}, ${when(turn.low.x)}.</p>` : null}`
+        ${turn.best ? ((k) => html`<p class="lede">The biggest swing: ${full[k]} went from ${pc(turn.best.a[k], 0)} to ${pc(turn.best.b[k], 0)} ${span(turn.best.a, turn.best.b, full[k])}.</p>`)(turn.best.d > 0 ? 'A' : 'B') : null}
+        ${turn.low ? html`<p class="lede">${full[turn.win]} had been as low as ${pc(turn.low[turn.win], 0)}, ${when(turn.low.x, full[turn.win])}.</p>` : null}`
       : fc ? html`
         <${Split} f=${fc} full=${full} hasDraw=${hasDraw} />
         ${html`
@@ -360,7 +361,7 @@ export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names
         </div>` : null}
       </div>` : null}
     <div class="ck-card">
-      <h3>${m.done ? 'The story of the match' : 'The story so far'}</h3>
+      <h3>${m.done ? 'The story of the match' : 'The story so far'} <small>${hasDraw ? 'result chances by over' : 'win chance by over'}</small></h3>
       ${story.pts.length > 1 ? html`
         <${Legend} items=${[{ c: colors.A, label: full.A, kind: 'sq' }, ...(hasDraw ? [{ c: 'var(--ck-draw)', label: 'Draw', kind: 'sq' }] : []), { c: colors.B, label: full.B, kind: 'sq' }]} />
         <${WinStory} pts=${story.pts} marks=${story.marks} colors=${colors} names=${names} hasDraw=${hasDraw} xMax=${story.xMax} />

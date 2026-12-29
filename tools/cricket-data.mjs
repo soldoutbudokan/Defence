@@ -231,9 +231,11 @@ const venueStats = (v, keys) => { const o = {}; for (const [k, src] of keys) if 
   const comps = [
     { id: 'IPL', mode: 'ipl', name: 'Indian Premier League', params: 't20.params.json', impact: true, envs: iplEnvs, env: sp.default_env, teams: teams.teams.map((t) => t.name), home: venues.home_of || {} },
     { id: 'T20I', mode: 't20i', name: 'T20 Internationals', params: 't20.params.json', impact: false, envs: [t20i].concat(iplEnvs), env: t20i.key, teams: national.map((t) => t.name), home: {},
+      brief: 'National sides here are the model\'s own pick from its ratings. They are not real squads.',
       note: 'The published export carries lineups and season terms for the IPL only. National sides here are picked by the model\'s ratings from its own player pool. They are not real squads: the export does not say who still plays for his country, so a retired name can turn up, and any eleven can be changed. The T20I level is rebuilt from the league figures the model publishes.' },
     { id: 'LEAGUE', mode: 'league', name: 'Other T20', params: 't20.params.json', impact: false, envs: leagueEnvs.concat(iplEnvs), env: leagueEnvs[0].key,
       teams: teams.teams.map((t) => t.name).concat(national.map((t) => t.name), [world.name]), home: {},
+      brief: 'Any two sides the model has, at the level of the league you choose.',
       note: 'The published export has no squads for other leagues. This mode puts any two sides the model does have at the level of the league you choose.' },
   ];
   const game = {

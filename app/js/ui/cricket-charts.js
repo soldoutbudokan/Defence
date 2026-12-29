@@ -152,7 +152,10 @@ export function WinStory({ pts, marks, colors, names, hasDraw, xMax }) {
         ${pts.length > 1 ? (hasDraw
           ? html`<path class="line" stroke=${colors.A} d=${pathOf(aTop)} /><path class="line" stroke=${colors.B} d=${pathOf(bBot)} />`
           : html`<path class="line" stroke="var(--ink)" d=${pathOf(aTop)} />`) : null}
-        ${last ? html`<circle class="dotring" cx=${X(last.x)} cy=${Y(last.A)} r="4.5" fill=${hasDraw ? colors.A : 'var(--ink)'} />${hasDraw ? html`<circle class="dotring" cx=${X(last.x)} cy=${Y(1 - last.B)} r="4.5" fill=${colors.B} />` : null}` : null}
+        ${!last ? null : last.final
+          // the match is over: one mark, the winner's, where its line ends; a draw or a tie fills the chart and needs none
+          ? (last.A > 0.99 ? html`<circle class="dotring" cx=${X(last.x)} cy=${Y(1)} r="4.5" fill=${colors.A} />` : last.B > 0.99 ? html`<circle class="dotring" cx=${X(last.x)} cy=${Y(0)} r="4.5" fill=${colors.B} />` : null)
+          : html`<circle class="dotring" cx=${X(last.x)} cy=${Y(last.A)} r="4.5" fill=${hasDraw ? colors.A : 'var(--ink)'} />${hasDraw ? html`<circle class="dotring" cx=${X(last.x)} cy=${Y(1 - last.B)} r="4.5" fill=${colors.B} />` : null}`}
         ${hov ? html`<line class="cross" x1=${X(hov.x)} x2=${X(hov.x)} y1=${m.t} y2=${m.t + ih} />` : null}
         <line class="axis" x1=${m.l} x2=${m.l + iw} y1=${Y(0)} y2=${Y(0)} />
         ${xt.map((v) => html`<text x=${X(v)} y=${H - 6} text-anchor="middle">${v}</text>`)}

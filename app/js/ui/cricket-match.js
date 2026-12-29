@@ -395,7 +395,12 @@ function Dock({ vm, game, running, speed, setSpeed, go, stop, act, pickBowler, m
     const el = chips.current, on = el && el.querySelector('[aria-checked="true"]');
     if (!on || el.scrollWidth <= el.clientWidth + 1) return;
     const a = on.offsetLeft - el.offsetLeft, b = a + on.offsetWidth;
-    if (a < el.scrollLeft + 4) el.scrollLeft = Math.max(0, a - 12); else if (b > el.scrollLeft + el.clientWidth - 40) el.scrollLeft = b - el.clientWidth + 44;
+    if (a >= el.scrollLeft + 4 && b <= el.scrollLeft + el.clientWidth - 28) return;
+    // the row starts at the edge of a chip, never part-way through one: as many of the men before him as will fit
+    const kids = [...el.children], pad = parseFloat(getComputedStyle(el).paddingLeft) || 0, room = el.clientWidth - pad - 28;
+    let first = kids.indexOf(on);
+    while (first > 0 && on.offsetLeft + on.offsetWidth - kids[first - 1].offsetLeft <= room) first--;
+    el.scrollLeft = Math.max(0, kids[first].offsetLeft - el.offsetLeft - pad);
   }, [vm.pick, vm.over, vm.k, vm.mineBowl, !!running]);
   if (vm.done) {
     return html`<div class="ck-go">
@@ -471,14 +476,14 @@ function BowlerSheet({ game, vm, onPick, onClose }) {
   const lowR = [best(0, true), best(1, true)], hiW = [best(0, false), best(1, false)];
   return html`
     <${Sheet} title=${`Over ${vm.over + 1}: the bowlers`} onClose=${onClose} wide=${true} foot=${html`<button class="btn small" onClick=${onClose}>Done</button>`}>
-      <p class="ck-foot" style="padding:0 2px 8px">What the model expects from one ball of each bowler to each batter as things stand: runs off the ball, and the chance of a wicket. The best figure in each column is in bold.${fmt === 'test' ? ' Model is how often its own captain would turn to each man now.' : ` Plan is the overs the model's plan gives each man: ${F.phases.map((x, i) => `${F.phaseShort[i]} for ${x.toLowerCase()}`).join(', ')}. Struck through means he has bowled them.`}</p>
+      <p class="ck-foot" style="padding:0 2px 8px">What the model expects from one ball of each bowler to each batter as things stand: runs off the ball, and the chance of a wicket. The best figures in each column are in bold.${fmt === 'test' ? ' Model is how often its own captain would turn to each man now.' : ` Plan is the overs the model's plan gives each man: ${F.phases.map((x, i) => `${F.phaseShort[i]} for ${x.toLowerCase()}`).join(', ')}. Struck through means he has bowled them.`}</p>
       <div class="ck-cmp-wrap"><table class="ck-cmp">
         <thead><tr><th>Bowler</th>${bats.map((b) => html`<th colspan="2">to ${b}</th>`)}<th>${fmt === 'test' ? 'Model' : 'Plan'}</th></tr>
           <tr class="units"><th></th>${bats.map(() => html`<th>runs</th><th>wicket</th>`)}<th class="plan">${fmt === 'test' ? 'would pick' : F.phases.map((ph, i) => html`<span title=${ph}>${F.phaseShort[i]}</span>`)}</th></tr></thead>
         <tbody>${rows.map((r) => html`
           <tr key=${r.j} class=${cx(r.isPick && 'sel', r.bar && 'bar')} onClick=${() => { if (!r.bar) onPick(r.j); }}>
             <td><button class="nm" disabled=${!!r.bar} aria-pressed=${r.isPick ? 'true' : 'false'}>${r.short}</button><span class="sub">${r.bar ? r.bar : `${r.kind || (r.spin ? 'Spin' : 'Pace')}${r.balls ? ` · ${V.oversShort(r.balls)}-${r.maidens}-${r.runs}-${r.wk}` : ''}${r.rated ? '' : ' · unrated'}`}</span></td>
-            ${bats.map((_, k) => { const v = r.vs[k]; return v ? html`<td class=${cx(!r.bar && v.runs === lowR[k] && 'best')}>${v.runs.toFixed(2)}</td><td class=${cx(!r.bar && v.wicket === hiW[k] && 'best')}>${pc(v.wicket)}</td>` : html`<td></td><td></td>`; })}
+            ${bats.map((_, k) => { const v = r.vs[k]; return v ? html`<td class=${cx(!r.bar && lowR[k] != null && v.runs.toFixed(2) === lowR[k].toFixed(2) && 'best')}>${v.runs.toFixed(2)}</td><td class=${cx(!r.bar && hiW[k] != null && pc(v.wicket) === pc(hiW[k]) && 'best')}>${pc(v.wicket)}</td>` : html`<td></td><td></td>`; })}
             <td class="plan">${fmt === 'test' ? (r.model >= 0.005 ? pc(r.model, 0) : '') : (r.planned ? r.planned.map((q, i) => html`<span class=${cx(r.phaseDone[i] >= q && q > 0 && 'done')}>${q}</span>`) : html`<span class="dim">none</span>`)}</td>
           </tr>`)}</tbody>
       </table></div>
