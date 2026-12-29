@@ -21,7 +21,10 @@ const MAX_ASKS = { home: 40, posts: 60, replies: 80 };
 export const EVERY_MS = 11 * HOUR;
 const DAY_MS = 22 * HOUR;
 const MAX_READS = 2;
+// Time spent reading. A computer that sleeps halfway carries on when it wakes, within the same half day.
 const GIVE_UP_MS = 100 * 60000;
+const STALE_MS = 10 * HOUR;
+const NAP_MS = 45000;
 const SCRIPT_IDS = ['defence-reader-hook', 'defence-reader-page'];
 const RULE_ID = 1;
 
@@ -195,12 +198,12 @@ export const keyStore = { get: () => db('readonly', (s) => s.get('conf')), set: 
 // ───────────── the browser ─────────────
 
 export function createReader(api, { now = Date.now, random = Math.random, wait = (ms) => new Promise((r) => setTimeout(r, ms)), keys = keyStore, gh = github, pace = 1 } = {}) {
-  let running = false; let inbox = []; let tab = null;
+  let running = false; let inbox = []; let tab = null; let napped = 0;
   const get = async (k, d) => (await api.storage.local.get({ [k]: d }))[k];
   const set = (o) => api.storage.local.set(o);
   const say = (text, state) => set({ readerNote: { text, state, at: now() } });
   // A worker with nothing to do is stopped after 30 seconds; asking the browser something counts as work.
-  const pause = async (ms) => { for (let left = ms * pace; left > 0; left -= 5000) { await wait(Math.min(left, 5000)); await api.runtime.getPlatformInfo(); } };
+  const pause = async (ms) => { for (let left = ms * pace; left > 0; left -= 5000) { const t = now(); await wait(Math.min(left, 5000)); if (now() - t > NAP_MS) napped += now() - t; await api.runtime.getPlatformInfo(); } };
 
   async function open() {
     await close();
@@ -250,12 +253,15 @@ export function createReader(api, { now = Date.now, random = Math.random, wait =
       const conf = await keys.get();
       while (run.i < run.steps.length && !run.stop) {
         try { await api.tabs.get(run.tabId); } catch { run = { ...run, stop: 'closed' }; break; }
-        if (now() - run.startedAt > GIVE_UP_MS) break;
+        if ((run.spent || 0) > GIVE_UP_MS || now() - run.startedAt > STALE_MS) break;
         const step = run.steps[run.i];
         await say(`Reading: page ${run.i + 1} of ${run.steps.length}.`, 'busy');
-        let page;
+        let page; const t0 = now(); napped = 0;
         try { page = await visit(run.tabId, step, step.kind === 'posts' || step.kind === 'replies' ? run.startedAt - run.back[step.handle] * HOUR : 0); } catch { run = { ...run, stop: 'closed' }; break; }
-        run = absorb(run, step, page, now());
+        const spent = (run.spent || 0) + Math.max(0, now() - t0 - napped);
+        // The computer slept through this page, so what it holds is not to be trusted: once more.
+        if (napped && !page.stop && run.again !== run.i) { run = { ...run, spent, again: run.i }; await set({ reading: run }); await pause(8000); continue; }
+        run = { ...absorb(run, step, page, now()), spent };
         await set({ reading: run });
         if (!run.stop && run.i < run.steps.length) await pause(6000 + random() * 8000);
       }
