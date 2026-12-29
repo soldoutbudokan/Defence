@@ -1,0 +1,242 @@
+// What the page shows of a match, worked out from the engine's state: names, score lines, scorecards, commentary and
+// the numbers behind the charts. No DOM and no opinions: every figure here is either the scorebook or the model's.
+
+import { NC, WIDE, NOBALL, BYES, WICKET, RUNOUT, bl } from './engine.js';
+import { expected } from './explain.js';
+import * as data from './data.js';
+
+const other = (k) => (k === 'A' ? 'B' : 'A');
+export const oversText = (legal) => `${Math.floor(legal / 6)}.${legal % 6}`;
+export const oversShort = (legal) => (legal % 6 === 0 ? String(legal / 6) : oversText(legal));
+export const rate = (runs, legal) => (legal > 0 ? runs * 6 / legal : 0);
+export const fx = (x, d = 1) => (Number.isFinite(x) ? x.toFixed(d) : '-');
+export const pct = (p, d = 0) => `${(100 * p).toFixed(d)}%`;
+export const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
+const ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th'];
+export const ordinal = (n) => ORD[n] || `${n}th`;
+
+// ---------------------------------------------------------------- people
+export function idOf(match, side, m) { return match.sides[side].ids[m]; }
+export function fullName(D, match, side, m) { return data.playerName(D, idOf(match, side, m)); }
+export function shortName(D, match, side, m) { return data.surname(D, idOf(match, side, m)); }
+export function teamOf(D, match, side) {
+  const t = D.teams[match.sides[side].name];
+  return { name: match.sides[side].name, short: (t && t.short) || match.sides[side].name.slice(0, 3).toUpperCase() };
+}
+
+// ---------------------------------------------------------------- the innings in words
+export function inningsLabel(D, match, I) {
+  const t = teamOf(D, match, I.bat);
+  if (I.sup) return `${t.short} super over`;
+  if (!match.P.isTest) return t.name;
+  return `${t.name}, ${match.innings.filter((x) => x.bat === I.bat && x.k <= I.k).length === 1 ? 'first' : 'second'} innings`;
+}
+export function scoreText(I) { return I.wk >= I.allOut ? String(I.score) : `${I.score}/${I.wk}`; }
+export function scoreFull(match, I) {
+  const dec = I.end === 'declared' ? ' dec' : '';
+  return `${I.wk >= I.allOut ? I.score : `${I.score}/${I.wk}`}${dec}`;
+}
+/** every innings so far as { side, k, text, overs, live } */
+export function scoreLines(D, match) {
+  return match.innings.map((I) => ({ side: I.bat, k: I.k, sup: I.sup, text: scoreFull(match, I), overs: oversShort(I.legal), live: I === match.cur, short: teamOf(D, match, I.bat).short }));
+}
+
+/** the clock of a Test in familiar units. The model has no days or sessions, only overs of the match: these are 90 a
+    day and 30 a session, for bearings. */
+export function testClock(match) {
+  const ov = match.balls / 6, day = Math.min(5, Math.floor(ov / 90) + 1), inDay = ov - (day - 1) * 90;
+  return { overs: ov, day, session: Math.min(3, Math.floor(inDay / 30) + 1), inDay, left: Math.max(0, match.avail - ov), avail: match.avail };
+}
+
+/** what the batting side needs, or where the match stands: { head, tail } short lines for the scoreboard */
+export function situation(D, match, { xray = false } = {}) {
+  const I = match.cur, P = match.P;
+  if (match.done) return { head: resultText(D, match), tail: '' };
+  if (!I) return { head: '', tail: '' };
+  const bat = teamOf(D, match, I.bat), ballsLeft = I.maxOvers < 1e6 ? I.maxOvers * 6 - I.legal : null;
+  if (I.sup) return I.target ? { head: `${bat.short} need ${I.target - I.score} from ${plural(ballsLeft, 'ball')}`, tail: 'Super over' } : { head: 'Super over', tail: `${plural(ballsLeft, 'ball')} left` };
+  if (!P.isTest) {
+    if (I.target === null) return { head: `Run rate ${fx(rate(I.score, I.legal), 2)}`, tail: `${oversShort(ballsLeft)} overs left` };
+    const need = I.target - I.score;
+    return { head: `${bat.short} need ${need} from ${plural(ballsLeft, 'ball')}`, tail: `Required rate ${fx(need * 6 / Math.max(ballsLeft, 1), 2)}` };
+  }
+  const lead = I.lead0 + I.score, c = testClock(match);
+  const tail = xray ? `${fx(c.left, 0)} overs left in the match` : `Day ${c.day}, match over ${Math.floor(c.overs) + 1}`;
+  if (I.inn === 4) return { head: `${bat.short} need ${I.target - I.score} to win`, tail };
+  if (I.inn === 1) return { head: `Run rate ${fx(rate(I.score, I.legal), 2)}`, tail };
+  return { head: lead === 0 ? 'Scores level' : `${bat.short} ${lead > 0 ? 'lead' : 'trail'} by ${Math.abs(lead)}`, tail };
+}
+
+export function resultText(D, match) {
+  const r = match.result;
+  if (!r) return '';
+  if (r.by === 'draw') return 'Match drawn';
+  if (r.by === 'tie') return 'Match tied';
+  const w = teamOf(D, match, r.winner).name;
+  if (r.by === 'superover') return `Tied. ${w} won the super over`;
+  if (r.by === 'superover-toss') return `Tied, and the super over too. ${w} take it on the model's coin`;
+  if (r.by === 'innings') return `${w} won by an innings and ${plural(r.margin, 'run')}`;
+  if (r.by === 'runs') return `${w} won by ${plural(r.margin, 'run')}`;
+  const left = r.ballsLeft != null && r.ballsLeft > 0 ? ` with ${plural(r.ballsLeft, 'ball')} to spare` : '';
+  return `${w} won by ${plural(r.margin, 'wicket')}${left}`;
+}
+
+// ---------------------------------------------------------------- the two at the crease, and the bowler
+/** how settled the model thinks a batter is: which of its balls-faced steps he is on */
+export function settled(P, bf) {
+  const edges = P.bfEdges, k = bl(edges, bf), lo = edges[k], hi = edges[k + 1];
+  return { step: k, steps: edges.length, frac: k / (edges.length - 1), lo, hi: hi == null ? null : hi - 1, early: bf < P.earlyBf,
+    text: hi == null ? `${lo}+ balls` : (hi - lo === 1 ? plural(lo, 'ball') : `${lo}-${hi - 1} balls`) };
+}
+export function batterLine(D, match, I, m) {
+  const out = I.out[m];
+  return { m, id: idOf(match, I.bat, m), name: fullName(D, match, I.bat, m), short: shortName(D, match, I.bat, m), runs: I.runs[m], bf: I.bf[m], f4: I.f4[m], s6: I.s6[m],
+    sr: I.bf[m] ? 100 * I.runs[m] / I.bf[m] : null, out, by: out === 1 ? shortName(D, match, I.fld, I.outBy[m]) : null, batted: !!I.batted[m],
+    onStrike: m === I.stk, atCrease: !out && I.batted[m] && (m === I.stk || m === I.nst), hand: match.sides[I.bat].left[m] ? 'L' : 'R', rated: data.ratedBat(D, idOf(match, I.bat, m)) };
+}
+export function bowlerLine(D, match, I, j) {
+  const F = match.sides[I.fld], balls = I.bBalls[j];
+  return { j, id: F.ids[j], name: fullName(D, match, I.fld, j), short: shortName(D, match, I.fld, j), balls, overs: oversText(balls), maidens: I.bMaid[j], runs: I.bRuns[j], wk: I.bWk[j],
+    econ: balls ? I.bRuns[j] * 6 / balls : null, spin: !!F.spin[j], kind: data.bowlKind(D, F.ids[j]), started: I.bOvers[j], rated: data.ratedBowl(D, F.ids[j]) };
+}
+export function partnership(I) {
+  const last = I.fow.length ? I.fow[I.fow.length - 1] : [0, 0, 0];
+  return { runs: I.score - last[0], balls: I.legal - last[2], wicket: I.wk + 1 };
+}
+export function crease(D, match) {
+  const I = match.cur;
+  if (!I) return null;
+  const P = match.P, men = [I.stk, I.nst].filter((m) => m >= 0).map((m) => ({ ...batterLine(D, match, I, m), settled: settled(P, I.bf[m]) }));
+  return { men, bowler: I.bowler >= 0 ? bowlerLine(D, match, I, I.bowler) : null, last: I.prev >= 0 ? bowlerLine(D, match, I, I.prev) : null, part: partnership(I),
+    over: I.o, ball: I.lio, tokens: I.ovBalls.slice(), phase: phaseName(P, I), free: I.free && !P.isTest };
+}
+export function phaseName(P, I) {
+  if (I.sup) return 'Super over';
+  if (P.isTest) return ['New ball', 'Middle-aged ball', 'Old ball'][I.ph];
+  if (P.isT20) return ['Powerplay', 'Middle overs', 'Death overs'][I.ph];
+  return ['Overs 1-10', 'Overs 11-40', 'Overs 41-50'][I.ph];
+}
+
+// ---------------------------------------------------------------- scorecards
+export function scorecard(D, match, I) {
+  const S = match.sides[I.bat], F = match.sides[I.fld];
+  const bat = I.order.filter((m) => I.batted[m]).map((m) => {
+    const b = batterLine(D, match, I, m);
+    b.how = b.out === 1 ? `out to ${b.by}` : (b.out === 2 ? 'run out' : (I.end || match.done ? 'not out' : 'batting'));
+    return b;
+  });
+  const dnb = I.order.filter((m) => !I.batted[m]).map((m) => shortName(D, match, I.bat, m));
+  const bowl = [];
+  for (let j = 0; j < F.n; j++) if (I.bOvers[j] > 0) bowl.push(bowlerLine(D, match, I, j));
+  bowl.sort((a, b) => firstOver(I, a.j) - firstOver(I, b.j));
+  const fow = I.fow.map(([score, wk, legal, victim]) => ({ score, wk, overs: oversText(legal), name: shortName(D, match, I.bat, victim) }));
+  const extras = I.exW + I.exNb + I.exB;
+  void S;
+  return { label: inningsLabel(D, match, I), bat, dnb, bowl, fow, extras, exW: I.exW, exNb: I.exNb, exB: I.exB, total: scoreFull(match, I), overs: oversShort(I.legal), rr: rate(I.score, I.legal), end: I.end };
+}
+function firstOver(I, j) { const o = I.overs.find((x) => x.b === j); return o ? o.o : 1e9; }
+
+// ---------------------------------------------------------------- commentary
+const RUNWORD = ['no run', '1 run', '2 runs', '3 runs', 'FOUR', '5 runs', 'SIX'];
+/** what happened on a ball, as the scorebook knows it: { text, tone } - the model has classes of outcome, not strokes */
+export function ballText(ev, isTest) {
+  const c = ev.cls;
+  if (c === WIDE) return { text: ev.runs === 1 ? 'wide' : (ev.runs === 5 ? 'five wides' : `wide, and they run ${ev.runs - 1}`), tone: 'extra' };
+  if (c === NOBALL) return { text: 'no-ball' + (ev.batr === 4 ? ', FOUR off it' : ev.batr === 6 ? ', SIX off it' : ev.batr ? `, ${ev.batr} off the bat` : '') + (isTest ? '' : '. Free hit next'), tone: ev.batr >= 4 ? 'bound' : 'extra' };
+  if (c === BYES) return { text: `${plural(ev.runs, 'bye')} or leg-bye${ev.runs === 1 ? '' : 's'}`, tone: 'extra' };
+  if (c === WICKET) return { text: 'OUT', tone: 'wicket' };
+  if (c === RUNOUT) return { text: 'RUN OUT' + (ev.batr ? `, with ${ev.batr} run` : ''), tone: 'wicket' };
+  return { text: RUNWORD[ev.batr], tone: ev.batr === 4 ? 'four' : ev.batr === 6 ? 'six' : (ev.batr ? 'run' : 'dot') };
+}
+export const ballTag = (ev) => `${ev.o}.${ev.n}`;
+
+// ---------------------------------------------------------------- the model's view of a ball
+/** the eleven chances laid out as the page shows them: dot, 1, 2, 3, 4, 6, wicket, extras */
+export const SHOW = [
+  { key: 'dot', label: 'Dot', short: '0', cls: [5] },
+  { key: 'r1', label: '1', short: '1', cls: [6] },
+  { key: 'r2', label: '2', short: '2', cls: [7] },
+  { key: 'r3', label: '3', short: '3', cls: [8] },
+  { key: 'r4', label: 'Four', short: '4', cls: [9] },
+  { key: 'r6', label: 'Six', short: '6', cls: [10] },
+  { key: 'wkt', label: 'Wicket', short: 'W', cls: [WICKET, RUNOUT] },
+  { key: 'ext', label: 'Extra', short: 'Ex', cls: [WIDE, NOBALL, BYES] },
+];
+const SHOW_OF = new Array(NC);
+SHOW.forEach((s, i) => s.cls.forEach((c) => { SHOW_OF[c] = i; }));
+/** eight widths that sum to 1 */
+export function showProbs(p) { return SHOW.map((s) => s.cls.reduce((a, c) => a + p[c], 0)); }
+/** where a draw u in [0,1) over the model's own order of outcomes falls on the page's order: { seg, x } with x in [0,1) */
+export function showDraw(p, u, cls) {
+  let before = 0;
+  for (let c = 0; c < cls; c++) before += p[c];
+  const within = p[cls] > 0 ? Math.min(Math.max((u - before) / p[cls], 0), 0.999999) : 0.5, seg = SHOW_OF[cls];
+  let x = 0;
+  for (let i = 0; i < seg; i++) x += SHOW[i].cls.reduce((a, c) => a + p[c], 0);
+  for (const c of SHOW[seg].cls) { if (c === cls) break; x += p[c]; }
+  return { seg, x: x + within * p[cls] };
+}
+/** runs a ball and wicket chance for a batter against a bowler, as things stand */
+export function matchup(match, stk, j) {
+  const p = match.probs(stk, j);
+  return p ? expected(match.P, p) : null;
+}
+
+// ---------------------------------------------------------------- the numbers behind the charts
+/** runs after each over of every innings: [{ k, side, pts: [{ o, s, w }], wk: [{ o, s }] }] */
+export function worms(match) {
+  return match.innings.filter((I) => !I.sup).map((I) => {
+    const pts = [{ o: 0, s: 0, w: 0 }];
+    for (const ov of I.overs) pts.push({ o: ov.part ? ov.o + Math.max(1, I.legal - ov.o * 6) / 6 : ov.o + 1, s: ov.s, w: ov.k });
+    if (I === match.cur && I.lio > 0) pts.push({ o: I.o + I.lio / 6, s: I.score, w: I.wk });
+    return { k: I.k, side: I.bat, pts, wk: I.fow.map(([score, , legal]) => ({ o: legal / 6, s: score })) };
+  });
+}
+/** runs and wickets over by over: [{ k, side, bars: [{ o, r, w }] }] */
+export function manhattan(match) {
+  return match.innings.filter((I) => !I.sup).map((I) => ({ k: I.k, side: I.bat, bars: I.overs.map((ov) => ({ o: ov.o + 1, r: ov.r, w: ov.w, part: ov.part })) }));
+}
+/** every stand of an innings: [{ wk, runs, balls, a, b, open }] */
+export function stands(D, match, I) {
+  const out = [];
+  let ps = 0, pl = 0;
+  const pair = [I.order[0], I.order[1]];
+  let nxt = 2;
+  for (const [score, wk, legal, victim] of I.fow) {
+    out.push({ wk, runs: score - ps, balls: legal - pl, a: shortName(D, match, I.bat, pair[0]), b: pair[1] == null ? '' : shortName(D, match, I.bat, pair[1]), open: false });
+    ps = score; pl = legal;
+    const at = pair.indexOf(victim);
+    if (nxt < I.order.length && I.batted[I.order[nxt]]) pair[at < 0 ? 0 : at] = I.order[nxt];
+    else pair[at < 0 ? 0 : at] = null;
+    nxt++;
+  }
+  if (I.wk < I.allOut && pair[0] != null && pair[1] != null) out.push({ wk: I.wk + 1, runs: I.score - ps, balls: I.legal - pl, a: shortName(D, match, I.bat, pair[0]), b: shortName(D, match, I.bat, pair[1]), open: !I.end });
+  return out;
+}
+
+/** the hidden draws of the day in plain numbers (for the X-ray and the end of the match) */
+export function hidden(match) {
+  const P = match.P, sh = match.sh;
+  if (!sh) return null;
+  if (P.isT20) {
+    const sd = Math.sqrt(P.shockSd * P.shockSd + P.shockInnSd * P.shockInnSd) || 1;
+    return { kind: 't20', match: sh.m, inn: sh.i.slice(), sd, z: sh.i.map((x) => x / sd), zMatch: P.shockSd ? sh.m / P.shockSd : 0 };
+  }
+  const inn = match.innings.filter((I) => !I.sup).map((I) => ({ k: I.k, side: I.bat, er: I.er, ew: I.ew }));
+  return { kind: 'intl', zr: sh.zr, zw: sh.zw, sides: sh.zs, inn, avail: P.isTest ? match.avail : null };
+}
+/** what a hidden draw is worth on the next ball: runs a ball and wicket chance with it, and without */
+export function dayEffect(match) {
+  const I = match.cur, P = match.P;
+  if (!I || I.end || I.stk < 0 || I.bowler < 0) return null;
+  const lg = match.logits(I, I.stk, I.bowler, I.ovAdd, new Float64Array(NC)), a = new Float64Array(NC), b = new Float64Array(NC);
+  const sm = (v, out) => { let mx = -1e9, t = 0; for (let c = 0; c < NC; c++) if (v[c] > mx) mx = v[c]; for (let c = 0; c < NC; c++) { out[c] = Math.exp(v[c] - mx); t += out[c]; } for (let c = 0; c < NC; c++) out[c] /= t; return out; };
+  sm(lg, a);
+  const off = new Float64Array(NC);
+  for (let c = 0; c < NC; c++) off[c] = lg[c] - (P.isT20 ? (I.shockOn ? I.zs * P.shockDir[c] : 0) : I.shock[c]);
+  if (I.free && !P.isTest) off[WICKET] = -50;
+  sm(off, b);
+  const withIt = expected(P, a), without = expected(P, b);
+  return { runs: withIt.runs - without.runs, wicket: withIt.wicket - without.wicket, withIt, without };
+}
+void other;

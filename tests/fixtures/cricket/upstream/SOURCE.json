@@ -1,0 +1,14 @@
+{
+  "source": "soldoutbudokan/BeatingAnything",
+  "commit": "b3c8b5ff0a1ad54751c619c64d816d1fc35b0baa",
+  "engines": {
+    "ipl-sim.cjs": {
+      "from": "docs/models/ipl/sim.js",
+      "sha256": "204e96c867b34e538bdc98117df89919a035db5986f4bd3f5a55848a06e8d9ef"
+    },
+    "cricket-sim.cjs": {
+      "from": "docs/models/cricket/sim.js",
+      "sha256": "0b37bcf21d930172166a344d92fc365be3bc4e05ae003413428db73e972c438d"
+    }
+  }
+}
