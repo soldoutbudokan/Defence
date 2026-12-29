@@ -1,7 +1,7 @@
 {
   // The breaking-news checker. See docs/alerts.md.
   "name": "defence-alerts",
-  "main": "src/index.mjs",
+  "main": "src/worker.mjs",
   "compatibility_date": "2026-12-01",
   "triggers": { "crons": ["* * * * *"] },
   "ai": { "binding": "AI" },

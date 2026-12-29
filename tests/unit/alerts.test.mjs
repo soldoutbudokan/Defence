@@ -53,7 +53,7 @@ function world({ score = () => 0, confirm = () => true, aiDown = false } = {}) {
       const q = JSON.parse(messages[1].content); asked.push({ model, q });
       if (q.headlines) return { response: JSON.stringify({ scores: q.headlines.map((h) => ({ n: h.n, score: score(h.headline, h) })) }) };
       const yes = confirm(q.headline, q);
-      return { choices: [{ message: { content: 'Sure: ' + JSON.stringify({ new_event: yes, already_happened: yes, alert: yes }) } }] };
+      return { choices: [{ message: { content: 'Sure: ' + JSON.stringify({ why: 'x', alert: yes }) } }] };
     } },
   };
   return w;
