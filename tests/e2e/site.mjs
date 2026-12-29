@@ -62,6 +62,22 @@ test('loads under the policy, asks nothing of other sites, and opens offline', a
   assert.deepEqual(outside, []); assert.deepEqual(errors, []);
 });
 
+test('Rikken plays offline, with its AI running under the policy', async (b) => {
+  const { ctx, page, errors, outside } = await open(b);
+  await page.getByRole('button', { name: 'Use defaults' }).click();
+  await page.locator('.frame').waitFor();
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await until(() => page.evaluate(async () => { for (const k of await caches.keys()) if ((await (await caches.open(k)).keys()).some((r) => r.url.endsWith('brain.bin'))) return true; return false; }), 'the AI stored', 15000);
+  await ctx.setOffline(true);
+  await page.reload();
+  await page.getByRole('button', { name: 'Train', exact: true }).first().click();
+  await page.locator('.rk-door').click();
+  // The hint is the AI's own answer, so it only shows if the worker ran the engine offline.
+  await page.getByRole('button', { name: 'Show the best bid' }).click({ timeout: 20000 });
+  await until(async () => /^(Bid|Pass)/.test(await page.locator('.rk-says').textContent()), 'the AI answered', 15000);
+  assert.deepEqual(outside, []); assert.deepEqual(errors, []);
+});
+
 test('French is spoken from recordings, online and off, and nothing plays the browser voice', async (b) => {
   const { ctx, page, errors, outside } = await open(b);
   const spy = () => {
