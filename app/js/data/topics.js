@@ -14,13 +14,15 @@ export const TOPICS = [
   { id: 'games', label: 'Games & simulation', hint: 'game design, simulation methods, poker and game theory', not: 'console wars, release rumours' },
   { id: 'security', label: 'Security', hint: 'incident write-ups, vulnerabilities that affect you, practical defence', not: 'vendor FUD' },
   { id: 'startups', label: 'Building companies', hint: 'operator write-ups with numbers, pricing, distribution', not: 'founder worship, hustle threads' },
+  { id: 'news', label: 'World & Canadian news', hint: 'the few events of the day with lasting consequences, from AP, CBC, CNBC, BBC, NPR and the like: elections, wars, courts, disasters, rates, big company news', not: 'celebrity, crime of the day, reaction pieces, politics as team sport, live blogs, opinion' },
   { id: 'history', label: 'History & ideas', hint: 'well-sourced long reads, primary documents', not: 'this-day-in-history trivia' },
 ];
 
-export const DEFAULT_TOPICS = ['ai', 'forecasting', 'science', 'software'];
+export const DEFAULT_TOPICS = ['ai', 'forecasting', 'science', 'software', 'news'];
 
 // Starting suggestions only. The list you actually pick is saved privately.
 export const SUGGESTED_ACCOUNTS = [
+  { handle: 'gwern', why: 'AI and statistics; also read on Hacker News, LessWrong and Reddit' },
   { handle: 'karpathy', why: 'AI research and teaching' },
   { handle: 'simonw', why: 'hands-on LLM tooling notes' },
   { handle: 'emollick', why: 'AI at work, with studies' },

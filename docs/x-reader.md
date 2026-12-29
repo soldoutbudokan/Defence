@@ -1,109 +1,67 @@
 # Reading your X accounts (no API, no cost)
 
-Twice a day a small job opens X in a real browser, logged in as your burner account,
-looks at each account on your list the way you would (posts, replies, the threads
-behind them, the links they share) and saves what it saw. A Claude session then turns
-that into the digest and, when something is worth it, feed cards.
+The Defence browser extension reads the accounts on your list from **your own computer**,
+in the browser where your burner is signed in to X. X refuses the machines GitHub runs
+on (it answered 403 to every page on 28 December 2026), so a job in the cloud cannot do
+this part. Everything else in Defence keeps running in the cloud.
 
-It runs in **your own private GitHub repository**, so the cookies, the account list
-and everything that was read stay private. GitHub's free allowance for private
-repositories (2,000 minutes a month) covers it several times over: a run takes about
-four to six minutes, twice a day.
+## What it does
 
-> This has not been run against X from the build environment, which cannot reach
-> x.com. The parser is tested against hand-built copies of X's response format, and
-> the logged-out and rate-limit detection against a fake browser. Expect to fix a
-> selector or two on the first real run; the job reports what it could not read
-> rather than failing silently.
+- At most twice in 22 hours, whenever the browser happens to be open, it opens one tab
+  in the background, reads about 250 posts of X's home page, then every post and
+  reply of each account back to its last read (30 hours the first time), opens its threads
+  and what its replies answer, and closes the tab. Allow twenty to forty minutes for nine
+  accounts. You can keep using the browser, and closing the tab stops the read.
+- **Your computer can be off.** The next time the browser is open it goes back to each
+  account's last good read, up to 30 days. A very busy account may have posted more than X
+  shows in one go; the extension says so when that happens.
+- It saves the posts to your private repository (`scans/`), and your phone gets them
+  through the app's normal sync. A small job in the cloud then opens the links the
+  accounts shared, and the next feed refresh writes the digest and picks from your X home
+  page.
+- It never likes, posts, follows or types anything. If X asks for a login, refuses a page
+  or asks it to slow down, it stops and says so. It does not try to get past a refusal.
 
-## What you need
+> This has been tested in a real Chromium against a stand-in for X, never against x.com
+> itself. X may have details the stand-in does not; if a read comes back empty, that is
+> the likely reason.
 
-- the burner X account, logged in, in a desktop browser
-- a GitHub account
+## Turn it on (Chrome, Edge, Brave or Arc on a computer)
 
-## 1. Create the private data repository
+1. Install the extension: `docs/extension.md`. If you already have it, replace the folder
+   with the new one and press the reload arrow on its card.
+2. On the extension's page press **Open X to sign in** and sign in **with your burner**. (It
+   pauses the redirects for ten minutes, so X's pages load while you do.) The reader uses whichever
+   account is signed in. If your main account lives in this browser, make a separate
+   browser profile for the burner and install the extension there.
+3. Open the extension's options. Under **Read my X accounts into Defence** the repository
+   is filled in for you. For the key, open Defence on that computer, go to Settings and press
+   **Copy key**, next to "Add another device". Paste it and press **Connect and turn on**.
+4. Press **Read now** for the first read. After that it reads by itself.
 
-Create a new repository, **Private**, named for example `defence-data`. Add two files:
+The key stays in the extension's own storage, where X's pages cannot reach it, and is
+sent only to GitHub. The extension refuses a repository that is not private.
 
-`accounts.json` (the handles, without `@`; after the first digest the app's list takes over, see the end of this page):
+X's terms do not allow automated reading, from any machine, and accounts used this way
+can be limited or suspended. That is why this is for a burner, and why the volume is low.
 
-```json
-["handle_one", "handle_two"]
-```
+## If something is wrong
 
-`.github/workflows/scan.yml`: copy it from `pipeline/x/data-repo/scan.yml` in this
-repository, then set the two values at the top of the copy, under `env:`:
-
-- `CODE_REPO`: where the code lives, as `owner/name`. The file ships with the
-  placeholder `OWNER/REPO` on purpose, so that no account name is published in this
-  repository and so that the workflow cannot silently run someone else's copy.
-  Replace it with the repository you are reading this in (or your fork).
-- `CODE_SHA`: the full 40-character commit SHA of the code to run. Open the
-  repository's commit list, pick the commit you have looked at, and copy its SHA.
-
-The workflow refuses to start until both are set, and it accepts only a full SHA,
-never a branch or tag. The reason: the scan runs with your cookies in its
-environment, so it should run exactly the code you chose, not whatever was pushed
-last. **To update later**, read what changed in `pipeline/` since your pinned commit,
-then replace `CODE_SHA` with the new SHA and commit. The file's header repeats these
-steps. The browser automation library is pinned the same way (`PLAYWRIGHT_VERSION`,
-an exact version that matches the one named in `pipeline/x/scan.mjs`); change it only
-together with `CODE_SHA`.
-
-## 2. Add the two cookies as secrets
-
-1. In the browser where the burner is logged in, open `x.com`, then DevTools →
-   Application (Chrome) or Storage (Firefox) → Cookies → `https://x.com`.
-2. Copy the values of `auth_token` and `ct0`.
-3. In the private repository: Settings → Secrets and variables → Actions → New
-   repository secret. Add `X_AUTH_TOKEN` and `X_CT0`.
-
-Treat these like a password: anyone holding them is logged in as the burner. They are
-only ever read from the environment by `pipeline/x/scan.mjs`, never printed, and the
-job's log contains counts and status words only, no handles or post text.
-
-The cookies last months but not forever. The scan tells three situations apart, and
-the digest reports each in words:
-
-| scan result | what happened | what you see in the app | what to do |
-| --- | --- | --- | --- |
-| `status: auth` | A login wall, a refused request, or X served the page as if nobody were logged in (guest requests, a login prompt in the page, or the login cookie gone) | "The X reader needs new cookies." | Repeat step 2 with fresh cookie values |
-| `status: rate-limited` | X answered "too many requests". The scan waited once (30 seconds to 5 minutes), tried that account once more, then stopped | "X rate-limited the reader…" with whatever was read | Nothing; it tries again at the next scan. If it happens every time, scan fewer accounts |
-| `auth: unknown` and no posts at all | The pages loaded but nothing showed the reader was logged in | "…could not confirm it was logged in; it may need new cookies." | Check the burner account in a browser; replace the cookies if it is logged out |
-
-A logged-out reader is never reported as "nothing today". The scan never tries to log
-in with a password, and it never retries in a loop.
-
-## 3. Run it once by hand
-
-Actions → **scan** → Run workflow. When it finishes, `scans/latest.json` appears in the
-private repository. After that it runs by itself at about 11:23 and 23:23 UTC.
-
-## 4. Let the digest session read it
-
-The digest is written by a scheduled Claude session (see `docs/feed-agent.md`), which
-needs to be able to read the private data repository. Add that repository to the Claude
-environment the schedule runs in. The session reads `scans/latest.json` and
-`scans/previous.json`, runs `pipeline/x/brief.mjs` to line up what is new and which
-accounts overlap, and writes the digest to the app's private store.
-
-## How careful it is
-
-- one logged-in browser session, one account page at a time, 15 to 40 seconds apart
-- reads what the web app itself loads; no API keys, no scraping service
-- at most 12 accounts, two page loads each, up to three threads opened per account
-- stops at the first sign of a login wall, a challenge page or a logged-out page
-- on a rate limit: one wait, one retry of that account, then stops for this run
-- linked pages are fetched without cookies, only from public addresses, and the
-  address is checked again at the moment of connecting
-- twice a day, well below what a person scrolling does
-
-X's terms do not allow automated access, and accounts used this way can be limited or
-suspended. That is why this uses a burner and why the volume is kept low.
+| the extension says | what to do |
+| --- | --- |
+| X asked for a login | Sign in to X with the burner in that browser, then Read now |
+| X refused a page (403) | Nothing; it stopped. If it happens every time, switch the reader off |
+| X asked it to slow down | Nothing; it reads the rest next time |
+| The reader's tab was closed | Nothing; the accounts it missed are caught up next time |
+| Read 0 of N accounts | X has probably changed its pages; the reader needs an update |
 
 ## Changing the list
 
-Add, remove or mute accounts in the app. After each digest the Claude session copies
-the app's list (without muted accounts) into `accounts.json` in the private repository,
-so the next scan follows it. A change therefore takes effect one scan later; edit
-`accounts.json` by hand if you want it sooner.
+Add, remove or mute accounts in the app's settings. The next read uses the new list.
+
+## The older reader on GitHub
+
+`pipeline/x/scan.mjs` and `pipeline/x/data-repo/scan.yml` do the same from a GitHub
+workflow with the burner's cookies in the private repository's secrets. X refused it, so
+it has no schedule and is kept only to run by hand. The two secrets (`X_AUTH_TOKEN`,
+`X_CT0`) are not used by the extension and can be deleted.

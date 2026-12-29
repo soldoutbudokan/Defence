@@ -5,7 +5,7 @@ short drills in between, and a hard stop.
 
 - **The feed.** One card per swipe. Each card gives the point in a sentence or two, why
   it is worth the time, the source, and how sure we are. Swipe
-  right for *alpha*, left for *slop*; the ratings change what is picked and shown next.
+  up for the next one and down to go back, right for *alpha*, left for *slop*; the ratings change what is picked and shown next.
   The deck is finite: it ends, says when the next cards arrive, and says so when
   nothing good came in.
 - **Your accounts.** A handful of X accounts read in depth twice a day (threads,
@@ -16,6 +16,8 @@ short drills in between, and a hard stop.
   quick brain games. Difficulty adapts to hold you at roughly five right in six.
   Drills ride along with cards (one for every two); a refresh with no new cards
   brings no new drills either, apart from one warm-up round on the day's first visit.
+- **Rikken.** The four-player Dutch trick game against three AI players that learned by
+  self-play and never see your cards. How it works: `tools/rikken/README.md`.
 - **Lock in.** Time is counted across the whole day. At your limit it tells you to
   stop, and gets blunter and more effortful to dismiss each time you ignore it.
 - **Interception.** A browser extension and an iPhone Shortcut send X's home feed
@@ -35,28 +37,31 @@ extension/   browser extension that redirects X's feeds
 pipeline/    scripts the feed agent runs: harvest, validate, schedule; the X reader
 agent/       the feed agent's instructions
 docs/        setup guides
+tools/voice/ makes the French recordings (see its README)
 tests/       unit tests (node --test) and browser tests (Playwright)
 tools/       the dev server; the script that copies the cricket models' data in
 ```
 
-The app is a static page. It runs in two ways:
+The app is a static page. It runs in two ways, from the same files:
 
-1. **As a private Claude artifact** (how it is meant to be used). The artifact's
-   private database holds everything personal: settings, account list, ratings,
-   progress, time totals and facts. It syncs between phone and desktop. The feed agent
-   is a scheduled Claude session that reads the web, writes cards into that database
-   and reads the ratings back.
-   The artifact is the contents of `app/`, published as files by a Claude session
-   that has the artifact tools (ask it to "republish `app/` to my Defence artifact"
-   after changing the code). It declares three capabilities: a private database with
-   owner-only rules for every collection, text-to-speech for French, and the full
-   viewport.
-2. **Standalone**, from any static file server, storing everything in the browser.
-   Useful for trying it and for development: `npm run dev`.
+1. **As a website** on GitHub Pages, installable on a phone's home screen and usable
+   offline. The site is public and holds only code. Everything personal is kept in a
+   private repository of your own (`defence-data`), which the app reads and writes with
+   a GitHub key you paste once per device. `docs/website.md` has the steps. Every push
+   to `main` tests, builds (`npm run build`) and publishes it.
+2. **As a private Claude artifact**, where the artifact's own private database does that
+   job and no key is needed. A Claude session with the artifact tools publishes `app/`
+   to it.
+
+The two keep separate stores. Until a key is pasted, the website keeps everything in
+the browser and shows drills only, because the cards arrive through the private repository.
+
+The feed agent is a scheduled Claude session that reads the web, writes cards into the
+store and reads your ratings back.
 
 **Nothing personal is in this repository.** It holds code and generic defaults only.
-Topics, accounts, ratings, statistics and facts live in the private store; X cookies
-live in a private repository's secrets (see `docs/x-reader.md`).
+Topics, accounts, ratings, statistics and facts live in the private store; X
+is read by the extension in your own browser (see `docs/x-reader.md`).
 
 ## The feed agent
 
@@ -101,7 +106,7 @@ A run that finds nothing good stores nothing, and the app says so.
 
 | Step | Guide |
 | --- | --- |
-| Use the app | open your private artifact link; the first run takes two minutes |
+| Put the website on your phone | `docs/website.md` |
 | Import RemNote cards | `docs/remnote.md` |
 | Browser extension | `docs/extension.md` |
 | iPhone Shortcut | `docs/iphone-shortcut.md` |
@@ -114,6 +119,7 @@ A run that finds nothing good stores nothing, and the app says so.
 ```
 npm install        # only a dev dependency used by one test
 npm run dev        # http://localhost:5173
+npm run build      # the publishable site, in dist/
 npm test           # unit tests
 npm run e2e        # browser tests (needs Playwright's Chromium)
 ```

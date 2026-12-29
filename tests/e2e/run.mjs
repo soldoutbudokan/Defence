@@ -2,12 +2,14 @@
 // Each test opens a fresh browser context with its own storage and clock.
 import assert from 'node:assert/strict';
 import * as H from './helpers.mjs';
+import * as R from '../../app/js/core/rikken.js';
+import { mulberry32 } from '../../app/js/core/rng.js';
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 const T0 = new Date('2026-03-10T14:03:00').getTime();           // a Tuesday afternoon, local time
 const MIN = 60000;
-const plain = { onboarded: true, srs: { on: false }, french: { on: false }, count: { on: false }, games: { on: false }, _u: 1 };
+const plain = { onboarded: true, topics: ['ai', 'forecasting', 'software', 'science', 'markets', 'health'], srs: { on: false }, french: { on: false }, count: { on: false }, games: { on: false }, _u: 1 };
 const feedOnly = (n, base = T0) => ({ 'state/profile': plain, ...H.fixtureCards(n, base) });
 
 // Simulates someone actively using the page for `min` minutes of fake time.
@@ -18,6 +20,20 @@ const ratings = (page) => page.evaluate(() => Object.fromEntries(window.__defenc
 const day = (page) => page.evaluate(() => { const l = window.__defenceStore.list('days'); l.sort((a, b) => (a[0] < b[0] ? 1 : -1)); return l[0]?.[1]; });
 const topTitle = (page) => page.locator('.slot.top .feed h2, .slot.top .end h2').first().textContent();
 const settle = (page, ms = 450) => page.clock.runFor(ms);
+
+test('light by default on a dark device, and a dark choice is there from the first paint', async (b) => {
+  const { page } = await H.open(b, { seed: H.ONBOARDED, device: { ...H.IPHONE, colorScheme: 'dark' } });
+  const desk = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--desk').trim());
+  assert.equal(await desk(), '#ffffff');
+  await page.locator('.tabs .tab').last().click();
+  await page.getByRole('button', { name: 'Dark', exact: true }).click();
+  await page.waitForFunction(() => document.documentElement.dataset.look === 'dark');
+  assert.equal(await desk(), '#0b0d14');
+  assert.equal(await page.locator('meta[name="theme-color"]').getAttribute('content'), '#0b0d14');
+  await page.route('**/main.js', (r) => r.abort());
+  await page.reload();
+  assert.equal(await desk(), '#0b0d14', 'dark before the app itself has loaded');
+});
 
 test('first run: defaults get you to a working deck in one tap', async (b) => {
   const { page, errors } = await H.open(b, { seed: H.fixtureCards(3, T0), clock: T0 });
@@ -68,6 +84,64 @@ test('swipes rate cards: right alpha, left slop, up skip', async (b) => {
   assert.deepEqual(errors, []);
 });
 
+test('swipe down brings a skipped card back; a rated one stays gone', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(4), clock: T0 });
+  const first = await topTitle(page);
+  await H.swipe(page, 'down', { ms: 0 }); await settle(page);
+  assert.equal(await topTitle(page), first, 'nothing above the first card');
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  const second = await topTitle(page);
+  assert.notEqual(second, first);
+  await H.swipe(page, 'down', { ms: 0 }); await settle(page);
+  assert.equal(await topTitle(page), first);
+  assert.deepEqual(await ratings(page), {}, 'going back takes the skip back');
+  assert.equal((await day(page)).feedSeen, 0);
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  assert.equal(await topTitle(page), second);
+  await H.swipe(page, 'down', { ms: 0 }); await settle(page);
+  assert.equal(await topTitle(page), second, 'an alpha card does not come back by accident');
+  assert.deepEqual(await ratings(page), { fx00: 'alpha' });
+});
+
+test('looking at another tab does not lose your place, and a skip is not a day kept', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(5), clock: T0 });
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  assert.equal(await page.evaluate(() => (window.__defenceStore.get('state/progress')?.streak?.n) || 0), 0, 'passing over a card does not start a streak');
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  assert.equal(await page.evaluate(() => window.__defenceStore.get('state/progress').streak.n), 1);
+  const here = await topTitle(page), segs = () => page.evaluate(() => [...document.querySelectorAll('.seg')].map((e) => e.className).join('|')), before = await segs();
+  await page.getByRole('button', { name: 'Train', exact: true }).first().click(); await page.clock.runFor(300);
+  await page.getByRole('button', { name: 'Feed' }).first().click(); await page.clock.runFor(300);
+  assert.equal(await topTitle(page), here); assert.equal(await segs(), before);
+  await H.swipe(page, 'left', { ms: 0 }); await settle(page);
+  assert.notEqual(await topTitle(page), here);
+});
+
+test('a card caught on its way back carries on from where it is', async (b) => {
+  const { page } = await H.open(b, { seed: { ...feedOnly(3), ...H.fixtureCards(3) } });
+  const cdp = await page.context().newCDPSession(page);
+  const t = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const x = () => page.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('.slot.top')).transform).m41);
+  const slow = () => page.evaluate(() => document.querySelector('.slot.top').getAnimations().forEach((a) => { a.pause(); a.currentTime = 60; }));
+  await t('touchStart', 150, 300); for (let i = 1; i <= 8; i++) { await t('touchMove', 150 + i * 13, 300); await page.waitForTimeout(12); }
+  await page.waitForTimeout(150); await t('touchMove', 254, 300); await t('touchEnd'); await slow();
+  assert.deepEqual(await ratings(page), {}, 'held still, then let go: not a flick');
+  const held = await x(); assert.ok(held > 40, 'still well out: ' + held);
+  await t('touchStart', 200, 300); await t('touchMove', 212, 300); await page.waitForTimeout(30);
+  const now = await x(); assert.ok(Math.abs(now - held) < 12, `jumped from ${held} to ${now}`);
+  await t('touchEnd');
+});
+
+test('a double tap marks alpha once; one tap does nothing', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(3), clock: T0 });
+  const box = await page.locator('.stage').boundingBox();
+  const x = box.x + box.width / 2, y = box.y + 120;
+  await page.touchscreen.tap(x, y); await settle(page, 900);
+  assert.deepEqual(await ratings(page), {});
+  await page.touchscreen.tap(x, y); await page.clock.runFor(120); await page.touchscreen.tap(x, y); await settle(page);
+  assert.deepEqual(await ratings(page), { fx00: 'alpha' });
+});
+
 test('a short drag springs back and rates nothing', async (b) => {
   const { page } = await H.open(b, { seed: feedOnly(2), clock: T0 });
   const box = await page.locator('.stage').boundingBox();
@@ -112,7 +186,7 @@ test('the deck ends: caught-up card, no countdown to nothing, and nothing more t
   await end.waitFor();
   assert.match(await end.locator('h2').textContent(), /caught up/i);
   assert.equal(await end.locator('.next .t').count(), 0, 'nothing is queued, so no clock counts down to nothing');
-  assert.match(await end.locator('.next').textContent(), /Nothing is waiting/);
+  assert.match(await end.locator('.next').textContent(), /New cards appear here when there is something worth showing/);
   await H.swipe(page, 'up', { ms: 0 }); await settle(page);
   assert.equal(await end.count(), 1, 'still the end card');
   assert.equal(Object.keys(await ratings(page)).length, 2);
@@ -302,7 +376,7 @@ test('drills: wrong and right answers are scored, levels move, and no drill roun
   const { page, errors } = await H.open(b, { seed, clock: T0 });
   await H.swipe(page, 'up', { ms: 0 }); await settle(page); await H.swipe(page, 'up', { ms: 0 }); await settle(page);
   await page.locator('.slot.top .drill').waitFor();
-  assert.match(await page.locator('.slot.top .drill-head .name').textContent(), /Mental Math/);
+  assert.match(await page.locator('.slot.top .drill-head .name').textContent(), /Mental math/);
   // Answer every question in the round; get the first one wrong on purpose.
   let n = 0;
   while (await page.locator('.slot.top .numpad').count() && n < 8) {
@@ -358,7 +432,7 @@ test('facts: pasted cards import, come up for review, and reschedule', async (b)
   await page.getByRole('button', { name: 'Add pasted cards' }).click();
   await page.clock.runFor(800);
   assert.equal(await page.evaluate(() => window.__defenceStore.list('srsFacts').reduce((n, [, d]) => n + Object.keys(d.facts).length, 0)), 4, '`::` makes a card in each direction, as in RemNote');
-  await page.getByRole('button', { name: 'Deck' }).first().click(); await page.clock.runFor(300);
+  await page.getByRole('button', { name: 'Feed' }).first().click(); await page.clock.runFor(300);
   await page.locator('.slot.top .drill').waitFor();
   for (let i = 0; i < 4; i++) {
     await page.keyboard.press(' '); await page.clock.runFor(300);
@@ -371,19 +445,363 @@ test('facts: pasted cards import, come up for review, and reschedule', async (b)
   assert.deepEqual(errors, []);
 });
 
-test('accounts: add, mute and remove in settings; digest lines link to posts', async (b) => {
-  const today = '2026-03-10';
-  const seed = { 'state/profile': { ...plain, accounts: [{ handle: 'alice' }, { handle: 'bob' }] },
-    ['digests/' + today]: { date: today, generatedAt: T0 - 3600e3, status: 'ok', whatsNew: 'Bob followed up on yesterday with numbers.', clusters: [{ topic: 'Both on the same benchmark result', accounts: ['alice', 'bob'] }],
-      accounts: [{ handle: 'alice', read: 9, lines: [{ text: 'Posted a worked example of the method.', url: 'https://x.com/alice/status/123', isNew: true }, { text: 'Bad link line.', url: 'javascript:alert(1)' }] }, { handle: 'bob', read: 4, lines: [] }] } };
+// ---- each drill, played from what is on the screen and marked by hand
+const TAG = (r) => (/^[2-6]$/.test(r) ? 1 : /^[789]$/.test(r) ? 0 : -1);
+const DRILLS = { ...plain, count: { on: true, unlocked: 5 }, french: { on: true, level: 'A1' }, games: { on: true }, srs: { on: true } };
+async function train(b, tile, extra = {}) {
+  const o = await H.open(b, { seed: { 'state/profile': DRILLS, ...extra }, clock: T0 });
+  await o.page.getByRole('button', { name: 'Train', exact: true }).first().click();
+  await o.page.locator('.train-tile, .node-row', { hasText: tile }).first().click();
+  await o.page.locator('.session .drill').waitFor();
+  return o;
+}
+const verdict = async (page) => { await page.clock.runFor(60); return /\bok\b/.test(await page.locator('.verdict').getAttribute('class')) ? 'ok' : 'no'; };
+const typeNum = async (page, n) => { await page.keyboard.type(String(n)); await page.keyboard.press('Enter'); };
+
+test('running count: the count of the cards dealt is right, one off is wrong', async (b) => {
+  for (const off of [0, 1]) {
+    const { page, ctx } = await train(b, 'Running count');
+    await page.getByRole('button', { name: /Deal/ }).click();
+    let sum = 0, last = '';
+    for (let t = 0; t < 400 && !(await page.locator('.numpad').count()); t++) {
+      const at = await page.locator('.felt .tag').first().textContent().catch(() => last);
+      if (at !== last) { last = at; for (const c of await page.locator('.felt .pc').evaluateAll((xs) => xs.map((x) => x.getAttribute('aria-label')))) sum += TAG(c.split(' of ')[0]); }
+      await page.clock.runFor(100);
+    }
+    await typeNum(page, sum + off);
+    assert.equal(await verdict(page), off ? 'no' : 'ok', `counted ${sum}, answered ${sum + off}`);
+    await ctx.close();
+  }
+});
+
+test('article sentence: right and wrong answers are marked, with the source to open', async (b) => {
+  const { PRESS, SOURCES } = await import('../../app/js/data/press.js');
+  for (const [right, level] of [[true, 'A1'], [false, 'B1'], [false, 'B2'], [false, 'B2']]) {
+    const { page, ctx, errors } = await train(b, 'From articles', { 'state/profile': { ...DRILLS, french: { on: true, level } } });
+    const shown = await page.locator('.board .read').evaluate((el) => [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('|'));
+    const flat = (x) => x.replace(/\u2019/g, "'").replace(/\|/g, '');
+    const it = PRESS.find((p) => flat(shown) === p.before + p.after);
+    assert.ok(it, shown);
+    const word = right ? it.gap : it.wrong[0];
+    await page.locator('.opt').filter({ hasText: new RegExp('^\\d' + word.replace("'", '.') + '$') }).click();
+    assert.equal(await verdict(page), right ? 'ok' : 'no');
+    assert.equal(flat(await page.locator('.board .read').textContent()), it.fr);
+    assert.equal(await page.locator('.verdict a').getAttribute('href'), SOURCES[it.src].url);
+    await page.clock.runFor(5000);
+    assert.equal(await page.locator('.verdict a').count(), 1, 'it waits to be read');
+    await new Promise((r) => setTimeout(r, 500));
+    if (process.env.SHOT) await page.screenshot({ path: `/tmp/w/press-${right}-${it.id}.png` });
+    for (const el of ['.verdict a', '.verdict button', '.board .read', '.opt >> nth=0']) {
+      const box = await page.locator(el).first().boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height <= page.viewportSize().height, `${el} is on the screen`);
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test('deck countdown: the right count passes inside the time and fails over it', async (b) => {
+  for (const [perCard, want] of [[400, 'ok'], [1600, 'no']]) {
+    const { page, ctx } = await train(b, 'Deck countdown');
+    let sum = 0;
+    const n = Number((await page.locator('.felt .tag').first().textContent()).split('/')[1]);
+    for (let i = 0; i < n; i++) {
+      await page.keyboard.press(' '); await page.clock.runFor(perCard);
+      sum += TAG((await page.locator('.felt .pc').getAttribute('aria-label')).split(' of ')[0]);
+    }
+    await page.keyboard.press(' ');
+    await page.locator('.numpad').waitFor();
+    await typeNum(page, sum);
+    assert.equal(await verdict(page), want, `${n} cards at ${perCard} ms`);
+    if (want === 'no') assert.match(await page.locator('.verdict').textContent(), /Right count, but/);
+    await ctx.close();
+  }
+});
+
+test('mental math: running out of time counts as a miss', async (b) => {
+  const { page } = await train(b, 'Mental math');
+  await page.locator('.numpad').waitFor();
+  await page.clock.runFor(60000);
+  assert.equal(await verdict(page), 'no');
+  assert.equal((await day(page)).gamesRight, 0);
+});
+
+test('reflexes: the time shown is the time taken', async (b) => {
+  const { page } = await train(b, 'Reflex', { 'state/progress': { xp: 0, skills: {}, _u: 1 } });
+  const pad = page.locator('.reflex');
+  if (!/green/.test(await pad.textContent())) return;            // the other kind of round
+  await pad.click();
+  let taps = 0;
+  for (let i = 0; i < 600 && !/median|Target/.test(await page.locator('.session').textContent()); i++) {
+    if (await page.locator('.reflex.go').count()) { await page.clock.runFor(300); await pad.dispatchEvent('pointerdown'); taps++; }
+    await page.clock.runFor(50);
+  }
+  assert.ok(taps > 0);
+  const ms = Number((await page.locator('.session .big').textContent()).match(/(\d+) ms/)?.[1]);
+  assert.ok(ms >= 290 && ms <= 420, `tapped after about 300 ms, shown ${ms}`);
+});
+
+test('Nim: the piles as labelled on screen are the piles the answer is about', async (b) => {
+  let played = 0;
+  for (let go = 0; go < 6 && !played; go++) {
+    const { page, ctx } = await train(b, 'Best move');
+    if (await page.locator('.pile').count()) {
+      const piles = Object.fromEntries(await page.locator('.pile').evaluateAll((xs) => xs.map((x) => [x.querySelector('small').textContent, x.querySelectorAll('i').length])));
+      const opts = await page.locator('.opts .opt').evaluateAll((xs) => xs.map((x) => x.lastChild.textContent));
+      const wins = opts.map((o) => { const [, take, from] = o.match(/(\d+) from (\w)/); const left = { ...piles, [from]: piles[from] - take }; return Object.values(left).reduce((a, n) => a ^ n, 0) === 0; });
+      assert.equal(wins.filter(Boolean).length, 1, JSON.stringify({ piles, opts }));
+      await page.keyboard.press(String(wins.indexOf(true) + 1));
+      assert.equal(await verdict(page), 'ok'); played++;
+    }
+    await ctx.close();
+  }
+  assert.ok(played, 'a Nim round came up');
+});
+
+test('a strategy miss is remembered, and the question stays on screen beside the answer', async (b) => {
+  const { page } = await train(b, 'Basic strategy');
+  const n = await page.locator('.moves .opt').count();
+  let missed = false;
+  for (let i = 0; i < 8 && !missed; i++) {
+    await page.keyboard.press(String((i % n) + 1));
+    missed = (await verdict(page)) === 'no';
+    if (!missed) { await page.clock.runFor(8000); if (!(await page.locator('.moves').count())) break; }
+  }
+  if (!missed) return;
+  assert.equal(Object.keys((await H.state(page, 'state/progress')).weakBj).length, 1);
+  await page.clock.runFor(400);
+  const hand = await page.locator('.felt .hand').last().boundingBox(), body = await page.locator('.drill-body').boundingBox();
+  assert.ok(hand.y >= body.y - 1, 'the hand has not scrolled away');
+});
+
+test('after a miss on the number pad the question is still in view', async (b) => {
+  const { page } = await train(b, 'Mental math');
+  await typeNum(page, 9999); assert.equal(await verdict(page), 'no');
+  await page.clock.runFor(500);
+  const q = await page.locator('.drill-body .big').first().boundingBox(), body = await page.locator('.drill-body').boundingBox();
+  assert.ok(q.y >= body.y - 1);
+  assert.equal(await page.locator('.pad.spent').evaluate((e) => e.inert), true, 'the pad is spent, not still taking digits');
+});
+
+test('facts: Again repeats the fact in this set and schedules it for tomorrow, and only the first answer is graded', async (b) => {
+  const { page } = await H.open(b, { device: H.DESKTOP, seed: { 'state/profile': { ...plain, srs: { on: true } }, 'srsFacts/c000': { facts: { a: { f: 'Q', b: 'A', k: 'basic', c: '' } }, _u: 1 }, 'srsState/c000': { st: {}, _u: 1 } }, clock: T0 });
+  await page.locator('.slot.top .drill').waitFor();
+  await page.keyboard.press(' '); await page.clock.runFor(200); await page.keyboard.press('1'); await page.clock.runFor(300);
+  assert.match(await page.locator('.slot.top .drill-head .sub').textContent(), /Once more/);
+  const s1 = (await H.state(page, 'srsState/c000')).st.a;
+  assert.ok(s1.due - T0 < 25 * 3600e3, 'due tomorrow, where Good would give three days');
+  await page.keyboard.press(' '); await page.clock.runFor(200); await page.keyboard.press('3'); await page.clock.runFor(300);
+  assert.deepEqual((await H.state(page, 'srsState/c000')).st.a, s1);
+});
+
+test('the end card: new cards get a full-size button however long the list of kept ones', async (b) => {
+  const seed = feedOnly(6);
+  seed['cards/later'] = { ...seed['cards/fx00'], title: 'Arrives later', url: 'https://example.org/later', addedAt: T0 + 10 * MIN };
   const { page } = await H.open(b, { seed, clock: T0 });
-  await page.getByRole('button', { name: 'Accounts' }).first().click();
-  const v = page.locator('.view');
+  for (let i = 0; i < 6; i++) { await H.swipe(page, 'right', { ms: 0 }); await settle(page); }
+  await page.locator('.slot.top .end').waitFor();
+  assert.match(await page.locator('.end').textContent(), /until 1 more card/);
+  await page.clock.fastForward(11 * MIN); await page.clock.runFor(1500);
+  const btn = page.getByRole('button', { name: 'Show 1' });
+  assert.ok((await btn.boundingBox()).height >= 48);
+  assert.equal(await page.locator('.end h2').textContent(), 'New cards.');
+});
+
+test('a drill skipped by a swipe can be brought back', async (b) => {
+  const { page } = await H.open(b, { seed: { 'state/profile': { ...plain, french: { on: true } }, ...H.fixtureCards(1, T0) }, clock: T0 });
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  await page.locator('.slot.top .drill').waitFor();
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  await page.getByRole('button', { name: 'Undo' }).click(); await settle(page);
+  assert.equal(await page.locator('.slot.top .drill').count(), 1);
+  assert.equal((await day(page)).drillsDone || 0, 0, 'a skipped round is not a finished one');
+});
+
+test('a skipped exercise comes back once at the end, and a second skip ends the round', async (b) => {
+  const { page, errors } = await H.open(b, { seed: { 'state/profile': { ...plain, french: { on: true } }, ...H.fixtureCards(4, T0) }, clock: T0 });
+  const segs = () => page.locator('.segments .seg').count();
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page); await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  const n = await segs();
+  await page.locator('.slot.top .skip-btn').click(); await settle(page);
+  assert.equal(await segs(), n + 1);
+  assert.equal(await page.locator('.slot.top .drill').count(), 0, 'on to the next card');
+  await page.getByRole('button', { name: 'Undo' }).click(); await settle(page);
+  assert.equal(await segs(), n, 'undo takes the copy away'); assert.equal(await page.locator('.slot.top .drill').count(), 1);
+  await page.locator('.slot.top .skip-btn').click(); await settle(page);
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page); await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  assert.equal(await page.locator('.slot.top .k-french').count(), 1, 'French is back');
+  await page.locator('.slot.top .skip-btn').click(); await settle(page);
+  assert.equal(await page.locator('.slot.top .end').count(), 1, 'and the round still ends');
+  const d = await day(page);
+  assert.equal(d.french || 0, 0); assert.equal(d.drillsDone || 0, 0);
+  assert.deepEqual(Object.values(d.drillSlots), [{ french: 1 }], 'counted once for this window');
+  assert.deepEqual(errors, []);
+});
+
+const twoFacts = { 'srsFacts/c000': { facts: { a: { f: 'Alpha question', b: 'First answer', k: 'basic', c: 'Deck one' }, z: { f: 'Zeta question', b: 'Café answer', k: 'basic', c: 'Deck two' } }, _u: 1 }, 'srsState/c000': { st: {}, _u: 1 } };
+
+test('a skipped fact is not scored, stays due, and returns after a rest', async (b) => {
+  const { page } = await H.open(b, { seed: { 'state/profile': { ...plain, srs: { on: true } }, ...twoFacts }, clock: T0 });
+  await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.locator('.train-tile.wide').click();
+  await page.locator('.skip-btn').click();
+  await page.getByRole('button', { name: /Show answer/ }).click(); await page.locator('.grade.g3').click();
+  assert.match(await page.locator('.sum').textContent(), /1 of 1/, 'the skipped one is not in the score');
+  const st = await page.evaluate(() => window.__defenceStore.get('srsState/c000').st);
+  assert.equal(Object.keys(st).length, 1);
+  await page.getByRole('button', { name: /Finish/ }).click();
+  assert.match(await page.locator('.train-tile.wide').textContent(), /up to date/);
+  await page.clock.fastForward(31 * MIN); await page.clock.runFor(1500);
+  assert.match(await page.locator('.train-tile.wide').textContent(), /1 fact due/);
+});
+
+test('in Train, Skip passes over one question and an all-skipped round says so', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(1), clock: T0 });
+  await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.locator('.train-tile', { hasText: 'Mental math' }).click();
+  for (let i = 0; i < 4; i++) { await page.locator('.skip-btn').click(); await page.clock.runFor(100); }
+  assert.match(await page.locator('.sum').textContent(), /Skipped for now/);
+  assert.equal((await day(page)).games || 0, 0);
+});
+
+test('every stored fact can be browsed by deck and searched', async (b) => {
+  const { page, errors } = await H.open(b, { seed: { 'state/profile': plain, ...twoFacts }, clock: T0 });
+  await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.getByRole('button', { name: 'See all 2 facts' }).click();
+  assert.deepEqual(await page.locator('.deck-head b').allTextContents(), ['Deck one', 'Deck two']);
+  await page.locator('.deck-head').first().click(); await page.locator('.fact-row button').click();
+  assert.match(await page.locator('.fact-row .ans').textContent(), /First answer/);
+  await page.locator('.facts-find').fill('cafe zeta');
+  assert.deepEqual(await page.locator('.fact-row b').allTextContents(), ['Zeta question']);
+  await page.locator('.facts-find').fill('nothing here');
+  assert.equal(await page.locator('.fact-row').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+const mathFact = { 'srsFacts/c000': { facts: { a: { f: 'State the area rule: A = πr²', b: 'A = πr², if r > 0.\n\nCosts $5, not $10.', fx: 'State the area rule: \\(A=\\pi r^2\\)', bx: '\\[A=\\pi r^2,\\]if \\(r>0\\).\n\nCosts $5, not $10.', k: 'basic', c: 'Shapes' } }, _u: 1 }, 'srsState/c000': { st: {}, _u: 1 } };
+
+test('equations are typeset in the round and in the list, found by their plain text, and copied as LaTeX', async (b) => {
+  const { page, errors } = await H.open(b, { device: H.DESKTOP, seed: { 'state/profile': { ...plain, srs: { on: true } }, ...mathFact }, clock: T0 });
+  await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.locator('.train-tile.wide').first().click();
+  await page.locator('.fact .q .katex').waitFor(); await page.locator('button.btn', { hasText: 'Show answer' }).click();
+  await page.locator('.fact .a .katex-display').waitFor();
+  assert.equal(await page.locator('.fact .a .katex').count(), 2);
+  assert.ok(await page.evaluate(() => document.fonts.check('italic bold 1em KaTeX_Math')), 'its own font is there');
+  const copied = await page.evaluate(() => {
+    const r = document.createRange(); r.selectNodeContents(document.querySelector('.fact .a')); getSelection().removeAllRanges(); getSelection().addRange(r);
+    const e = new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }); document.querySelector('.fact .a').dispatchEvent(e); return e.clipboardData.getData('text/plain');
+  });
+  assert.equal(copied, '\n$$A=\\pi r^2,$$\nif $r>0$.\n\nCosts $5, not $10.');
+  await page.locator('.icon-btn:visible, .x-btn:visible').first().click();
+  await page.getByRole('button', { name: /See all 1 fact|See all/ }).click();
+  await page.locator('.facts-find').fill('πr²');
+  assert.equal(await page.locator('.fact-row b .katex').count(), 1);
+  await page.locator('.fact-row button').click(); assert.equal(await page.locator('.fact-row .ans .katex').count(), 2);
+  assert.deepEqual(errors, []);
+});
+
+test('if the maths renderer cannot load, the plain text stands and no LaTeX shows', async (b) => {
+  const { page } = await H.open(b, { seed: { 'state/profile': { ...plain, srs: { on: true } }, ...mathFact }, clock: T0 });
+  await page.route('**/vendor/katex/**', (r) => r.abort()); await page.reload();
+  await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.locator('.train-tile.wide').first().click();
+  await page.locator('button.btn', { hasText: 'Show answer' }).click(); await page.waitForTimeout(300);
+  assert.equal(await page.locator('.fact .q').textContent(), 'State the area rule: A = πr²');
+  assert.doesNotMatch(await page.locator('.fact').textContent(), /\\/);
+});
+
+test('card text can be selected with a mouse without moving the card, and the rest still drags', async (b) => {
+  const { page } = await H.open(b, { device: H.DESKTOP, seed: feedOnly(3), clock: T0 });
+  const r = await page.locator('.slot.top .point').evaluate((el) => { const x = document.createRange(); x.selectNodeContents(el); const c = x.getClientRects()[0]; return { x: c.left, y: c.top + c.height / 2, w: c.width }; });
+  await page.mouse.move(r.x + 4, r.y); await page.mouse.down(); await page.mouse.move(r.x + r.w - 6, r.y, { steps: 8 }); await page.mouse.up(); await settle(page);
+  assert.ok((await page.evaluate(() => String(getSelection()))).length > 15);
+  assert.deepEqual(await ratings(page), {});
+  const p = await page.locator('.slot.top .pic').boundingBox();
+  await page.mouse.move(p.x + p.width / 2, p.y + 70); await page.mouse.down(); await page.mouse.move(p.x + p.width / 2 + 300, p.y + 70, { steps: 8 }); await page.mouse.up(); await settle(page);
+  assert.deepEqual(await ratings(page), { fx00: 'alpha' });
+  assert.equal(await page.evaluate(() => String(getSelection())), '', 'dragging selects nothing');
+});
+
+test('on a phone, a selection holds the card still, and the copy button copies it', async (b) => {
+  const { page } = await H.open(b, { seed: feedOnly(3), clock: T0 });
+  await page.locator('.slot.top .point').evaluate((el) => getSelection().selectAllChildren(el));
+  await H.swipe(page, 'right', { ms: 0 }); await settle(page);
+  const after = await ratings(page);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.locator('.slot.top .point').evaluate((el) => getSelection().selectAllChildren(el));
+  const c = await page.locator('.slot.top .point').boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const t = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: c.y + 12 }] });
+  await t('touchStart', c.x + 20); for (let i = 1; i < 10; i++) await t('touchMove', c.x + 20 + i * 25); await t('touchEnd'); await settle(page);
+  assert.deepEqual(await ratings(page), after, 'moving the ends of a selection is not a swipe');
+  await page.evaluate(() => getSelection().removeAllRanges());
+  await page.locator('.slot.top .copy').click(); await page.clock.runFor(50);
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /https:\/\//);
+});
+
+const DAY = '2026-03-10';
+const digestDoc = (o = {}) => ({ date: DAY, generatedAt: T0 - 3600e3, status: 'ok', whatsNew: 'Bob followed up on yesterday with numbers.', clusters: [{ topic: 'Both on the same benchmark result', accounts: ['alice', 'bob'] }],
+  accounts: [{ handle: 'alice', read: 9, lines: [{ text: 'Posted a worked example of the method.', url: 'https://x.com/alice/status/123', isNew: true }, { text: 'Bad link line.', url: 'javascript:alert(1)' }] }, { handle: 'bob', read: 4, lines: [] }], ...o });
+const xpost = (id, who, text, o = {}) => ({ kind: 'post', author: who, authorName: who.toUpperCase(), account: who, text, url: `https://x.com/${who}/status/${id}`, at: T0 - 3600e3, capturedAt: T0 - 600e3, ...o });
+
+test('the digest is the first card, links to posts, and is shown once', async (b) => {
+  const seed = { 'state/profile': { ...plain, accounts: [{ handle: 'alice' }, { handle: 'bob' }] }, ['digests/' + DAY]: digestDoc(), ...H.fixtureCards(1, T0) };
+  const { page, errors } = await H.open(b, { seed, clock: T0 });
+  const v = page.locator('.slot.top .digest');
   assert.match(await v.textContent(), /2 of them on the same thing/);
-  assert.match(await v.textContent(), /Nothing today/);
+  assert.match(await v.textContent(), /Nothing today from @bob/);
+  assert.match(await v.textContent(), /New since yesterdayBob followed up on yesterday with numbers/);
   assert.equal(await v.locator('a[href="https://x.com/alice/status/123"]').count(), 1);
   assert.equal(await v.locator('a[href^="javascript"]').count(), 0, 'unsafe links are never rendered');
-  await v.locator('input').last().fill('carol'); await page.keyboard.press('Enter');
+  await v.getByRole('button', { name: 'On to the feed' }).click(); await settle(page);
+  assert.equal(await page.locator('.slot.top .feed h2').count(), 1);
+  await page.reload(); await page.locator('.slot.top .feed').waitFor();
+  assert.equal(await page.locator('.digest').count(), 0, 'not shown again');
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  await page.locator('.saw summary').click();
+  assert.match(await page.locator('.saw').textContent(), /worked example of the method/);
+  assert.equal((await day(page)).drillsDone || 0, 0, 'reading the digest is not a drill');
+  assert.deepEqual(errors, []);
+});
+
+test('every post by a chosen account is in the feed, word for word, whatever the ratings say', async (b) => {
+  const seed = { 'state/profile': { ...plain, topics: ['ai'], accounts: [{ handle: 'alice' }, { handle: 'bob' }, { handle: 'mute_me', muted: true }] },
+    'posts/x1': xpost(1, 'alice', 'First line.\n\nSecond line <b>not bold</b>', { at: T0 - 1000, link: { url: 'https://example.org/a', domain: 'example.org', title: 'A page' } }),
+    'posts/x2': xpost(2, 'alice', 'Older one', { at: T0 - 9000 }), 'posts/x3': xpost(3, 'bob', 'Bob speaks', { at: T0 - 8000, quoted: { author: 'carol', text: 'Quoted words' } }),
+    'posts/x4': xpost(4, 'mute_me', 'Muted'), 'posts/x5': xpost(5, 'gone', 'No longer on the list'), 'home/x6': { ...xpost(6, 'dave', 'From the home page'), account: undefined, score: 0.8 } };
+  for (let i = 0; i < 6; i++) seed['ratings/old' + i] = { r: 'slop', at: T0 - 5 * 864e5, f: ['acct:alice', 'src:elsewhere.example'], title: 'x', url: 'https://elsewhere.example/' + i };
+  const { page, errors } = await H.open(b, { seed, clock: T0 });
+  const words = page.locator('.slot.top .post .words');
+  const seen = [];
+  for (let i = 0; i < 4; i++) { seen.push(await words.textContent()); if (i < 3) { await H.swipe(page, i === 0 ? 'right' : 'up', { ms: 0 }); await settle(page); } }
+  assert.deepEqual(seen, ['First line.\n\nSecond line <b>not bold</b>', 'From the home page', 'Bob speaks', 'Older one'], 'one author does not follow itself while another waits');
+  const r = await H.state(page, 'ratings/x1');
+  assert.deepEqual([r.r, r.f.includes('acct:alice'), r.url], ['alpha', true, 'https://x.com/alice/status/1']);
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  assert.equal(await page.locator('.slot.top .end').count(), 1, 'and it still ends');
+  assert.deepEqual(errors, []);
+});
+
+test('a reply carries the post it answers, and X home posts wait their turn behind the agent and the accounts', async (b) => {
+  const seed = { 'state/profile': { ...plain, topics: ['ai'], accounts: [{ handle: 'alice' }] }, ...H.fixtureCards(1, T0),
+    'posts/x1': xpost(1, 'alice', 'No, the sample is too small.', { kind: 'reply', replyTo: 'zed', context: [{ author: 'yan', text: 'Is this real?' }, { author: 'zed', text: 'Clearly it works <i>now</i>.' }] }),
+    'posts/x2': xpost(2, 'alice', 'Answering a post nobody could see.', { kind: 'reply', replyTo: 'gone', at: T0 - 3700e3 }),
+    ...Object.fromEntries([1, 2, 3].map((i) => ['home/x9' + i, { ...xpost('9' + i, 'h' + i, 'Home post ' + i), account: undefined, score: 0.9, about: 'life', tone: 'joke' }])) };
+  const { page, errors } = await H.open(b, { seed, clock: T0 });
+  const top = page.locator('.slot.top .feed'); const kinds = [];
+  for (let i = 0; i < 4; i++) {
+    const t = await top.textContent(); kinds.push(/From your X home/.test(t) ? 'home' : /Replying to/.test(t) ? 'reply' : 'agent');
+    if (/@zed/.test(t)) { assert.match(t, /Replying to @zed[\s\S]*Is this real\?[\s\S]*Clearly it works <i>now<\/i>[\s\S]*No, the sample is too small/); if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT }); }
+    if (/@gone/.test(t)) assert.match(t, /whose post X didn’t show/);
+    await H.swipe(page, i === 2 ? 'left' : 'up', { ms: 0 }); await settle(page);
+  }
+  assert.deepEqual(kinds, ['agent', 'reply', 'home', 'reply']);
+  const f = Object.values(await page.evaluate(() => Object.fromEntries(window.__defenceStore.list('ratings')))).find((r) => /Home post/.test(r.title)).f;
+  assert.deepEqual(f.slice(0, 2), ['about:life', 'tone:joke'], 'a rating teaches the subject and the tone');
+  assert.deepEqual(errors, []);
+});
+
+test('accounts: add, mute and remove in settings', async (b) => {
+  const { page } = await H.open(b, { seed: { 'state/profile': { ...plain, accounts: [{ handle: 'alice' }, { handle: 'bob' }] } }, clock: T0 });
+  await page.getByRole('button', { name: 'Settings' }).first().click();
+  const v = page.locator('.view');
+  await v.locator('#add-account').fill('carol'); await page.keyboard.press('Enter');
   await v.getByRole('button', { name: /Mute @?alice/i }).click();
   await v.getByRole('button', { name: /Remove @?bob/i }).click();
   const p = await H.state(page, 'state/profile');
@@ -401,8 +819,8 @@ test('scoreboard adds up the week from the daily records', async (b) => {
   assert.equal((await v.locator('.hero-num .v').first().textContent()).trim(), '21');
   const tiles = await v.locator('.tiles2 .panel').allTextContents();
   assert.match(tiles[0], /^4\s*Twitter visits intercepted/);
-  assert.match(tiles[1], /^5\s*cards marked alpha/);
-  assert.match(tiles[2], /^10\s*facts reviewed/);
+  assert.match(tiles[1], /^5\s*Cards marked alpha/);
+  assert.match(tiles[2], /^10\s*Facts reviewed/);
   await v.getByRole('button', { name: 'Previous week' }).click();
   assert.equal((await v.locator('.hero-num .v').first().textContent()).trim(), '30');
 });
@@ -410,13 +828,13 @@ test('scoreboard adds up the week from the daily records', async (b) => {
 test('layout: nothing overflows sideways at 320, 390 and 1280 wide, in any tab', async (b) => {
   for (const [w, h] of [[320, 568], [390, 844], [1280, 800]]) {
     const { page, ctx } = await H.open(b, { device: { viewport: { width: w, height: h }, hasTouch: w < 900, isMobile: w < 900 }, seed: { ...feedOnly(3), 'state/profile': { ...plain, french: { on: true }, count: { on: true, unlocked: 5 }, games: { on: true } } }, clock: T0 });
-    for (const tab of ['Deck', 'Train', 'Cricket', 'Accounts', 'Score', 'Settings']) {
+    for (const tab of ['Feed', 'Train', 'Cricket', 'Score', 'Settings']) {
       await page.getByRole('button', { name: tab }).first().click(); await page.clock.runFor(200);
-      const over = await page.evaluate(() => { const out = []; const W = document.documentElement.clientWidth; for (const el of document.querySelectorAll('.frame *')) { if (el.closest('.ghosts, .fx')) continue; const r = el.getBoundingClientRect(); if (r.width && (r.right > W + 1 || r.left < -1)) out.push(el.className || el.tagName); } return [document.documentElement.scrollWidth - W, out.slice(0, 4)]; });
+      const over = await page.evaluate(() => { const out = []; const W = document.documentElement.clientWidth; for (const el of document.querySelectorAll('.frame *')) { if (el.closest('.ghosts, .fx, .art')) continue; /* a picture is cropped by its card */ const r = el.getBoundingClientRect(); if (r.width && (r.right > W + 1 || r.left < -1)) out.push(el.className || el.tagName); } return [document.documentElement.scrollWidth - W, out.slice(0, 4)]; });
       assert.ok(over[0] <= 0 && over[1].length === 0, `${w}px ${tab}: overflow ${JSON.stringify(over)}`);
     }
     // The card's action buttons must be on screen and tappable.
-    await page.getByRole('button', { name: 'Deck' }).first().click();
+    await page.getByRole('button', { name: 'Feed' }).first().click();
     const btn = await page.locator('.slot.top').getByRole('button', { name: 'Mark as alpha' }).boundingBox();
     assert.ok(btn && btn.y + btn.height <= h && btn.height >= 40, `${w}px: alpha button ${JSON.stringify(btn)}`);
     await ctx.close();
@@ -469,18 +887,19 @@ test('layout: cards at the length limit keep the source link and buttons clear, 
 test('layout: after a wrong answer the feedback and Continue are on screen on a small phone', async (b) => {
   for (const [w, h] of [[375, 667], [320, 568]]) {
     const { page } = await H.open(b, { device: { ...H.IPHONE, viewport: { width: w, height: h } }, seed: { 'state/profile': { ...plain, count: { on: true, unlocked: 5, level: 4 } } }, clock: T0 });
-    await page.getByRole('button', { name: 'Train' }).first().click();
-    await page.locator('.train-tile', { hasText: 'Basic strategy' }).click(); await page.clock.runFor(400);
+    await page.getByRole('button', { name: 'Train', exact: true }).first().click();
+    await page.locator('.train-tile, .node-row', { hasText: 'Basic strategy' }).click(); await page.clock.runFor(400);
     let wrong = false;
     for (let k = 0; k < 12 && !wrong; k++) {
       const opts = page.locator('.opt:not([disabled])');
       await opts.nth(k % (await opts.count())).click(); await page.clock.runFor(700);
       wrong = (await page.locator('.verdict.no').count()) > 0;
-      if (!wrong) await page.clock.runFor(2500);
+      if (!wrong) await page.clock.runFor(7000);     // time to read the reason, then the next hand
     }
     assert.ok(wrong, 'could not produce a wrong answer');
     await page.clock.runFor(800);
     const r = await page.evaluate(() => {
+      for (const a of document.getAnimations()) { try { a.finish(); } catch { /* loops */ } }   // the sheet is still sliding in
       const paper = document.querySelector('.paper').getBoundingClientRect();
       const inside = (el) => { const q = el.getBoundingClientRect(); return q.top >= paper.top - 1 && q.bottom <= paper.bottom + 1; };
       const c = [...document.querySelectorAll('.paper .btn')].find((x) => /Continue/.test(x.textContent));
@@ -547,6 +966,87 @@ test('synced store: waits for the saved copy before writing, then round-trips', 
   await page.clock.runFor(1500);
   await page.getByRole('button', { name: /Show 1/ }).click(); await page.clock.runFor(400);
   assert.equal(await topTitle(page), 'Arrived live');
+  await ctx.close();
+});
+
+// ------------------------------------------------------------------ Rikken
+// A hand well under way, played by the rules with the first legal card each time.
+function rikkenAt(tricks, seed = 3) {
+  const rng = mulberry32(seed); let g = R.newHand({ rng, dealer: 3 });
+  g = R.bid(g, R.BID.rik); g = R.bid(R.bid(R.bid(g, 0), 0), 0); g = R.declare(g, { trump: 0, called: R.callable(g.dealt[0], 0)[0] });
+  while (g.won.length < tricks || g.turn !== 0) g = g.phase === 'trick' ? R.sweep(g) : R.play(g, R.legalCards(g)[0]);
+  return g;
+}
+const rikken = async (b, g, extra = {}) => {
+  const o = await H.open(b, { seed: { 'state/profile': plain, ...(g ? { 'state/rikken': { g, totals: [0, 0, 0, 0], notes: [], _u: 1 } } : {}), ...extra }, clock: T0 });
+  await o.page.locator('.tab:visible', { hasText: 'Train' }).click(); await o.page.locator('.rk-door').click(); await o.page.clock.runFor(300);
+  return o;
+};
+const saved = (page) => H.state(page, 'state/rikken');
+// Lets the computer players have their turns; they think in real time, on their own thread.
+async function until(page, sel, ms = 20000) {
+  for (const t = Date.now(); Date.now() - t < ms;) { if (await page.locator(sel).count()) return; await page.clock.runFor(400); await page.waitForTimeout(60); }
+  throw new Error('never saw ' + sel);
+}
+
+test('Rikken: the end of a hand is played out, scored, reviewed and counted once', async (b) => {
+  const { page, ctx, errors } = await rikken(b, rikkenAt(10));
+  for (let i = 0; i < 12 && !(await page.locator('.rk-out').count()); i++) {
+    await until(page, '.rk-seat.self.turn, .rk-out'); if (await page.locator('.rk-out').count()) break;
+    const before = (await saved(page)).g.hands[0].length;
+    await page.locator('.rkc.mine:not(.off)').last().tap(); await page.clock.runFor(50);
+    assert.equal((await saved(page)).g.hands[0].length, before - 1, 'one tap, one card');
+  }
+  await until(page, '.rk-out'); await page.clock.runFor(1500); await page.waitForTimeout(900); await page.clock.runFor(100);
+  const s = await saved(page), d = await day(page);
+  assert.equal(s.g.phase, 'done'); assert.deepEqual(s.totals, s.g.result.points);
+  assert.equal(d.rikken, 1); assert.equal(d.rikkenUp - d.rikkenDown, s.g.result.points[0]);
+  assert.equal(d.rikkenChoices, s.notes.length); assert.equal(d.rikkenGood, s.notes.filter((n) => !n.cost).length);
+  assert.match(await page.locator('.rk-out .how').textContent(), /You and \w+ (made|missed) Rik/);
+  // Leaving and coming back must not count it again.
+  await page.getByRole('button', { name: 'Finish' }).click(); await page.locator('.rk-door').click(); await page.clock.runFor(1500);
+  assert.equal((await day(page)).rikken, 1);
+  await page.getByRole('button', { name: 'Next hand' }).click(); await page.clock.runFor(1200);
+  assert.equal((await saved(page)).g.no, s.g.no + 1); assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Rikken: a card that may not be played stays put and says why; half a hand is still there after a reload', async (b) => {
+  let g; for (let k = 1; ; k++) { g = rikkenAt(1, k); if (g.leader !== 0 && R.legalCards(g).length > 1 && R.legalCards(g).length < g.hands[0].length) break; }
+  const { page, ctx } = await rikken(b, g);
+  await page.locator('.rkc.mine.off').first().tap({ position: { x: 12, y: 12 } }); await page.clock.runFor(100);
+  assert.match(await page.locator('.rk-line').textContent(), /Follow (spades|hearts|clubs|diamonds)/);
+  assert.equal((await saved(page)).g.hands[0].length, 12);
+  await page.locator('.rkc.mine:not(.off)').first().tap({ position: { x: 12, y: 12 } }); await page.clock.runFor(50);
+  const left = (await saved(page)).g.hands[0];
+  await page.reload(); await page.waitForSelector('.frame');
+  await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.locator('.rk-door').click(); await page.clock.runFor(200);
+  assert.deepEqual((await saved(page)).g.hands[0], left);
+  await ctx.close();
+});
+
+test('Rikken: the bulb shows a card, and a choice made with its help is not counted as yours', async (b) => {
+  let g; for (let k = 1; ; k++) { g = rikkenAt(8, k); if (R.legalCards(g).length > 1) break; }
+  const { page, ctx } = await rikken(b, g);
+  await page.locator('.rk-hint').click(); await until(page, '.rkc.best');
+  assert.match(await page.locator('.rk-line').textContent(), /^Play/);
+  await page.locator('.rkc.best').tap({ position: { x: 12, y: 12 } }); await page.waitForTimeout(100); await page.clock.runFor(50);
+  assert.equal((await saved(page)).notes.at(-1).hinted, true);
+  await ctx.close();
+});
+
+test('Rikken: bidding, naming trump and calling a card; play time counts, and a lock stops the table', async (b) => {
+  let g; for (let k = 1; ; k++) { g = R.newHand({ rng: mulberry32(k), dealer: 3 }); if (R.callable(g.dealt[0], 0).length > 1) break; }
+  const { page, ctx } = await rikken(b, g, { 'state/profile': { ...plain, limits: { visitMin: 5, dayMin: 40, harshness: 'firm' } } });
+  await page.locator('.rk-bids .opt', { hasText: 'Solo slim' }).click(); assert.match(await page.locator('.rk-says').textContent(), /every trick.*\+45/);
+  await page.getByRole('button', { name: 'Bid Solo slim' }).click();
+  await until(page, '.rk-suits');
+  await page.locator('.rk-suits .opt').first().click(); await page.locator('.rk-go .btn').click(); await page.clock.runFor(100);
+  assert.equal((await saved(page)).g.contract.trump, 0);
+  await use(page, 6);
+  assert.ok(await page.locator('.lock').count(), 'time at the table is time spent');
+  const n = (await saved(page)).g.plays.length; await page.clock.runFor(8000); await page.waitForTimeout(1200); await page.clock.runFor(8000);
+  assert.equal((await saved(page)).g.plays.length, n);
   await ctx.close();
 });
 
@@ -675,10 +1175,14 @@ test('cricket: on a phone the match fits the screen and the controls stay in rea
 
 // ------------------------------------------------------------------ runner
 const filter = process.argv[2];
+// E2E_SHARD=2/4 runs every fourth test from the second, so shards can run side by side
+// (each with its own E2E_PORT).
+const [shard, shards] = (process.env.E2E_SHARD || '1/1').split('/').map(Number);
 const stop = await H.startServer();
 const browser = await H.launch();
 let failed = 0;
-for (const t of tests) {
+for (const [k, t] of tests.entries()) {
+  if (k % shards !== shard - 1) continue;
   if (filter && !t.name.includes(filter)) continue;
   const before = new Set(browser.contexts());
   const t0 = Date.now();

@@ -50,7 +50,7 @@ const PATH_RULES = [
   { allow: true, path: '/i/web/status/[0-9]+/?' },
   // Login, logout, OAuth, account and settings, posting, sharing, direct messages, legal pages.
   ...words(ALLOWED_FIRST, (w) => ({ allow: true, path: `/(${w})${REST}` })),
-  { allow: true, path: `/i/(flow|oauth2|oauth|premium[a-z_-]*|verified[a-z_-]*)${REST}` },
+  { allow: true, path: `/i/(flow|jf/onboarding|oauth2|oauth|premium[a-z_-]*|verified[a-z_-]*)${REST}` },
   // Files such as /robots.txt or /favicon.ico (no handle contains a dot).
   { allow: true, path: '/[^/?#]*[.][^/?#]*' },
   { allow: true, path: `/(search|hashtag)${REST}`, when: (o) => o.allowSearch },

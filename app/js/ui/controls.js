@@ -2,6 +2,7 @@
 
 import { html, useState, useRef, cx } from './h.js';
 import { I } from './icons.js';
+import { paletteOf } from './art.js';
 import * as model from '../core/model.js';
 import { TOPICS, SUGGESTED_ACCOUNTS } from '../data/topics.js';
 import { importFile, parsePlainText, toSrsCards } from '../core/remnote.js';
@@ -30,6 +31,12 @@ export function TopicPicker() {
   return html`<div class="togs">${TOPICS.map((t) => html`<button class="tog" aria-pressed=${p.topics.includes(t.id) ? 'true' : 'false'} onClick=${() => toggle(t.id)} title=${t.hint}>${t.label}</button>`)}</div>`;
 }
 
+// A coloured initial, the same one for a name wherever it appears.
+export function Avatar({ name }) {
+  const p = paletteOf(name);
+  return html`<i class="avatar" aria-hidden="true" style=${{ background: p.bg, color: p.on }}>${(String(name)[0] || '?').toUpperCase()}</i>`;
+}
+
 export function AccountEditor({ withStats }) {
   const rows = model.accountRows();
   const [val, setVal] = useState('');
@@ -47,6 +54,7 @@ export function AccountEditor({ withStats }) {
       ${rows.length === 0 ? html`<div class="empty">No accounts yet. Add the handful whose posts you’d hate to miss.</div>` : null}
       ${rows.map((a) => html`
         <div class="row" key=${a.handle} style=${{ opacity: a.muted ? 0.5 : 1 }}>
+          <${Avatar} name=${a.handle} />
           <div class="grow">
             <div class="t">@${a.handle}${a.muted ? html` <small class="d">muted</small>` : null}</div>
             ${withStats ? html`<div class="d">${a.stats.shown ? `${a.stats.alpha} alpha of ${a.stats.shown} ${a.stats.shown === 1 ? "card" : "cards"} (${Math.round(a.stats.rate * 100)}%)` : 'No cards rated yet'}</div>

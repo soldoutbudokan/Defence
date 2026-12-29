@@ -193,7 +193,7 @@ export function buildDigestInput(scan, prevScan = null, { maxPerAccount = 12 } =
 
   return {
     scannedAt: Number.isFinite(scan && scan.scannedAt) ? scan.scannedAt : null,
-    status: ['ok', 'partial', 'auth', 'rate-limited', 'error'].includes(scan && scan.status) ? scan.status : 'error',
+    status: ['ok', 'partial', 'blocked', 'auth', 'rate-limited', 'error'].includes(scan && scan.status) ? scan.status : 'error',
     // ok: a logged-in timeline response was seen; logged-out: the cookies need replacing; unknown: could not tell.
     auth: ['ok', 'logged-out', 'unknown'].includes(scan && scan.auth) ? scan.auth : 'unknown',
     hasPrevious: hadPrev,

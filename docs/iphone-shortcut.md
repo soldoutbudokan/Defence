@@ -4,14 +4,16 @@ iOS cannot stop an app from opening, but Shortcuts can run something the moment 
 does. This automation sends you to Defence every time X comes to the front. A tweet
 link someone sends you still opens (see "Single posts" below).
 
-Takes about three minutes. You need your Defence address (the private `claude.ai/…`
-link, or wherever you run it).
+Takes about three minutes. You need your Defence address: the website's
+(`https://<you>.github.io/Defence/`), or the private `claude.ai/…` link.
 
 ## 1. Put Defence on your home screen (optional but worth it)
 
 1. Open your Defence address in Safari.
 2. Share button → **Add to Home Screen** → Add.
-3. Move it to where the X icon used to be. Put X in a folder on the last page, or
+3. Open it from the icon once and connect it (`docs/website.md`). An app on the home
+   screen has its own storage, so a key pasted in Safari does not carry over.
+4. Move it to where the X icon used to be. Put X in a folder on the last page, or
    remove it from the home screen (long-press → Remove App → Remove from Home Screen).
 
 Moving the icon matters more than it sounds: most opens are thumb memory.
@@ -21,16 +23,23 @@ Moving the icon matters more than it sounds: most opens are thumb memory.
 1. Open **Shortcuts** → **Automation** tab → **+** (New Automation).
 2. Scroll to **App** → choose **X** → tick **Is Opened** only → **Run Immediately**
    (not "Run After Confirmation") → turn **Notify When Run** off → Next.
-3. **New Blank Automation** → **Add Action** → search **Open URLs** → add it.
-4. In the URL field enter your Defence address followed by `#from-ios`, for example
+3. **New Blank Automation** → **Add Action**. Search **Open App**, add it, tap the app
+   name and look for **Defence** in the list. If it is there, choose it and stop here:
+   X will hand over to the home-screen app. Not every iOS version lists web apps, so:
+4. If it is not there, use **Open URLs** instead, with your address followed by
+   `#from-ios`, for example
 
-       https://claude.ai/artifact/XXXXXXXX#from-ios
+       https://<you>.github.io/Defence/#from-ios
 
-   The `#from-ios` part is how the scoreboard counts an interception. Do not add
-   anything else after the `#`.
-5. Done.
+   This opens in Safari, not in the home-screen app. Defence notices, and shows a short
+   "caught" page that sends you to the icon. (With the `claude.ai` link, it opens the
+   app itself.) Do not add anything else after the `#`.
 
-Open X once to test. You should land in Defence with "Intercepted" at the top.
+Open X once to test.
+
+**What gets counted.** The scoreboard counts an interception when the `#from-ios` address
+opens a copy of Defence that is connected. The Open App route and an unconnected Safari
+are not counted. To count them, connect Defence in Safari too: the key is the same one.
 
 ## Single posts
 

@@ -12,7 +12,8 @@ import { baitReasons, languageReasons, looksLikePrediction } from './slop.mjs';
 
 export { SHORTENERS };
 export const SOURCE_TYPES = ['paper', 'blog', 'news', 'hn', 'x', 'release', 'data', 'video', 'thread'];
-export const MAX_PER_RUN = 4;
+export const MAX_PER_RUN = 6;
+export const MAX_WIDE = 10; // while the person has rated little (pipeline/brief.mjs, openness)
 export const MIN_SCORE = 0.6;
 export const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
 /** Sized so a whole card fits a phone screen without scrolling. Over-long cards are rejected, never truncated. */
@@ -247,7 +248,7 @@ function validateOne(card, ctx, env) {
   if (typeof card.score !== 'number' || !Number.isFinite(card.score)) r('score: missing or not a number');
   else {
     score = Math.min(1, Math.max(0, card.score));
-    if (score < MIN_SCORE) r('not good enough to show');
+    if (score < (ctx.wide ? 0.45 : MIN_SCORE)) r('not good enough to show');
   }
 
   // "How sure": required on every card. The one exception is first-party release notes, decided
@@ -349,7 +350,7 @@ export function validateCards(cards, ctx = {}) {
   const seenReleases = new Set();
   for (const s of seen) { const v = releaseVersion(s.t); const k = typeof s.u === 'string' ? urlKey(s.u) : null; if (v && k) seenReleases.add(`${k}#${v}`); }
   const seenTitles = seen.map((s) => s.t).filter((t) => typeof t === 'string' && t).map((t) => storySet(t));
-  const cap = Number.isInteger(ctx.maxPerRun) && ctx.maxPerRun > 0 ? Math.min(ctx.maxPerRun, MAX_PER_RUN) : MAX_PER_RUN;
+  const cap = Number.isInteger(ctx.maxPerRun) && ctx.maxPerRun > 0 ? Math.min(ctx.maxPerRun, ctx.wide ? MAX_WIDE : MAX_PER_RUN) : ctx.wide ? MAX_WIDE : MAX_PER_RUN;
 
   const label = (c) => (isPlainObject(c) ? cleanText(c.title, 110) : '');
   const passed = [];

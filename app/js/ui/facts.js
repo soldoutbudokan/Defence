@@ -1,0 +1,62 @@
+// Every stored flashcard: by deck, or across all of them with a search.
+
+import { html, useState, cx } from './h.js';
+import { I } from './icons.js';
+import { MathText } from './math.js';
+import * as model from '../core/model.js';
+import { monthDay, dayKey } from '../core/dates.js';
+
+const PAGE = 60;
+const plain = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// Where a fact stands: [group order, words].
+export function standing(f, now = Date.now()) {
+  if (!f.srs.reps) return [2, 'New'];
+  if (f.srs.due <= now) return [0, 'Due now'];
+  return [1, 'Next ' + monthDay(dayKey(f.srs.due))];
+}
+// Every word typed must be somewhere in the question, answer or deck name.
+export function searchFacts(list, q) {
+  const words = plain(q).split(/\s+/).filter(Boolean);
+  return words.length ? list.filter((f) => { const t = plain(`${f.f} ${f.b} ${f.c}`); return words.every((w) => t.includes(w)); }) : list;
+}
+export function decksOf(list) {
+  const by = new Map();
+  for (const f of list) { const k = f.c || 'No deck'; if (!by.has(k)) by.set(k, []); by.get(k).push(f); }
+  return [...by.entries()].map(([name, facts]) => ({ name, facts })).sort((a, b) => a.name.localeCompare(b.name));
+}
+const inOrder = (list, now) => list.map((f) => [standing(f, now), f]).sort((a, b) => a[0][0] - b[0][0] || (a[1].srs.due || 0) - (b[1].srs.due || 0) || a[1].f.localeCompare(b[1].f));
+
+function List({ facts, deck }) {
+  const [open, setOpen] = useState(null);
+  const [n, setN] = useState(PAGE);
+  const now = Date.now();
+  const rows = inOrder(facts, now);
+  return html`<div class="fact-list">
+    ${rows.slice(0, n).map(([[g, words], f]) => html`<div class=${cx('fact-row', open === f.id && 'open')} key=${f.id}>
+      <button aria-expanded=${open === f.id} onClick=${() => setOpen(open === f.id ? null : f.id)}><span class="grow"><b><${MathText} text=${f.f} tex=${f.fx} flat /></b>${deck ? html`<small>${f.c}</small>` : null}</span><span class=${'when g' + g}>${words}</span></button>
+      ${open === f.id ? html`<div class="ans"><p><${MathText} text=${f.b} tex=${f.bx} /></p><small>${f.srs.reps ? `Reviewed ${f.srs.reps} ${f.srs.reps === 1 ? 'time' : 'times'}${f.srs.lapses ? `, forgotten ${f.srs.lapses}` : ''}` : 'Not shown yet'}</small></div>` : null}</div>`)}
+    ${rows.length > n ? html`<button class="btn small quiet" onClick=${() => setN(n + PAGE)}>Show ${Math.min(PAGE, rows.length - n)} more of ${rows.length - n}</button>` : null}
+  </div>`;
+}
+
+export function FactsView({ onBack, from }) {
+  const [q, setQ] = useState('');
+  const [deck, setDeck] = useState(null);
+  const all = model.facts();
+  const decks = decksOf(all);
+  const now = Date.now();
+  const hits = q.trim() ? searchFacts(all, q) : null;
+  const due = all.filter((f) => f.srs.reps && f.srs.due <= now).length, fresh = all.filter((f) => !f.srs.reps).length;
+  return html`
+    <div class="view" key="facts"><div class="col">
+      <div class="facts-top"><button class="icon-btn" onClick=${onBack} aria-label=${'Back to ' + from}><${I.left} /></button><h1>Your facts</h1></div>
+      <p class="sub">${all.length} stored: ${due} due for review, ${fresh} not seen yet, ${all.length - due - fresh} scheduled.</p>
+      <input class="input facts-find" type="search" value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Search questions and answers" aria-label="Search your facts" autocomplete="off" />
+      ${hits ? html`<p class="note" role="status">${hits.length ? `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}` : 'No fact has all of those words.'}</p>${hits.length ? html`<div class="panel tight"><${List} key=${q} facts=${hits} deck /></div>` : null}`
+        : decks.map((d) => { const on = deck === d.name;
+          return html`<div class="panel tight" key=${d.name}><button class="deck-head" aria-expanded=${on} onClick=${() => setDeck(on ? null : d.name)}>
+            <span class="grow"><b>${d.name}</b><small>${d.facts.length} ${d.facts.length === 1 ? 'fact' : 'facts'}, ${d.facts.filter((f) => f.srs.reps).length} seen</small></span><i class=${cx('chev', on && 'on')}><${I.next} /></i></button>
+            ${on ? html`<${List} facts=${d.facts} />` : null}</div>`; })}
+    </div></div>`;
+}

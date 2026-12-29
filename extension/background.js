@@ -10,13 +10,17 @@
 //     service worker).
 // onBeforeNavigate only counts.
 
-if (typeof importScripts === 'function') importScripts('rules.js');
+import './rules.js';
+import { createReader } from './reader.js';
 const { decide, target, dnrRules, NAV_FILTER } = globalThis.DefenceRules;
 const api = globalThis.browser || globalThis.chrome;
 
 const DEFAULTS = { appUrl: '', enabled: true, allowProfiles: false, allowSearch: false, cleanPosts: true, pausedUntil: 0,
   count: 0, today: '', todayCount: 0, dnrActive: false, dnrError: '' };
 const RULE_KEYS = ['appUrl', 'enabled', 'allowProfiles', 'allowSearch', 'pausedUntil'];
+// Reading the person's X accounts (reader.js). Firefox's manifest does not ask for what it needs.
+const reader = api.scripting ? createReader(api) : null;
+if (reader) reader.listen();
 const lastHit = new Map();
 let queue = Promise.resolve();
 const serial = (fn) => (queue = queue.then(fn, fn));
@@ -60,6 +64,7 @@ async function handle(details, kind) {
   if (!marker) return;
   const to = target(s.appUrl, marker);
   if (!to) return;
+  if (reader && await reader.isReaderTab(details.tabId)) return;
   // A page still being prerendered is not on screen; never move the tab for it.
   const visible = !details.documentLifecycle || details.documentLifecycle === 'active';
   if (kind === 'before') {

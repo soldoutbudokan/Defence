@@ -60,7 +60,7 @@ export async function open(browser, { device = IPHONE, seed = {}, hash = '', clo
 export async function swipe(page, dir, { steps = 8, ms = 12 } = {}) {
   const box = await page.locator('.stage').boundingBox();
   const x0 = box.x + box.width / 2, y0 = box.y + box.height * 0.45;
-  const [dx, dy] = dir === 'right' ? [260, 0] : dir === 'left' ? [-260, 0] : [0, -300];
+  const [dx, dy] = dir === 'right' ? [260, 0] : dir === 'left' ? [-260, 0] : dir === 'down' ? [0, 260] : [0, -300];
   const cdp = await page.context().newCDPSession(page);
   const t = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
   await t('touchStart', x0, y0);

@@ -11,22 +11,23 @@ import { GAME_ORDER } from './games.js';
 import { TOPICS, DEFAULT_TOPICS, SUGGESTED_ACCOUNTS } from '../data/topics.js';
 
 export const COUNT_STAGES = [
-  { id: 'running', name: 'Running count', blurb: 'Keep the Hi-Lo count as cards go by.' },
-  { id: 'true', name: 'True count', blurb: 'Divide by the decks left in the shoe.' },
-  { id: 'speed', name: 'Deck countdown', blurb: 'A full deck against the clock.' },
-  { id: 'strategy', name: 'Basic strategy', blurb: 'The right play for every hand.' },
-  { id: 'deviations', name: 'Deviations', blurb: 'When the count changes the play.' },
+  { id: 'running', name: 'Running count', blurb: 'Keep the Hi-Lo count as cards go by.', short: 'Hi-Lo, card by card' },
+  { id: 'true', name: 'True count', blurb: 'Divide by the decks left in the shoe.', short: 'Count ÷ decks left' },
+  { id: 'speed', name: 'Deck countdown', blurb: 'A full deck against the clock.', short: 'Against the clock' },
+  { id: 'strategy', name: 'Basic strategy', blurb: 'The right play for every hand.', short: 'The right play' },
+  { id: 'deviations', name: 'Deviations', blurb: 'When the count changes the play.', short: 'The count decides' },
 ];
 
 export const DEFAULT_PROFILE = {
   onboarded: false,
   topics: DEFAULT_TOPICS,
-  accounts: SUGGESTED_ACCOUNTS.slice(0, 6).map((a) => ({ handle: a.handle, muted: false })),
+  accounts: SUGGESTED_ACCOUNTS.slice(0, 7).map((a) => ({ handle: a.handle, muted: false })),
   limits: { ...lockin.DEFAULT_LIMITS },
-  french: { on: true, level: 'A2', accent: 'fr-CA' },
+  french: { on: true, level: 'A2' },
   count: { on: true, unlocked: 1, rules: { h17: true, das: true, surrender: true }, decks: 6 },
   games: { on: true },
   srs: { on: true },
+  look: 'light',
   sound: true,
   haptics: true,
   instead: '',
@@ -55,7 +56,7 @@ export function setFrenchLevel(level) {
   saveProfile({ french: { ...p.french, level } });
   // Re-seat the adaptive skill at the chosen band; it adapts from there.
   const pr = progress();
-  pr.skills = { ...pr.skills, french: { ...adaptive.newSkill(FRENCH_START[level] || 3.5), xp: pr.skills.french?.xp || 0, best: pr.skills.french?.best || {} } };
+  pr.skills = { ...pr.skills, french: { ...adaptive.newSkill(FRENCH_START[level] || 3.5), xp: pr.skills.french?.xp || 0, best: pr.skills.french?.best || {}, at: Date.now() } };
   saveProgress(pr);
 }
 export const isOnboarded = () => !!store.get('state/profile')?.onboarded;
@@ -79,27 +80,42 @@ export function skill(id) {
 function saveProgress(p) { store.set('state/progress', p); }
 
 // Records one answered drill item. Returns what the UI needs to celebrate.
-export function answer(skillId, correct, extra = {}) {
+export function answer(skillId, correct, part = '') {
   const p = progress();
   const before = skill(skillId);
-  const res = adaptive.update(before, correct);
-  p.skills = { ...p.skills, [skillId]: res.state };
+  const res = adaptive.update(before, correct, undefined, part);
+  p.skills = { ...p.skills, [skillId]: { ...res.state, at: Date.now() } };
   p.xp += res.gained;
   const streakEvent = touchStreak(p);
   saveProgress(p);
   const kind = skillId.split(':')[0];
   const dayField = { french: 'french', count: 'count', game: 'games', srs: 'srs' }[kind];
   if (dayField) bumpDay({ [dayField]: 1, [dayField + 'Right']: correct ? 1 : 0, xp: res.gained });
-  return { ...res, streakEvent, extra, before };
+  return { ...res, streakEvent, before };
 }
+
+// One hand of Rikken: points won or lost, and how many of the player's choices
+// matched the best one. Points up and down are counted apart, because a day's
+// counters only ever grow.
+export function rikkenHand({ points, choices, good }) {
+  const p = progress(), gained = 5 + good;
+  const s = p.skills.rikken || { hands: 0, points: 0, choices: 0, good: 0 };
+  p.skills = { ...p.skills, rikken: { hands: s.hands + 1, points: s.points + points, choices: s.choices + choices, good: s.good + good, at: Date.now() } };
+  p.xp += gained;
+  const streakEvent = touchStreak(p);
+  saveProgress(p);
+  bumpDay({ rikken: 1, rikkenUp: Math.max(0, points), rikkenDown: Math.max(0, -points), rikkenChoices: choices, rikkenGood: good, xp: gained });
+  return { gained, streakEvent };
+}
+export const rikkenTotals = () => progress().skills.rikken || null;
 
 // The player says a typed answer marked wrong was in fact right (a valid
 // phrasing the checker does not know). Re-scores that one answer.
-export function overrule(skillId, before) {
+export function overrule(skillId, before, part = '') {
   const p = progress();
-  const wrong = adaptive.update(before, false);
-  const right = adaptive.update(before, true);
-  p.skills = { ...p.skills, [skillId]: right.state };
+  const wrong = adaptive.update(before, false, undefined, part);
+  const right = adaptive.update(before, true, undefined, part);
+  p.skills = { ...p.skills, [skillId]: { ...right.state, at: Date.now() } };
   p.xp += right.gained - wrong.gained;
   saveProgress(p);
   const kind = skillId.split(':')[0];
@@ -112,8 +128,20 @@ export function best(skillId, key, value, lowerIsBetter = false) {
   const p = progress();
   const s = { ...skill(skillId) };
   const r = adaptive.recordBest(s, key, value, lowerIsBetter);
-  if (r) { p.skills = { ...p.skills, [skillId]: s }; saveProgress(p); }
+  if (r) { p.skills = { ...p.skills, [skillId]: { ...s, at: Date.now() } }; saveProgress(p); }
   return r;
+}
+
+// A counting stage opens the next once it is solid: level 4.5 or more, with 80%
+// right over at least the last 12 answers. Returns the stage it opened.
+export function unlockNextStage(stageId) {
+  const p = profile();
+  const idx = COUNT_STAGES.findIndex((s) => s.id === stageId);
+  if (idx < 0 || idx + 1 !== p.count.unlocked || idx + 1 >= COUNT_STAGES.length) return null;
+  const s = skill('count:' + stageId);
+  if (s.recent.length < 12 || adaptive.accuracy(s, 12) < 0.8 || s.skill < 4.5) return null;
+  saveProfile({ count: { ...p.count, unlocked: idx + 2 } });
+  return COUNT_STAGES[idx + 1];
 }
 
 // Items answered wrong come back sooner; getting them right lets them fade.
@@ -170,7 +198,8 @@ export function today(now = Date.now()) {
 let lastDayWrite = 0;
 export function saveDay(day, opts = {}) {
   const now = Date.now();
-  const { newVisit, ...clean } = day;
+  const { newVisit, ...rest } = day;
+  const clean = lockin.countByDevice(store.get('days/' + rest.date), rest, store.deviceId());
   // Time ticks are frequent; write them through at most every 20 s.
   const urgent = opts.urgent || now - lastDayWrite > 20000;
   if (urgent) lastDayWrite = now;
@@ -231,16 +260,43 @@ export function storyKey(card) {
   } catch { return 'id:' + card?.id; }
 }
 
+// Posts from X in the shape of a card. `posts` are everything the chosen
+// accounts wrote; `home` are the few the agent picked from the X home page.
+const asCard = (id, d, chosen) => ({
+  ...d, id, post: true, sourceType: 'x', domain: 'x.com', publishedAt: d.at, addedAt: d.capturedAt,
+  title: (d.text || d.quoted?.text || d.link?.title || 'Post').replace(/\s+/g, ' ').slice(0, 90),
+  ...(chosen ? {} : { account: undefined, by: d.author }),
+});
+export function homePicks() { return store.list('home').map(([id, d]) => asCard(id, d, false)); }
+// Newest first, a reply giving way to posts up to six hours older, and not the same person twice running while someone else waits.
+const rank = (c) => c.publishedAt - (c.kind === 'reply' ? 6 * 3600000 : 0);
+export function accountPosts(now = Date.now()) {
+  const on = new Set(profile().accounts.filter((a) => !a.muted).map((a) => a.handle.toLowerCase()));
+  const left = store.list('posts').map(([id, d]) => asCard(id, d, true))
+    .filter((c) => on.has(String(c.account).toLowerCase()) && now - c.addedAt < MAX_AGE_MS && c.author)
+    .sort((a, b) => rank(b) - rank(a) || (a.id < b.id ? 1 : -1));
+  const out = [];
+  while (left.length) {
+    const last = out[out.length - 1]?.account;
+    const i = left.findIndex((c) => c.account !== last);
+    out.push(...left.splice(Math.max(0, i), 1));
+  }
+  return out;
+}
+
 export function unseenFeed(now = Date.now()) {
   const rated = new Set(store.list('ratings').map(([id]) => id));
   // Stories already rated under another id or link are not shown again.
   const seenStories = new Set(store.list('ratings').map(([, r]) => (r.url ? storyKey({ ...r, sourceType: (r.f || []).includes('type:release') ? 'release' : undefined }) : null)).filter(Boolean));
+  // Topics narrow what is found by searching; an account you chose is wanted whatever it is about.
+  const topics = new Set(profile().topics);
   const muted = new Set(profile().accounts.filter((a) => a.muted).map((a) => a.handle.toLowerCase()));
   const taken = new Set();
-  const fresh = allCards()
+  const fresh = [...allCards(), ...homePicks()]
     .filter((c) => !rated.has(c.id)
       && (c.addedAt || 0) <= now
       && (now - (c.addedAt || 0)) < MAX_AGE_MS
+      && (c.account || !c.topic || topics.has(c.topic))
       && !(c.account && muted.has(String(c.account).toLowerCase().replace(/^@/, ''))))
     .sort((a, b) => (b.score || 0) - (a.score || 0) || (a.addedAt || 0) - (b.addedAt || 0) || String(a.id).localeCompare(String(b.id)))
     .filter((c) => {
@@ -249,13 +305,27 @@ export function unseenFeed(now = Date.now()) {
       taken.add(k);
       return true;
     });
-  return prefs.rank(prefModel(), fresh);
+  const picked = prefs.rank(prefModel(), fresh);
+  // Posts by chosen accounts are never held back or ranked away: all of them
+  // come, turn about with the agent's picks.
+  const posts = accountPosts(now).filter((c) => {
+    const k = storyKey(c);
+    if (rated.has(c.id) || seenStories.has(k) || taken.has(k)) return false;
+    taken.add(k);
+    return true;
+  });
+  // Three queues taking turns, so a long X home page never buries the agent's cards or the accounts.
+  const lanes = [picked.shown.filter((c) => !c.post), posts, picked.shown.filter((c) => c.post)];
+  const shown = [];
+  for (let i = 0; i < Math.max(...lanes.map((l) => l.length)); i++) for (const l of lanes) shown.push(...l.slice(i, i + 1));
+  return { shown, held: picked.held };
 }
 
 export function rateCard(card, r, opened = false) {
   if (store.get('ratings/' + card.id)) return false;
   store.set('ratings/' + card.id, { r, at: Date.now(), f: prefs.featuresOf(card), opened, title: card.title, url: card.url });
-  const p = progress(); const ev = touchStreak(p); if (ev) saveProgress(p);
+  // Passing over a card is not a day kept.
+  const p = progress(); const ev = r === 'skip' ? null : touchStreak(p); if (ev) saveProgress(p);
   const d = today(); const w = String(windowId(Date.now()));
   d.feedWin = { w, n: (d.feedWin?.w === w ? d.feedWin.n : 0) + 1 };
   saveDay(d, { silent: true });
@@ -284,15 +354,23 @@ export function noteOpened() { bumpDay({ opened: 1 }); }
 
 export function feedMeta() { return store.get('meta/feed') || null; }
 
-// When the next batch is expected: the agent's own word if it gave one and it
-// is still in the future, otherwise the next 20-minute mark.
-export function nextRefreshAt(now = Date.now()) {
+// What is coming next, and when: held-over cards, cards already found and
+// queued, or the agent's next look. `late` is a look that should have finished by
+// now. Null when nothing is known, so no screen has to invent a time.
+const RUN_TAKES_MS = 12 * 60000;
+export function nextUp(now = Date.now()) {
   const q = queued(now);
   const over = heldOver(now) ? nextWindowAt(now) : Infinity;
-  if (q.length || over < Infinity) return Math.min(q[0] ?? Infinity, over);
-  const m = feedMeta();
-  if (m?.nextRunAt && m.nextRunAt > now) return m.nextRunAt;
-  return nextWindowAt(now);
+  if (q.length || over < Infinity) return { at: Math.min(q[0] ?? Infinity, over), kind: 'cards' };
+  const at = feedMeta()?.nextRunAt;
+  if (!at) return null;
+  if (at > now) return { at, kind: 'look' };
+  return { at, kind: now - at < RUN_TAKES_MS ? 'looking' : 'late' };
+}
+// When to look again: that time, or the next 20-minute mark.
+export function nextRefreshAt(now = Date.now()) {
+  const n = nextUp(now);
+  return n && n.at > now ? n.at : nextWindowAt(now);
 }
 
 // Release times of cards the agent has already vetted but that are held for a
@@ -319,6 +397,7 @@ export function currentDeck(now = Date.now()) {
   const deck = buildDeck({
     feed: shown, now, done,
     shownThisWindow: d.feedWin?.w === w ? d.feedWin.n : 0,
+    digest: newDigest(now),
     warmup: !(d.drillsDone || 0) && !(d.feedSeen || 0),
     rotate: d.drillsDone || 0,
     drills: { srs: p.srs.on, french: p.french.on, count: p.count.on, game: p.games.on },
@@ -328,15 +407,25 @@ export function currentDeck(now = Date.now()) {
   return { ...deck, held, window: w };
 }
 
-export function markDrillDone(kind, gameId) {
+// Skipped by a swipe and then undone: it is waiting again.
+export function unmarkDrill(kind) {
+  const d = today(); const w = String(windowId(Date.now()));
+  if (!d.drillSlots?.[w]?.[kind]) return;
+  const { [kind]: gone, ...left } = d.drillSlots[w];
+  d.drillSlots = { ...d.drillSlots, [w]: gone > 1 ? { ...left, [kind]: gone - 1 } : left };
+  saveDay(d, { urgent: true });
+}
+
+// `again`: the second showing of a drill that was skipped, already counted for this window.
+export function markDrillDone(kind, gameId, skipped = false, again = false) {
   const d = today();
   const w = String(windowId(Date.now()));
   // Keep only this window and the previous one.
   const keep = {};
   for (const k of Object.keys(d.drillSlots || {})) if (Number(k) >= Number(w) - 1) keep[k] = d.drillSlots[k];
-  keep[w] = { ...(keep[w] || {}), [kind]: 1 };
+  keep[w] = { ...(keep[w] || {}), [kind]: (Number(keep[w]?.[kind]) || 0) + (again ? 0 : 1) };
   d.drillSlots = keep;
-  d.drillsDone = (d.drillsDone || 0) + 1;
+  if (!skipped) d.drillsDone = (d.drillsDone || 0) + 1;
   saveDay(d, { urgent: true });
   if (kind === 'game' && gameId) { const p = progress(); p.lastGame = gameId; saveProgress(p); }
 }
@@ -356,15 +445,37 @@ export function facts() {
 }
 export function factCount() { let n = 0; for (const [, doc] of store.list('srsFacts')) n += Object.keys(doc.facts || {}).length; return n; }
 
-export const NEW_PER_DAY = 10;
+export const NEW_PER_DAY = 30;
+const NEW_EVERY = 3; // one new fact after every so many reviews
+
+// Turn about between the decks the facts came from, so one big deck does not
+// crowd out the small ones. Keeps the order inside each deck.
+export function mixDecks(list, start = 0) {
+  const by = new Map();
+  for (const f of list) { const k = f.c || ''; if (!by.has(k)) by.set(k, []); by.get(k).push(f); }
+  const decks = [...by.keys()].sort().map((k) => by.get(k));
+  const out = [];
+  for (let i = 0; out.length < list.length; i++) { const f = decks[(i + start) % decks.length].shift(); if (f) out.push(f); }
+  return out;
+}
+
+// Not now: it stays due and comes back in a later round today, unscored.
+export const SKIP_REST_MS = 30 * 60000;
+export function skipFact(fact, now = Date.now()) {
+  const d = today(now);
+  d.srsSkips = { ...d.srsSkips, [fact.id]: now };
+  saveDay(d, { silent: true });
+}
 
 export function dueFacts(now = Date.now()) {
-  const all = facts();
-  const due = all.filter((f) => f.srs.reps > 0 && fsrs.isDue(f.srs, now)).sort((a, b) => a.srs.due - b.srs.due);
   const d = today(now);
+  const all = facts().filter((f) => !(now - (d.srsSkips?.[f.id] || 0) < SKIP_REST_MS));
+  const due = mixDecks(all.filter((f) => f.srs.reps > 0 && fsrs.isDue(f.srs, now)).sort((a, b) => a.srs.due - b.srs.due), d.srs || 0);
   const newLeft = Math.max(0, NEW_PER_DAY - (d.srsNew || 0));
-  const fresh = all.filter((f) => !f.srs.reps).slice(0, newLeft);
-  return [...due, ...fresh];
+  const fresh = mixDecks(all.filter((f) => !f.srs.reps), d.srs || 0).slice(0, newLeft);
+  const out = [];
+  while (due.length || fresh.length) out.push(...due.splice(0, NEW_EVERY), ...fresh.splice(0, 1));
+  return out;
 }
 
 export function reviewFact(fact, rating, now = Date.now()) {
@@ -376,7 +487,7 @@ export function reviewFact(fact, rating, now = Date.now()) {
   const p = progress();
   const before = skill('srs');
   const res = adaptive.update(before, rating > 1);
-  p.skills = { ...p.skills, [`srs`]: res.state };
+  p.skills = { ...p.skills, srs: { ...res.state, at: Date.now() } };
   p.xp += res.gained;
   const streakEvent = touchStreak(p);
   saveProgress(p);
@@ -440,6 +551,19 @@ export function addAccount(raw) {
 export function removeAccount(handle) { saveProfile({ accounts: profile().accounts.filter((a) => a.handle !== handle) }); }
 export function toggleMute(handle) { saveProfile({ accounts: profile().accounts.map((a) => (a.handle === handle ? { ...a, muted: !a.muted } : a)) }); }
 
+/**
+ * What the X reader last did. The browser extension reads at most every eleven hours, while the
+ * person's browser is open. The older reader on GitHub (still possible to run by hand) has no `by`.
+ */
+export function readerState(now = Date.now()) {
+  const r = store.get('reader/x');
+  const day = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate());
+  const browser = r?.by === 'browser';
+  const next = browser ? r.at + 11 * 3600000 : [11, 23, 35].map((h) => day + (h * 60 + 23) * 60000).find((t) => t > now);
+  if (!r || !Number.isFinite(r.at)) return { kind: 'never', next };
+  const kind = r.status === 'auth' ? 'auth' : r.status === 'blocked' && !r.read ? 'blocked' : r.read > 0 ? 'read' : r.status === 'rate-limited' ? 'slow' : 'empty';
+  return { kind, next, browser, at: r.at, read: r.read || 0, total: r.total || 0 };
+}
 export function digests() { return store.list('digests').map(([id, d]) => ({ id, ...d })).sort((a, b) => (a.date < b.date ? 1 : -1)); }
 
 // ---------------------------------------------------------------- scoreboard
@@ -457,8 +581,18 @@ export function week(offset = 0, now = Date.now()) {
     french: sum('french'), frenchRight: sum('frenchRight'),
     count: sum('count'), countRight: sum('countRight'),
     games: sum('games'), gamesRight: sum('gamesRight'),
+    rikken: sum('rikken'), rikkenPoints: sum('rikkenUp') - sum('rikkenDown'), rikkenChoices: sum('rikkenChoices'), rikkenGood: sum('rikkenGood'),
     xp: sum('xp'), activeDays: days.filter((d) => d.activeMs > 0).length,
   };
 }
 
 export { TOPICS, WINDOW_MS, adaptive };
+
+// The digest worth showing: from the last day, with something in it.
+export function latestDigest(now = Date.now()) {
+  const d = digests()[0];
+  if (!d || !d.generatedAt || now - d.generatedAt > 30 * 3600000) return null;
+  return d.whatsNew || (d.clusters || []).length || (d.accounts || []).some((a) => (a.lines || []).length) ? d : null;
+}
+export function newDigest(now = Date.now()) { const d = latestDigest(now); return d && d.generatedAt > (progress().digestAt || 0) ? d : null; }
+export function markDigestSeen(d) { const p = progress(); p.digestAt = Math.max(p.digestAt || 0, d.generatedAt); saveProgress(p); }

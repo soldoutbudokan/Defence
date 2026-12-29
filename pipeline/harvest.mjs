@@ -16,7 +16,7 @@ export const USER_AGENT = 'defence-feed/1.0';
 const MAX_BODY = 3_000_000;
 
 const PAPER_HOSTS = /(^|\.)(arxiv\.org|biorxiv\.org|medrxiv\.org|ssrn\.com|nber\.org|doi\.org|nature\.com|science\.org|pnas\.org|nejm\.org|thelancet\.com|jamanetwork\.com|bmj\.com|acm\.org|openreview\.net|aclanthology\.org|plos\.org|cell\.com|ieee\.org)$/;
-const NEWS_HOSTS = /(^|\.)(reuters\.com|apnews\.com|bbc\.com|bbc\.co\.uk|nytimes\.com|ft\.com|wsj\.com|bloomberg\.com|theguardian\.com|economist\.com|washingtonpost\.com|arstechnica\.com|theverge\.com|techcrunch\.com|statnews\.com|npr\.org|404media\.co|theregister\.com|wired\.com|quantamagazine\.org)$/;
+const NEWS_HOSTS = /(^|\.)(reuters\.com|apnews\.com|bbc\.com|bbc\.co\.uk|nytimes\.com|ft\.com|wsj\.com|bloomberg\.com|theguardian\.com|economist\.com|washingtonpost\.com|arstechnica\.com|theverge\.com|techcrunch\.com|statnews\.com|cbc\.ca|cnbc\.com|npr\.org|404media\.co|theregister\.com|wired\.com|quantamagazine\.org)$/;
 const VIDEO_HOSTS = /(^|\.)(youtube\.com|vimeo\.com|twitch\.tv)$/;
 
 export function guessSourceType(canon, fallback = 'blog') {

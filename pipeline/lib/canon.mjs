@@ -63,7 +63,7 @@ const INTERNAL_TLDS = new Set(['localhost', 'local', 'internal', 'intranet', 'la
 
 /** Query parameters that survive canonicalisation. Everything else (tracking, affiliate, session, paging) is dropped. */
 const HOST_PARAMS = {
-  'youtube.com': ['v'], 'news.ycombinator.com': ['id'], 'openreview.net': ['id'], 'papers.ssrn.com': ['abstract_id'],
+  'youtube.com': ['v'], 'news.ycombinator.com': ['id'], 'lesswrong.com': ['commentId'], 'alignmentforum.org': ['commentId'], 'openreview.net': ['id'], 'papers.ssrn.com': ['abstract_id'],
   'ssrn.com': ['abstract_id'], 'x.com': [], 'arxiv.org': [], 'github.com': [], 'gitlab.com': [], 'codeberg.org': [], 'lobste.rs': [],
   'reddit.com': [], 'medium.com': [], 'substack.com': [], 'wikipedia.org': [], 'nature.com': [], 'science.org': [], 'doi.org': [],
   'huggingface.co': [], 'alphaxiv.org': [], 'nytimes.com': [], 'ft.com': [], 'bloomberg.com': [], 'reuters.com': [], 'bbc.com': [],
@@ -200,8 +200,8 @@ function keptQuery(host, path, searchParams) {
   const out = [];
   const seen = new Set();
   for (const [k, v] of searchParams) {
-    const key = k.toLowerCase();
-    if (!allow.includes(key) || seen.has(key) || !SAFE_VALUE.test(v) || looksLikeUrlValue(v)) continue;
+    const key = allow.find((a) => a.toLowerCase() === k.toLowerCase());
+    if (!key || seen.has(key) || !SAFE_VALUE.test(v) || looksLikeUrlValue(v)) continue;
     seen.add(key); out.push([key, v]);
   }
   out.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));

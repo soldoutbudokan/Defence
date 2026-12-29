@@ -20,6 +20,11 @@ export function weekOf(key) {
   return Array.from({ length: 7 }, (_, i) => addDays(start, i));
 }
 
+export function monthDay(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d, 12).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
 export function clockTime(ms) {
   return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }

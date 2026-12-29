@@ -7,7 +7,8 @@
 // It only listens to the GraphQL responses the web app makes anyway. It never logs in with a
 // password and never retries in a loop.
 //
-// Output `status`: ok | partial | auth | rate-limited | error, and `auth`: ok | logged-out | unknown.
+// Output `status`: ok | partial | blocked | auth | rate-limited | error, and `auth`: ok | logged-out | unknown.
+//   blocked       X answered 403 for a page: it refuses this machine or browser. The run stops at once.
 //   auth          login wall, 401/403, or a logged-out shell (guest-token timeline requests, a login
 //                 prompt in the page, or the auth cookie gone). The run stops; the cookies need replacing.
 //   rate-limited  X answered 429. The run waits once (Retry-After, 30 s to 5 min), retries that one
@@ -23,42 +24,23 @@ import dns from 'node:dns';
 import https from 'node:https';
 import net from 'node:net';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { canonicalUrl, domainOf } from '../lib/canon.mjs';
 import { cleanText, looksLikeInjection } from '../lib/sanitize.mjs';
-import { parseTimeline, threadsOf } from './parse.mjs';
+import { buildPosts } from './posts.mjs';
+import { parseTimeline, linkConversations, embeddedResponses, shapeOf } from './parse.mjs';
+import { GRAPHQL_RE, HANDLE_RE, HOME_RE, LINKS_PER_ACCOUNT, accountsFromApp, assembleAccount, isAuthWall, lower, ownPosts, pickLinks, recentPosts, selectDetailTargets, statusFile, validHandles } from './assemble.mjs';
 
-export const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
-export const GRAPHQL_RE = /\/i\/api\/graphql\/[^/]+\/(UserTweets|UserTweetsAndReplies|TweetDetail)(?:[/?]|$)/;
+export { GRAPHQL_RE, HANDLE_RE, accountsFromApp, assembleAccount, isAuthWall, ownPosts, pickLinks, recentPosts, selectDetailTargets, statusFile, validHandles };
+
+const ANY_GRAPHQL_RE = /^https:\/\/(?:x\.com\/i\/api|api\.x\.com)\/graphql\/[^/]+\/([A-Za-z]{1,60})(?:[/?]|$)/;
 export const LINK_UA = 'defence-feed/1.0';
-const LINKS_PER_ACCOUNT = 3;
 const LINKS_PER_RUN = 20;
 /** The Playwright release the scan is written against. Keep in step with PLAYWRIGHT_VERSION in data-repo/scan.yml. */
 export const PLAYWRIGHT_VERSION = '1.49.1';
 
 // ───────────────────────── pure helpers (unit-tested without a browser) ─────────────────────────
-
-/** Valid, de-duplicated handles (no @), at most `max`. Also returns how many entries were dropped. */
-export function validHandles(list, max = 12) {
-  const raw = Array.isArray(list) ? list : list && Array.isArray(list.accounts) ? list.accounts : [];
-  const out = []; const seen = new Set(); let dropped = 0;
-  for (const item of raw) {
-    const h = (typeof item === 'string' ? item : item && typeof item.handle === 'string' ? item.handle : '').trim().replace(/^@/, '');
-    if (!HANDLE_RE.test(h) || seen.has(h.toLowerCase())) { dropped++; continue; }
-    seen.add(h.toLowerCase()); out.push(h);
-  }
-  const cap = Number.isInteger(max) && max > 0 ? Math.min(max, 40) : 12;
-  return { handles: out.slice(0, cap), dropped: dropped + Math.max(0, out.length - cap) };
-}
-
-/** True when the page URL is a login / challenge wall. */
-export function isAuthWall(url) {
-  try {
-    const u = new URL(url);
-    return /^\/(i\/flow\/(login|signup|consent_flow)|login|account\/access|account\/login_challenge)(\/|$)/.test(u.pathname);
-  } catch { return false; }
-}
 
 function v4Private(ip) {
   const p = ip.split('.').map(Number);
@@ -130,8 +112,8 @@ export async function checkLinkUrl(url, { lookup = dnsLookup } = {}) {
 }
 
 /** Title, meta description and the first ~1500 chars of visible text of an HTML page. All sanitised. */
-export function extractPage(html) {
-  const src = typeof html === 'string' ? html.slice(0, 400000) : '';
+export function extractPage(html, { textMax = 1500 } = {}) {
+  const src = typeof html === 'string' ? html.slice(0, 1500000) : '';
   const t = /<title[^>]*>([\s\S]*?)<\/title\s*>/i.exec(src);
   let description = '';
   for (const tag of src.match(/<meta\b[^>]*>/gi) || []) {
@@ -139,10 +121,12 @@ export function extractPage(html) {
     const c = /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
     if (c && (c[1] ?? c[2]).trim()) { description = c[1] ?? c[2]; break; }
   }
-  const body = src
+  // Asked for a whole article: take the longest <article>, so menus and other headlines stay out.
+  const article = textMax > 1500 ? (src.match(/<article\b[\s\S]*?<\/article\s*>/gi) || []).sort((a, b) => b.length - a.length)[0] : null;
+  const body = (article && article.length > 2000 ? article : src)
     .replace(/<head\b[\s\S]*?<\/head\s*>/gi, ' ')
     .replace(/<(script|style|noscript|template|svg|nav|header|footer|aside|form|iframe|button|select)\b[\s\S]*?<\/\1\s*>/gi, ' ');
-  const out = { title: cleanText(t ? t[1] : '', 200), description: cleanText(description, 400), text: cleanText(body, 1500), flags: [] };
+  const out = { title: cleanText(t ? t[1] : '', 200), description: cleanText(description, 400), text: cleanText(body, textMax), flags: [] };
   const everything = cleanText(src, 60000);
   if (looksLikeInjection(src) || looksLikeInjection(everything) || looksLikeInjection(`${out.title} ${out.description} ${out.text}`)) {
     // Keep the fact that the link exists; drop its words so nothing downstream reads them.
@@ -222,7 +206,7 @@ async function readCapped(res, maxBytes) {
  * and by default through `pinnedFetch`, which re-checks the resolved address at connect time)
  * and summarises it. Never throws.
  */
-export async function expandLink(url, { fetchImpl = pinnedFetch, lookup = dnsLookup, timeoutMs = 8000, maxBytes = 300000 } = {}) {
+export async function expandLink(url, { fetchImpl = pinnedFetch, lookup = dnsLookup, timeoutMs = 8000, maxBytes = 300000, textMax } = {}) {
   const result = { url, canon: canonicalUrl(url), title: '', description: '', text: '', flags: [] };
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -232,6 +216,7 @@ export async function expandLink(url, { fetchImpl = pinnedFetch, lookup = dnsLoo
       const check = await checkLinkUrl(current, { lookup });
       if (!check.ok) { result.flags.push(`blocked:${check.reason}`); return result; }
       const res = await fetchImpl(current, {
+        maxBytes,
         signal: ctl.signal, redirect: 'manual', credentials: 'omit', referrerPolicy: 'no-referrer',
         headers: { 'user-agent': LINK_UA, accept: 'text/html,application/xhtml+xml;q=0.9,text/plain;q=0.5' },
       });
@@ -244,7 +229,7 @@ export async function expandLink(url, { fetchImpl = pinnedFetch, lookup = dnsLoo
       if (!res.ok) { result.flags.push('http-error'); return result; }
       const type = String((res.headers && res.headers.get && res.headers.get('content-type')) || '').toLowerCase();
       if (type && !/text\/html|application\/xhtml|text\/plain/.test(type)) { result.flags.push('not-html'); return result; }
-      const page = extractPage(await readCapped(res, maxBytes));
+      const page = extractPage(await readCapped(res, maxBytes), { textMax });
       const finalCanon = canonicalUrl(current);
       if (finalCanon && finalCanon !== result.canon) result.finalCanon = finalCanon;
       return { ...result, ...page, flags: [...result.flags, ...page.flags] };
@@ -255,79 +240,6 @@ export async function expandLink(url, { fetchImpl = pinnedFetch, lookup = dnsLoo
     result.flags.push(e && e.name === 'AbortError' ? 'timeout' : 'fetch-error');
     return result;
   } finally { clearTimeout(timer); }
-}
-
-const lower = (s) => String(s || '').toLowerCase();
-const when = (p) => (Number.isFinite(p.retweetedAt) ? p.retweetedAt : p.createdAt);
-
-/** Posts by the account (own posts, replies, quotes) plus its reposts. */
-export function ownPosts(posts, handle) {
-  const me = lower(handle);
-  return posts.filter((p) => (p.retweetedBy != null ? lower(p.retweetedBy) === me : lower(p.author) === me));
-}
-
-export function recentPosts(posts, sinceMs) {
-  return posts.filter((p) => Number.isFinite(when(p)) && when(p) >= sinceMs);
-}
-
-/** Up to `max` status ids worth opening: the account's most substantial recent self-threads and link posts. */
-export function selectDetailTargets(posts, handle, { max = 3 } = {}) {
-  const me = lower(handle);
-  const mine = posts.filter((p) => !p.retweetedBy && lower(p.author) === me && /^\d{1,25}$/.test(p.id));
-  const byConv = new Map();
-  for (const p of mine) {
-    if (p.isReply && lower(p.inReplyToUser) !== me) continue; // replies to others are not thread heads
-    const key = p.conversationId || p.id;
-    if (!byConv.has(key)) byConv.set(key, []);
-    byConv.get(key).push(p);
-  }
-  const scored = [];
-  for (const [conversationId, list] of byConv) {
-    const head = list.find((p) => p.id === conversationId) || list.slice().sort((a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : 1))[0];
-    const hasLink = list.some((p) => p.urls && p.urls.length);
-    const chars = list.reduce((n, p) => n + (p.text ? p.text.length : 0), 0);
-    const likes = Math.max(...list.map((p) => (p.metrics && p.metrics.likes) || 0));
-    const score = (list.length > 1 ? 3 + Math.min(list.length, 6) : 0) + (hasLink ? 2 : 0) + Math.min(chars / 280, 4) + Math.log10(likes + 1) / 2;
-    if (list.length < 2 && !hasLink && chars < 200) continue; // nothing more to learn by opening it
-    scored.push({ id: head.id, conversationId, score });
-  }
-  scored.sort((a, b) => b.score - a.score || (a.id < b.id ? 1 : -1));
-  return scored.slice(0, Math.max(0, max)).map(({ id, conversationId }) => ({ id, conversationId }));
-}
-
-/** Distinct external https links in the posts (not x.com / twitter.com / t.co), newest posts first. */
-export function pickLinks(posts, cap = LINKS_PER_ACCOUNT) {
-  const out = []; const seen = new Set();
-  const sorted = posts.slice().sort((a, b) => (when(b) || 0) - (when(a) || 0));
-  for (const p of sorted) {
-    for (const u of [...(p.urls || []), ...((p.quoted && p.quoted.urls) || [])]) {
-      const canon = canonicalUrl(u);
-      const host = canon && domainOf(canon);
-      if (!canon || !host || host === 'x.com' || host === 't.co' || host.endsWith('.x.com') || host.endsWith('.twitter.com')) continue;
-      if (seen.has(canon)) continue;
-      seen.add(canon); out.push(canon);
-      if (out.length >= cap) return out;
-    }
-  }
-  return out;
-}
-
-/** Shapes one account's captured posts into the output record. */
-export function assembleAccount(handle, allPosts, { now, sinceHours }) {
-  const own = ownPosts(allPosts, handle);
-  const recent = recentPosts(own, now - sinceHours * 3600000);
-  const recentIds = new Set(recent.map((p) => p.id));
-  const threads = threadsOf(own, handle).filter((t) => t.posts.some((p) => recentIds.has(p.id)));
-  const keep = new Map(recent.map((p) => [p.id, p]));
-  for (const t of threads) for (const p of t.posts) keep.set(p.id, p);
-  const posts = [...keep.values()].sort((a, b) => (when(b) || 0) - (when(a) || 0)).slice(0, 80);
-  const kept = new Set(posts.map((p) => p.id));
-  return {
-    handle, ok: true, posts,
-    threads: threads.map((t) => ({ conversationId: t.conversationId, postIds: t.posts.map((p) => p.id).filter((id) => kept.has(id)) }))
-      .filter((t) => t.postIds.length >= 2),
-    links: [],
-  };
 }
 
 // ───────────────────────────────── browser driving ─────────────────────────────────
@@ -358,11 +270,43 @@ export function retryAfterMs(headers, nowMs) {
   return null;
 }
 
+const tally = (o, k) => { if (k in o || Object.keys(o).length < 60) o[k] = (o[k] || 0) + 1; };
+const newDiag = () => ({ ops: {}, pages: {}, embedded: 0, unread: 0, challenge: 0, session: 0, articles: 0, shape: [] });
+
+function keepBody(state, op, json) {
+  state.bodies.push({ op, json });
+  if (!state.diag.shape.length) state.diag.shape = shapeOf(json);
+}
+
+function isDocument(res, url) {
+  try { return /^https:\/\/x\.com\//.test(url) && res.request().resourceType() === 'document'; } catch { return false; }
+}
+
 function attachCapture(page, state, now = Date.now) {
   page.on('response', (res) => {
     let url; let status;
     try { url = res.url(); status = res.status(); } catch { return; }
-    const m = GRAPHQL_RE.exec(url);
+    const any = ANY_GRAPHQL_RE.exec(url);
+    if (any) tally(state.diag.ops, `${any[1]} ${status}`);
+    if (isDocument(res, url)) {
+      tally(state.diag.pages, String(status));
+      if (status === 429) { state.rateLimited = true; return; }
+      // X turned the page itself away. That is an answer: the run ends here, and nothing tries to get past it.
+      if (status === 403) {
+        state.blocked = true;
+        if (/challenge/i.test(String(headerOf(res, 'cf-mitigated') || ''))) state.diag.challenge++;
+        return;
+      }
+      if (status !== 200) return;
+      // Since November 2026 the first page of posts is written into the HTML instead of being fetched.
+      state.docs.push(Promise.resolve().then(() => res.text()).then((html) => {
+        const found = embeddedResponses(html);
+        state.diag.embedded += found.length;
+        for (const json of found) if (parseTimeline(json).length) keepBody(state, 'embedded', json);
+      }).catch(() => { state.diag.unread++; }));
+      return;
+    }
+    const m = (state.home ? HOME_RE : GRAPHQL_RE).exec(url);
     if (!m) return;
     if (status === 429) {
       state.rateLimited = true;
@@ -378,7 +322,7 @@ function attachCapture(page, state, now = Date.now) {
     try { req = typeof res.request === 'function' ? res.request() : null; } catch { /* no request */ }
     if (headerOf(req, 'x-twitter-auth-type')) state.authed = true;
     else if (headerOf(req, 'x-guest-token')) state.guest = true;
-    const p = Promise.resolve().then(() => res.json()).then((json) => { state.bodies.push({ op: m[1], json }); }).catch(() => {});
+    const p = Promise.resolve().then(() => res.json()).then((json) => { keepBody(state, m[1], json); }).catch(() => {});
     state.pending.push(p);
   });
 }
@@ -386,10 +330,24 @@ function attachCapture(page, state, now = Date.now) {
 // Evaluated in the page. True when the page offers to log in and shows none of the logged-in chrome.
 const LOGIN_PROMPT = `(() => {
   const q = (s) => document.querySelector(s);
-  const prompt = q('a[href="/login"], a[href^="/i/flow/login"], a[href^="/i/flow/signup"], [data-testid="loginButton"], [data-testid="login"], [data-testid="signupButton"], [data-testid="BottomBar"]');
-  const session = q('[data-testid="SideNav_AccountSwitcher_Button"], [data-testid="AppTabBar_Profile_Link"], [data-testid="SideNav_NewTweet_Button"], a[href="/compose/post"]');
+  const prompt = q('a[href="/login"], a[href^="/i/flow/login"], a[href^="/i/flow/signup"], [data-testid="loginButton"], [data-testid="login"], [data-testid="signupButton"], [data-testid="BottomBar"], a[href^="/i/jf/onboarding"]');
+  const session = q('[data-testid="SideNav_AccountSwitcher_Button"], [data-testid="AppTabBar_Profile_Link"], [data-testid="SideNav_NewTweet_Button"], a[href="/compose/post"], nav a[aria-label="Profile"]');
   return !!prompt && !session;
 })()`;
+
+// Evaluated in the page: is the account's own menu there, and how many posts are drawn? Counts only.
+const PAGE_STATE = `(() => ({
+  session: !!document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"], [data-testid="AppTabBar_Profile_Link"], nav a[aria-label="Profile"]'),
+  articles: document.querySelectorAll('article').length,
+}))()`;
+
+async function noteState(page, state) {
+  try {
+    const s = await page.evaluate(PAGE_STATE);
+    if (s && s.session === true) { state.authed = true; state.diag.session++; }
+    if (s && Number.isFinite(s.articles)) state.diag.articles += s.articles;
+  } catch { /* page gone or navigating */ }
+}
 
 /**
  * True when the page is a logged-out shell even though the URL is not a login wall: the timeline
@@ -411,12 +369,14 @@ export async function loggedOutShell(page, state) {
 
 async function visit(page, state, url, { sleep, random, scrolls }) {
   const n0 = state.bodies.length + state.pending.length;
-  const stop = () => (state.rateLimited ? 'rate-limited' : state.auth ? 'auth' : null);
+  const stop = () => (state.blocked ? 'blocked' : state.rateLimited ? 'rate-limited' : state.auth ? 'auth' : null);
   try { await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }); } catch { return stop() || 'nav-error'; }
   const walled = () => { try { return isAuthWall(page.url()); } catch { return false; } };
-  const got = await waitFor(() => state.rateLimited || state.auth || walled() || state.pending.length + state.bodies.length > n0, 20000, sleep);
+  const got = await waitFor(() => state.blocked || state.rateLimited || state.auth || walled() || state.pending.length + state.bodies.length > n0, 20000, sleep);
+  if (state.blocked) return 'blocked';
   if (state.rateLimited) return 'rate-limited';
   if (state.auth || walled() || await loggedOutShell(page, state)) { state.auth = true; return 'auth'; }
+  await noteState(page, state);
   if (!got) return 'no-timeline';
   for (let k = 0; k < scrolls; k++) {
     await sleep(1200 + random() * 1800);
@@ -425,33 +385,45 @@ async function visit(page, state, url, { sleep, random, scrolls }) {
     if (state.auth || walled()) { state.auth = true; return 'auth'; }
   }
   await sleep(1200 + random() * 1300);
-  await Promise.allSettled(state.pending.splice(0));
+  await Promise.allSettled([...state.pending.splice(0), ...state.docs.splice(0)]);
   return stop() || 'ok';
+}
+
+/** The burner's own home page: what X would have shown, for the feed agent to choose from. */
+async function scanHome(page, state, { now, sinceHours, sleep, random, own }) {
+  Object.assign(state, { bodies: [], pending: [], docs: [], home: true });
+  let r;
+  try { r = await visit(page, state, 'https://x.com/home', { sleep, random, scrolls: 5 }); } finally { state.home = false; }
+  const byId = new Map();
+  for (const b of state.bodies) for (const p of parseTimeline(b.json)) if (!byId.has(p.id)) byId.set(p.id, p);
+  const mine = new Set(own.map(lower));
+  const posts = recentPosts([...byId.values()], now() - sinceHours * 3600000).filter((p) => !mine.has(lower(p.author))).slice(0, 100);
+  return { ok: r === 'ok', ...(r === 'ok' ? {} : { error: r }), posts };
 }
 
 /** Scans one account with an already-authenticated page. Returns the account record (+ `auth` / `rateLimited` when stopped). */
 export async function scanAccount(page, state, handle, { now, sinceHours, sleep, random, maxDetail = 3 }) {
   if (!HANDLE_RE.test(handle)) return { handle, ok: false, error: 'invalid-handle', posts: [], threads: [], links: [] };
-  state.bodies = []; state.pending = [];
+  state.bodies = []; state.pending = []; state.docs = [];
   const fail = (error) => ({ handle, ok: false, error, posts: [], threads: [], links: [], auth: error === 'auth', rateLimited: error === 'rate-limited' });
   const parseAll = () => {
     const byId = new Map();
     for (const b of state.bodies) for (const p of parseTimeline(b.json)) if (!byId.has(p.id)) byId.set(p.id, p);
-    return [...byId.values()];
+    return linkConversations([...byId.values()]);
   };
 
   const first = await visit(page, state, `https://x.com/${handle}`, { sleep, random, scrolls: 1 + Math.floor(random() * 2) });
   if (first !== 'ok') return fail(first);
   await sleep(2000 + random() * 3000);
   const second = await visit(page, state, `https://x.com/${handle}/with_replies`, { sleep, random, scrolls: 1 + Math.floor(random() * 2) });
-  if (second === 'auth' || second === 'rate-limited') return fail(second);
+  if (['auth', 'rate-limited', 'blocked'].includes(second)) return fail(second);
 
   const since = now() - sinceHours * 3600000;
   const targets = selectDetailTargets(recentPosts(ownPosts(parseAll(), handle), since), handle, { max: maxDetail });
   for (const t of targets) {
     await sleep(2500 + random() * 3500);
     const r = await visit(page, state, `https://x.com/${handle}/status/${t.id}`, { sleep, random, scrolls: 1 });
-    if (r === 'auth' || r === 'rate-limited') return fail(r);
+    if (['auth', 'rate-limited', 'blocked'].includes(r)) return fail(r);
   }
   const all = parseAll();
   const acc = assembleAccount(handle, all, { now: now(), sinceHours });
@@ -466,7 +438,7 @@ export async function scanAccount(page, state, handle, { now, sinceHours, sleep,
  */
 export async function runScan({
   handles, cookies, launch, sinceHours = 30, now = Date.now, sleep = realSleep, random = Math.random,
-  log = () => {}, budgetMs = 10 * 60000, expand = expandLink,
+  log = () => {}, budgetMs = 10 * 60000, expand = expandLink, home = false,
 }) {
   const started = now();
   const out = { scannedAt: started, status: 'ok', auth: 'unknown', accounts: [] };
@@ -484,12 +456,20 @@ export async function runScan({
       { name: 'ct0', value: cookies.ct0, domain: '.x.com', path: '/', httpOnly: false, secure: true, sameSite: 'Lax' },
     ]);
     const page = await context.newPage();
-    const state = { bodies: [], pending: [], auth: false, rateLimited: false, retryAfterMs: null, authed: false, guest: false };
+    const state = { bodies: [], pending: [], docs: [], diag: newDiag(), auth: false, rateLimited: false, retryAfterMs: null, authed: false, guest: false };
     attachCapture(page, state, now);
+    out.diag = state.diag; // names and counts only: enough to see what changed when a read comes back empty
 
+    if (home) {
+      out.home = await scanHome(page, state, { now, sinceHours, sleep, random, own: handles });
+      if (out.home.error === 'auth' || out.home.error === 'blocked') out.status = out.home.error;
+      state.rateLimited = false; // the accounts matter more; a limit that still holds shows up there
+      log(`home: ${out.home.ok ? 'ok' : out.home.error} posts=${out.home.posts.length}`);
+      if (out.status === 'ok') await sleep(8000 + random() * 8000);
+    }
     let backedOff = false;
     for (let i = 0; i < handles.length; i++) {
-      if (out.status === 'auth' || out.status === 'rate-limited' || now() - started > budgetMs) {
+      if (['auth', 'rate-limited', 'blocked'].includes(out.status) || now() - started > budgetMs) {
         if (out.status === 'ok') out.status = 'partial';
         out.accounts.push(blank(handles[i], 'not-reached'));
         continue;
@@ -512,13 +492,14 @@ export async function runScan({
         if (acc.rateLimited) out.status = 'rate-limited';
       }
       if (acc.auth) out.status = 'auth';
+      if (acc.error === 'blocked') out.status = 'blocked';
       delete acc.auth; delete acc.rateLimited;
       out.accounts.push(acc);
       log(`account ${i + 1}/${handles.length}: ${acc.ok ? 'ok' : acc.error} posts=${acc.posts.length} threads=${acc.threads.length}`);
     }
     out.auth = out.status === 'auth' ? 'logged-out' : state.authed ? 'ok' : 'unknown';
   } catch {
-    out.status = out.status === 'auth' ? 'auth' : 'error';
+    out.status = ['auth', 'blocked'].includes(out.status) ? out.status : 'error';
     for (const h of handles) if (!out.accounts.some((a) => a.handle === h)) out.accounts.push(blank(h, 'not-reached'));
   } finally {
     try { if (browser) await browser.close(); } catch { /* nothing to do */ }
@@ -539,6 +520,7 @@ export async function runScan({
   if (out.status === 'auth') out.auth = 'logged-out';
   if ((out.status === 'ok' || out.status === 'partial') && out.accounts.length && !out.accounts.some((a) => a.ok)) out.status = 'error';
   else if (out.status === 'ok' && out.accounts.some((a) => !a.ok)) out.status = 'partial';
+  if (out.diag) log(`embedded=${out.diag.embedded} unread=${out.diag.unread} challenge=${out.diag.challenge} session-pages=${out.diag.session} articles=${out.diag.articles} pages=${JSON.stringify(out.diag.pages)} ops=${JSON.stringify(out.diag.ops)}`);
   log(`links: fetched=${fetched} flagged=${flagged}`);
   log(`status: ${out.status} auth: ${out.auth}`);
   return out;
@@ -572,7 +554,7 @@ async function main() {
     delete process.env.X_AUTH_TOKEN; delete process.env.X_CT0; // the browser process must not inherit them
     let list;
     try { list = JSON.parse(readFileSync(args.accounts, 'utf8')); } catch { throw new Error('cannot read the accounts file as JSON'); }
-    ({ handles, dropped } = validHandles(list, Number.parseInt(args['max-accounts'] ?? '12', 10)));
+    ({ handles, dropped } = validHandles(accountsFromApp(list) ?? list, Number.parseInt(args['max-accounts'] ?? '12', 10)));
     if (!handles.length) throw new Error('the accounts file has no valid handles');
   } catch (e) {
     process.stderr.write(`scan: ${e.message}\n`);
@@ -594,11 +576,17 @@ async function main() {
     const have = createRequire(import.meta.url)('playwright/package.json').version;
     if (have !== PLAYWRIGHT_VERSION) log(`playwright ${have} is installed; this scan is pinned to ${PLAYWRIGHT_VERSION}`);
   } catch { /* version not readable: carry on */ }
-  const result = await runScan({ handles, cookies, launch: () => chromium.launch({ headless: true }), sinceHours, budgetMs, log });
+  const result = await runScan({ handles, cookies, launch: () => chromium.launch({ headless: true }), sinceHours, budgetMs, log, home: true });
   mkdirSync(dirname(args.out), { recursive: true });
-  const tmp = `${args.out}.tmp`;
-  writeFileSync(tmp, JSON.stringify(result, null, 1) + '\n');
-  renameSync(tmp, args.out);
+  const save = (path, data) => { writeFileSync(`${path}.tmp`, data); renameSync(`${path}.tmp`, path); };
+  save(args.out, JSON.stringify(result, null, 1) + '\n');
+  const postsFile = join(dirname(args.out), 'posts.json');
+  let before = {};
+  try { before = JSON.parse(readFileSync(postsFile, 'utf8')).docs || {}; } catch { /* the first scan */ }
+  const docs = buildPosts(result, before);
+  save(postsFile, JSON.stringify({ v: 1, docs }, null, 1) + '\n');
+  log(`posts for the feed: ${Object.keys(docs).length}`);
+  save(join(dirname(args.out), 'status.json'), JSON.stringify(statusFile(result)) + '\n');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

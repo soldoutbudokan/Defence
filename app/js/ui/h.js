@@ -5,7 +5,11 @@ import * as store from '../core/store.js';
 // Re-render when saved state changes.
 export function useStore() {
   const [v, setV] = useState(store.getVersion());
-  useEffect(() => store.subscribe(setV), []);
+  useEffect(() => {
+    const off = store.subscribe(setV);
+    setV(store.getVersion());        // something may have changed between the first draw and now
+    return off;
+  }, []);
   return v;
 }
 

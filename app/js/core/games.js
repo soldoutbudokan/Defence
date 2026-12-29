@@ -1095,6 +1095,15 @@ export function nimWinningMoves(piles) {
   return out;
 }
 
+// Why the position left behind is lost for whoever must move from it.
+function nimWhy(left) {
+  if (!left.length) return 'That takes the last one.';
+  if (left.length === 2) return `That leaves ${left[0]} and ${left[1]}. Now copy every move in the other pile and you take the last one.`;
+  const bits = (n) => [4, 2, 1].filter((b) => n & b).join('+') || '0';
+  const big = left.some((n) => n > 7);
+  return `That leaves ${left.join(', ')}. ${big ? 'Split each pile into 8s, 4s, 2s and 1s' : `Split into 4s, 2s and 1s: ${left.map(bits).join(' | ')}`}; each size now comes in pairs, so you can always answer.`;
+}
+
 function nimRound(tier, rng) {
   const count = tier <= 3 ? 2 : tier <= 7 ? 3 : 4;
   const max = { 1: 5, 2: 7, 3: 9, 4: 5, 5: 6, 6: 7, 7: 9, 8: 6, 9: 8, 10: 9 }[tier];
@@ -1139,7 +1148,7 @@ function nimRound(tier, rng) {
     misere: false,
     options: shuffle(rng, options),
     answer,
-    explain: `Nim-sum ${piles.join(' \u2295 ')} = ${xorAll(piles)}. Take ${answer.take} from pile ${answer.pile + 1} (${p} ${'\u2192'} ${p - answer.take}) to leave nim-sum 0.`,
+    explain: nimWhy(piles.map((n, i) => (i === answer.pile ? p - answer.take : n)).filter(Boolean)),
     input: 'choice',
   };
 }
@@ -1231,7 +1240,7 @@ function checkStrategy(round, input) {
 
 export const math = {
   id: 'math',
-  name: 'Mental Math',
+  name: 'Mental math',
   blurb: 'Arithmetic in your head, against the clock.',
   skill: 'calculation',
   modes: [],
@@ -1240,7 +1249,7 @@ export const math = {
 };
 export const odds = {
   id: 'odds',
-  name: 'Odds & Edges',
+  name: 'Odds & edges',
   blurb: 'Implied probability, EV, vig and Kelly at speed.',
   skill: 'probability',
   modes: Object.keys(ODDS_BUILDERS),
@@ -1258,7 +1267,7 @@ export const estimate = {
 };
 export const memory = {
   id: 'memory',
-  name: 'Memory Span',
+  name: 'Memory span',
   blurb: 'Hold digits and grid positions in working memory.',
   skill: 'working memory',
   modes: MEMORY_MODES,
@@ -1285,7 +1294,7 @@ export const reflex = {
 };
 export const strategy = {
   id: 'strategy',
-  name: 'Best Move',
+  name: 'Best move',
   blurb: 'Tiny games with one provably best choice.',
   skill: 'decision making',
   modes: STRATEGY_MODES,
@@ -1346,18 +1355,18 @@ const LEVEL_TEXT = {
     'interleaved rules / 5 people',
     'interleaved and mixed rules / 5 people',
   ],
-  reflex: (l) => `go/no-go under ${Math.round(lerp(l, 520, 300))} ms / Stroop ${(lerp(l, 2500, 1100) / 1000).toFixed(1)} s`,
+  reflex: (l) => `react in ${Math.round(lerp(l, 520, 300) / 10) * 10} ms, or name the ink`,
   strategy: [
-    '2 piles to 5 / wide EV gaps',
-    '2 piles to 7 / wide EV gaps',
-    '2 piles to 9 / clear EV gaps',
-    '3 piles to 5 / bets with a loss leg',
-    '3 piles to 6 / closer EVs',
-    '3 piles to 7 / three bets',
-    '3 piles to 9 / close EVs',
-    '4 piles to 6 / close EVs',
-    '4 piles to 8 / very close EVs',
-    '4 piles to 9 / very close EVs',
+    'Nim with 2 piles, easy bets',
+    'Nim with 2 piles, easy bets',
+    'Nim with 2 piles, clear bets',
+    'Nim with 3 piles, bets that can lose',
+    'Nim with 3 piles, closer bets',
+    'Nim with 3 piles, three bets',
+    'Nim with 3 piles, close bets',
+    'Nim with 4 piles, close bets',
+    'Nim with 4 piles, very close bets',
+    'Nim with 4 piles, very close bets',
   ],
 };
 

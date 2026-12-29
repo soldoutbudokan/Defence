@@ -2,15 +2,16 @@
 
 import { html, useState, useMemo, useEffect, useLayoutEffect, cx } from '../ui/h.js';
 import { I } from '../ui/icons.js';
+import { MathText } from '../ui/math.js';
 import * as model from '../core/model.js';
 import * as fsrs from '../core/fsrs.js';
-import { Shell, Continue, Summary, useEnter } from './shell.js';
+import { Shell, EndFoot, Summary, graded, useEnter } from './shell.js';
 import { sfx, buzz } from '../ui/fx.js';
 
 const PER_CARD = 4;
 const GRADES = [[1, 'Again'], [2, 'Hard'], [3, 'Good'], [4, 'Easy']];
 
-export function SrsDrill({ active, next, count = PER_CARD }) {
+export function SrsDrill({ active, next, more, note, count = PER_CARD }) {
   // A fact graded Again comes back once at the end of the set, for the
   // retrieval practice; only its first answer moves its schedule.
   const [batch, setBatch] = useState(() => model.dueFacts().slice(0, count));
@@ -24,12 +25,18 @@ export function SrsDrill({ active, next, count = PER_CARD }) {
   const reveal = () => { if (!shown && !done) { setShown(true); sfx.tap(); } };
   const grade = (r) => {
     if (!shown || done) return;
-    if (r > 1) { sfx.right(); buzz(8); } else { sfx.wrong(); }
+    if (r > 1) { sfx.right(model.skill('srs').streak); buzz(8); } else { sfx.wrong(); }
     if (!fact.again) { const res = model.reviewFact(fact, r); setXp((x) => x + res.gained); }
     if (r === 1 && !fact.again) setBatch((b) => [...b, { ...fact, again: true }]);
     setMarks((m) => [...m, r > 1 ? 'ok' : 'no']);
     setShown(false);
     setI(i + 1);
+  };
+  // This fact steps aside and stays due; the next one takes over.
+  const pass = () => {
+    sfx.tap();
+    if (!fact.again) model.skipFact(fact);
+    setMarks((m) => [...m, 'skip']); setShown(false); setI(i + 1);
   };
   useEnter(() => (done ? next() : reveal()), active && !shown);
   useLayoutEffect(() => {
@@ -44,18 +51,18 @@ export function SrsDrill({ active, next, count = PER_CARD }) {
   const left = model.dueFacts().length;
 
   return html`
-    <${Shell} kind="srs" icon=${I.bulb} name="Your facts" sub=${done ? 'Reviewed' : fact?.again ? 'Once more' : fact?.srs.reps ? 'Due for review' : 'New fact'} skillId=${null} steps=${steps}
-      foot=${done ? html`<${Continue} onClick=${next} />` : shown
+    <${Shell} kind="srs" icon=${I.bulb} name="Your facts" sub=${done ? 'Reviewed' : fact?.again ? 'Once more' : fact?.srs.reps ? 'Due for review' : 'New fact'} skillId=${null} steps=${steps} onSkip=${done ? null : pass}
+      foot=${done ? html`<${EndFoot} ...${{ next, more, note }} />` : shown
         ? html`<div class="grades" data-nodrag>${GRADES.map(([r, label]) => html`<button class=${'grade g' + r} onClick=${() => grade(r)}>${label}<small>${fact.again ? '' : fsrs.fmtInterval(prev[r])}</small></button>`)}</div>`
         : html`<button class="btn" onClick=${reveal}>Show answer<span class="kbd">space</span></button>`}>
       ${done ? html`
-        <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${batch.length} xp=${xp}>
+        <${Summary} right=${marks.filter((m) => m === 'ok').length} total=${graded(marks)} xp=${xp} skillId="srs">
           <p class="note">${left > 0 ? `${left} more due. They’ll come round in later sets.` : 'Nothing else is due right now.'}</p>
         <//>` : html`
-        <div class="fact" data-scroll>
+        <div class="board fact" data-scroll>
           ${fact.c ? html`<div class="ctx">${fact.c}</div>` : null}
-          <div class="q">${fact.f}</div>
-          ${shown ? html`<hr /><div class="a">${fact.b}</div>` : null}
+          <div class=${cx('q', fact.f.length > 150 ? 'xlong' : fact.f.length > 80 && 'long')}><${MathText} key=${fact.id} text=${fact.f} tex=${fact.fx} /></div>
+          ${shown ? html`<hr /><div class=${cx('a', fact.b.length > 170 && 'long')}><${MathText} key=${fact.id} text=${fact.b} tex=${fact.bx} /></div>` : null}
         </div>`}
     <//>`;
 }

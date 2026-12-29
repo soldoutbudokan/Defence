@@ -947,16 +947,20 @@ test('drillDeviation: both sides of every index, answers recomputed', () => {
           assert.equal(d.player, null);
           assert.equal(d.basic, 'N');
         } else {
-          assert.equal(d.player.length, 2);
+          // A stand-or-hit question the table would answer with surrender is dealt as three cards.
+          const twoCards = [{ r: 'T', s: 'S' }, { r: String(d.dev.player.total - 10), s: 'S' }];
+          const sur = d.dev.set === 'I18' && d.dev.player.kind === 'hard' && d.dev.player.total > 12 && expectedFromChart(twoCards, d.up, rules).action === 'R';
+          assert.equal(d.player.length, sur ? 3 : 2, d.dev.id);
           assert.ok(!d.player.some((k) => k.r === 'A'), 'hard hands only');
           if (d.dev.player.kind === 'pair') assert.ok(d.player.every((k) => valOf(k.r) === 10));
           else {
             assert.equal(hardSum(d.player), d.dev.player.total);
-            assert.notEqual(valOf(d.player[0].r), valOf(d.player[1].r), 'not a pair');
+            if (d.player.length === 2) assert.notEqual(valOf(d.player[0].r), valOf(d.player[1].r), 'not a pair');
           }
           const fab = d.dev.set === 'Fab4';
-          assert.equal(d.surrenderAllowed, fab);
-          assert.equal(d.basic, expectedFromChart(d.player, d.up, { ...rules, surrender: fab }).action);
+          assert.equal(d.surrenderAllowed, rules.surrender && d.player.length === 2);
+          if (fab) assert.equal(d.surrenderAllowed, true);
+          assert.equal(d.basic, expectedFromChart(d.player.length === 2 ? d.player : twoCards, d.up, { ...rules, surrender: d.surrenderAllowed }).action);
         }
         assert.equal(d.isDeviation, d.answer !== d.basic);
         if (d.dev.set === 'Fab4') assert.ok(level >= 7 && rules.surrender);
@@ -976,4 +980,16 @@ test('drillDeviation: both sides of every index, answers recomputed', () => {
   assert.equal(deviationPool(7).length, 15 + 4);
   assert.equal(deviationPool(9).length, 22);
   assert.equal(deviationPool(10, { surrender: false }).length, 18);
+});
+
+test('one hand at one count has one right answer, whichever drill asks', () => {
+  const rules = { h17: true, das: true, surrender: true };
+  const said = new Map();
+  for (let level = 1; level <= 10; level++) for (let seed = 1; seed <= 1500; seed++) {
+    const d = drillDeviation(level, mulberry32(seed * 31 + level), rules);
+    if (!d.player) continue;
+    const k = `${d.player.length} cards, ${d.dev.hand}, ${d.tc}`;
+    if (said.has(k)) assert.equal(said.get(k), d.answer, k); else said.set(k, d.answer);
+    if (!d.isDeviation) assert.equal(d.answer, basicStrategy(d.player, d.up, rules).action, k);
+  }
 });
