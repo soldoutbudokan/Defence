@@ -15,7 +15,7 @@ using namespace std;
 struct Side { string brain; int samples = 0, bidSamples = 0; Tune t; float mix = 12; };
 static map<string, Brain*> brains;
 static Side parse(const char* a) { Side s; string x = a; size_t p; vector<string> v; while ((p = x.find(',')) != string::npos) { v.push_back(x.substr(0, p)); x = x.substr(p + 1); } v.push_back(x); s.brain = v[0];
-  for (size_t i = 1; i < v.size(); i++) { string k = v[i].substr(0, v[i].find('=')); float f = atof(v[i].c_str() + k.size() + 1); if (k == "n") s.samples = f; if (k == "b") s.bidSamples = f; if (k == "w") s.t.worlds = f; if (k == "tp") s.t.tPlay = f; if (k == "ep") s.t.ePlay = f; if (k == "tb") s.t.tBid = f; if (k == "eb") s.t.eBid = f; if (k == "up") s.t.usePlay = f; if (k == "ch") s.t.chain = f; if (k == "burn") s.t.burn = f; if (k == "mix") s.mix = f; }
+  for (size_t i = 1; i < v.size(); i++) { string k = v[i].substr(0, v[i].find('=')); float f = atof(v[i].c_str() + k.size() + 1); if (k == "n") s.samples = f; if (k == "b") s.bidSamples = f; if (k == "w") s.t.worlds = f; if (k == "tp") s.t.tPlay = f; if (k == "ep") s.t.ePlay = f; if (k == "tb") s.t.tBid = f; if (k == "eb") s.t.eBid = f; if (k == "up") s.t.usePlay = f; if (k == "ch") s.t.chain = f; if (k == "burn") s.t.burn = f; if (k == "mix") s.mix = f; if (k == "ab") s.t.allBids = f; if (k == "cut") s.t.cut = f; }
   if (!brains.count(s.brain)) { Brain* b = new Brain; FILE* f = fopen(s.brain.c_str(), "rb"); if (!f || fread(b, sizeof(Brain), 1, f) != 1) exit(1); fclose(f); brains[s.brain] = b; } return s; }
 static thread_local const Brain* cur = nullptr;
 static void use(const Side& s) { const Brain* b = brains[s.brain]; Wp = b; tune = s.t; }

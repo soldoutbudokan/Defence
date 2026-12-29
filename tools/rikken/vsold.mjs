@@ -1,13 +1,17 @@
 // New AI against the old "hardest" (RikkenGame), same table: every deal twice, seats swapped.
+// Needs a clone of RikkenGame: OLD=/path/to/RikkenGame (default: beside this repo).
 // node vsold.mjs deals seed pack samples ms [oldskill]
-import * as R from '/home/claude/defence/app/js/core/rikken.js';
-import { readDeclaration } from '/home/claude/defence/app/js/core/rikkenai.js';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import * as R from '../../app/js/core/rikken.js';
+import { readDeclaration } from '../../app/js/core/rikkenai.js';
 import { load } from './ai-node.mjs';
-import { loadAI } from '/home/claude/soldoutbudokan/rikkengame/ai-bench/harness.mjs';
-import { mulberry32 } from '/home/claude/defence/app/js/core/rng.js';
+import { mulberry32 } from '../../app/js/core/rng.js';
 const [,, D, seed, pack, samples, ms, skill = 'hardest'] = process.argv;
-const O = loadAI('/home/claude/soldoutbudokan/rikkengame/Rikken.jsx');
-const ai = await load(new URL('./rikken.wasm', import.meta.url), pack); ai.seed(Number(seed) * 77 + 1);
+const OLD = resolve(process.env.OLD || new URL('../../../RikkenGame', import.meta.url).pathname);
+const { loadAI } = await import(pathToFileURL(OLD + '/ai-bench/harness.mjs').href);
+const O = loadAI(OLD + '/Rikken.jsx');
+const ai = await load(new URL('../../app/rikken/rikken.wasm', import.meta.url), pack); ai.seed(Number(seed) * 77 + 1);
 const rng = mulberry32(Number(seed) * 9973 + 5);
 const S = 'SHCD'; const oc = (c) => ({ s: S[R.suit(c)], r: R.rank(c) + 2, id: S[R.suit(c)] + (R.rank(c) + 2) }); const nc = (c) => S.indexOf(c.s) * 13 + c.r - 2;
 const KEYS = ['pass', ...O.RULES.contracts.map((c) => c.key)]; const opt = { samples: Number(samples), ms: Number(ms) };

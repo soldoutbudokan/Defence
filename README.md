@@ -16,6 +16,8 @@ short drills in between, and a hard stop.
   quick brain games. Difficulty adapts to hold you at roughly five right in six.
   Drills ride along with cards (one for every two); a refresh with no new cards
   brings no new drills either, apart from one warm-up round on the day's first visit.
+- **Rikken.** The four-player Dutch trick game against three AI players that learned by
+  self-play and never see your cards. How it works: `tools/rikken/README.md`.
 - **Lock in.** Time is counted across the whole day. At your limit it tells you to
   stop, and gets blunter and more effortful to dismiss each time you ignore it.
 - **Interception.** A browser extension and an iPhone Shortcut send X's home feed

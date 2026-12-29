@@ -16,7 +16,7 @@ struct View {
   int partner;                           // -1 unless I may know
   u64 faceUp;                            // an open misere hand, once shown (what it holds now)
 };
-struct Tune { float tBid = 1.2f, eBid = .08f, tPlay = .35f, ePlay = .06f; int worlds = 160, chain = 10, burn = 120; bool usePlay = true; };
+struct Tune { float tBid = 1.2f, eBid = .08f, tPlay = .35f, ePlay = .06f; int worlds = 160, chain = 10, burn = 120; bool usePlay = true, allBids = true; float cut = 3; };
 static TLS Tune tune;
 #ifdef TLS_PTR
 static TLS const Brain* Wp;
@@ -194,7 +194,8 @@ static int thinkStart(int k) {
   else { u64 L = legalCards(g, V.seat); o = playQ(g, V.seat, L); for (u64 m = L; m; m &= m - 1) { q[ncand] = o[ft.card(low(m))]; cand[ncand++] = low(m); } }
   for (int i = 1; i < ncand; i++) for (int j = i; j > 0 && q[j] > q[j - 1]; j--) { float t = q[j]; q[j] = q[j - 1]; q[j - 1] = t; int c = cand[j]; cand[j] = cand[j - 1]; cand[j - 1] = c; }
   mx = q[0]; int keep = 0; static const float GAP[3] = {5, 3, 4}; static const int MOST[3] = {5, 6, 8};
-  while (keep < ncand && (wide || (keep < MOST[k] && (mx - q[keep]) * PTS < GAP[k]))) keep++;
+  while (keep < ncand && (wide || (k == 0 && tune.allBids) || // the networks have seen too few freak hands to rule a bid out unseen
+     (keep < MOST[k] && (mx - q[keep]) * PTS < GAP[k]))) keep++;
   for (int i = 0; i < ncand; i++) { tot[i] = 0; prior[i] = q[i] * PTS; } alive = keep; done = 0; nworld = 0; ndraw = 0;
   return alive;
 }
@@ -205,7 +206,8 @@ static bool thinkMore(int n) {
   while (n-- > 0 && done < ndraw && alive > 1) {
     const u64* d = world[drawn[done]]; for (int i = 0; i < alive; i++) { float x = tryIn(d, cand[i]); tot[i] += x; if (wide) got[i][done] = x; } done++;
     if (!wide && (done == ndraw / 6 || done == ndraw / 3 || done == ndraw * 2 / 3)) { // look harder only at what is still in the running
-      for (int i = 1; i < alive; i++) for (int j = i; j > 0 && tot[j] > tot[j - 1]; j--) { double t = tot[j]; tot[j] = tot[j - 1]; tot[j - 1] = t; int c = cand[j]; cand[j] = cand[j - 1]; cand[j - 1] = c; float p = prior[j]; prior[j] = prior[j - 1]; prior[j - 1] = p; }
+      auto v = [](int i) { return tot[i] + tune.cut * prior[i]; };
+      for (int i = 1; i < alive; i++) for (int j = i; j > 0 && v(j) > v(j - 1); j--) { double t = tot[j]; tot[j] = tot[j - 1]; tot[j - 1] = t; int c = cand[j]; cand[j] = cand[j - 1]; cand[j - 1] = c; float p = prior[j]; prior[j] = prior[j - 1]; prior[j - 1] = p; }
       int most = done == ndraw / 6 ? 5 : done == ndraw / 3 ? 3 : 2; if (alive > most) alive = most;
     }
   }
