@@ -1,8 +1,13 @@
 // Reads the feeds and works out which headlines are new and could be big. Everything here is
 // text from the open web: it is cleaned and only ever treated as data.
-import { cleanText, looksLikeInjection } from '../../pipeline/lib/sanitize.mjs';
+import { cleanText } from '../../pipeline/lib/sanitize.mjs';
 import { sameStorySets, storySet } from '../../pipeline/lib/canon.mjs';
 import { outletOf } from '../../app/js/data/outlets.js';
+
+// Headlines written at the model rather than at readers. The feeds are known outlets and the model
+// can only answer with a score, so this is a second lock; the feed agent's far wider net would
+// drop real news.
+const PLANTED = /\b(ignore|disregard|forget|override)\b.{0,30}\b(instructions?|prompts?|rules)\b|\bsystem prompt\b|\b(score|rate|rank|mark) (this|it)\b.{0,30}\b10\b|"alert"\s*:/i;
 
 const MAX_BYTES = 90_000;           // feeds list the newest first, so the start is enough
 const MAX_JSON = 1_500_000;
@@ -92,11 +97,11 @@ export function tidy(raw, now) {
     const id = idOf(outlet, words);
     if (have.has(id)) continue;
     have.add(id);
-    const hostile = looksLikeInjection(title);
+    const hostile = PLANTED.test(title);
     const summary = cleanText(r.summary, 260);
     out.push({
       id, title, outlet, words, kind: r.kind, url: r.url.split('#')[0], published: r.published,
-      summary: looksLikeInjection(summary) ? '' : summary,
+      summary: PLANTED.test(summary) ? '' : summary,
       stale: hostile || isFiller(title) || !r.published || now - r.published > FRESH_MS || r.published - now > 600000,
     });
   }
