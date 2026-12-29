@@ -190,8 +190,9 @@ export function App() {
         ${nav()}
         <div class="keys">
           <div><kbd>→</kbd> alpha <kbd>←</kbd> slop</div>
-          <div><kbd>↓</kbd> next <kbd>O</kbd> open</div>
-          <div><kbd>1</kbd>–<kbd>4</kbd> answer <kbd>Z</kbd> undo</div>
+          <div><kbd>↓</kbd> next <kbd>↑</kbd> back</div>
+          <div><kbd>O</kbd> open <kbd>Z</kbd> undo</div>
+          <div><kbd>1</kbd>–<kbd>4</kbd> answer</div>
         </div>
       </nav>
       <main class="main">

@@ -28,7 +28,7 @@ export function Week({ now }) {
     <div class="days">${days.map((d, i) => { const on = (d.feedSeen || 0) + (d.srs || 0) + (d.french || 0) + (d.count || 0) + (d.games || 0) > 0; return html`<div class=${cx(on && 'on', d.key === today && 'today')}><small>${DOW[i][0]}</small><i>${on ? html`<${I.check} />` : null}</i></div>`; })}</div></div>`;
 }
 
-export function EndCard({ fresh, trail = [], onReload, played, held, goto }) {
+export function EndCard({ fresh, onBack, onList, trail = [], onReload, played, held, goto }) {
   useStore();
   const now = useNow(1000);
   const d = model.today(now);
@@ -108,6 +108,8 @@ export function EndCard({ fresh, trail = [], onReload, played, held, goto }) {
         <div class="stat"><div class="v">${drillN ? Math.round((100 * drillRight) / drillN) + '%' : '–'}</div><div class="k">right in drills</div></div>
         <div class="stat"><div class="v">${Math.round(d.activeMs / 60000)}<small> of ${model.profile().limits.dayMin}</small></div><div class="k">minutes used</div></div>
       </div>` : null}
+
+      ${onBack ? html`<div class="end-back"><button class="btn small quiet" onClick=${onBack}><${I.back} />Last card</button><button class="btn small quiet" onClick=${onList}>All passed cards</button></div>` : null}
 
       ${kept.length ? html`
         <div class="kept">

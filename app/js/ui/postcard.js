@@ -9,7 +9,7 @@ import { ago } from '../core/dates.js';
 
 const KIND = { post: 'Post', quote: 'Quote', thread: 'Thread', repost: 'Repost', reply: 'Reply' };
 
-export function PostCard({ card, look, onRate, onOpen }) {
+export function PostCard({ card, look, onRate, onOpen, onBack, mark }) {
   const d = look || { pal: PALETTES[0], art: 'dots', seed: 1 };
   const url = safeUrl(card.url), link = card.link && safeUrl(card.link.url) ? card.link : null;
   const [more, setMore] = useState(false);
@@ -48,5 +48,5 @@ export function PostCard({ card, look, onRate, onOpen }) {
       ${more ? html`<span class="more-hint" aria-hidden="true">more ↓</span>` : null}
       ${url ? html`<div class="src-row"><a class="source" href=${url} target="_blank" rel="noopener noreferrer" onClick=${onOpen} data-nodrag><span class="dom"><b>Open the post</b><small>x.com</small></span><${I.ext} /></a><${CopyButton} text=${[card.text, card.quoted ? `@${card.quoted.author || 'unknown'}: ${card.quoted.text}` : '', url].filter(Boolean).join('\n\n')} /></div>` : null}
     </article>
-    <${RateButtons} onRate=${onRate} />`;
+    <${RateButtons} ...${{ onRate, onBack, mark }} />`;
 }

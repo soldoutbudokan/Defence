@@ -84,7 +84,7 @@ test('swipes rate cards: right alpha, left slop, up skip', async (b) => {
   assert.deepEqual(errors, []);
 });
 
-test('swipe down brings a skipped card back; a rated one stays gone', async (b) => {
+test('swipe down goes back through passed cards and changes no rating by itself', async (b) => {
   const { page } = await H.open(b, { seed: feedOnly(4), clock: T0 });
   const first = await topTitle(page);
   await H.swipe(page, 'down', { ms: 0 }); await settle(page);
@@ -94,13 +94,61 @@ test('swipe down brings a skipped card back; a rated one stays gone', async (b) 
   assert.notEqual(second, first);
   await H.swipe(page, 'down', { ms: 0 }); await settle(page);
   assert.equal(await topTitle(page), first);
-  assert.deepEqual(await ratings(page), {}, 'going back takes the skip back');
-  assert.equal((await day(page)).feedSeen, 0);
+  assert.deepEqual(await ratings(page), { fx00: 'skip' });
+  assert.match(await page.locator('.rewound').textContent(), /Skipped just now/);
   await H.swipe(page, 'right', { ms: 0 }); await settle(page);
   assert.equal(await topTitle(page), second);
   await H.swipe(page, 'down', { ms: 0 }); await settle(page);
-  assert.equal(await topTitle(page), second, 'an alpha card does not come back by accident');
-  assert.deepEqual(await ratings(page), { fx00: 'alpha' });
+  assert.equal(await topTitle(page), first, 'a rated card can be seen again too');
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  assert.equal(await topTitle(page), second, 'forward is back to where you were');
+  assert.equal(await page.locator('.rewound').count(), 0);
+  assert.deepEqual(await ratings(page), { fx00: 'alpha' }, 'moving on from it keeps the alpha');
+  const d = await day(page); assert.deepEqual([d.alpha, d.skipped, d.feedSeen, d.feedWin.n], [1, 0, 1, 1], 'one card, counted once');
+});
+
+test('rewind reaches cards passed on another device, further back than this round', async (b) => {
+  const cards = H.fixtureCards(5, T0); const seed = { 'state/profile': plain, ...cards };
+  const at = { fx00: T0 - 30 * 3600e3, fx01: T0 - 7200e3, fx02: T0 - 60e3 };
+  for (const [id, t] of Object.entries(at)) seed['ratings/' + id] = { r: id === 'fx01' ? 'slop' : 'skip', at: t, f: [], title: cards['cards/' + id].title, url: cards['cards/' + id].url, _u: t };
+  seed['ratings/gone'] = { r: 'alpha', at: T0 - 3600e3, f: [], title: 'Card no longer kept', url: 'https://example.com/gone', _u: 1 };
+  const DK = '2026-03-09'; seed['days/' + DK] = { date: DK, activeMs: 1, alpha: 0, slop: 0, skipped: 1, feedSeen: 1, _u: 1 };
+  const { page, errors } = await H.open(b, { seed, clock: T0 });
+  const live = await topTitle(page), t = (id) => cards['cards/' + id].title;
+  const back = page.locator('.slot.top .act.rewind');
+  await back.click(); await settle(page); assert.equal(await topTitle(page), t('fx02'));
+  await back.click(); await settle(page); assert.equal(await topTitle(page), t('fx01'));
+  assert.equal(await page.locator('.slot.top .act.slop').getAttribute('aria-pressed'), 'true');
+  await back.click(); await settle(page); assert.equal(await topTitle(page), t('fx00'));
+  assert.ok(await back.isDisabled(), 'that was the oldest');
+  await page.locator('.slot.top .act.alpha').click(); await settle(page);
+  assert.equal(await topTitle(page), t('fx01'), 'and on, one card at a time');
+  const r = await H.state(page, 'ratings/fx00');
+  assert.deepEqual([r.r, r.at], ['alpha', at.fx00], 'keeps its place in time');
+  assert.equal((await H.state(page, 'days/' + DK)).alpha, 1, 'counted on the day it was passed');
+  await page.getByRole('button', { name: 'Undo' }).click(); await page.clock.runFor(100);
+  assert.equal((await H.state(page, 'ratings/fx00')).r, 'skip');
+  await page.getByRole('button', { name: /Back to where you were/ }).click(); await settle(page);
+  assert.equal(await topTitle(page), live);
+  await back.click(); await settle(page); await page.getByRole('button', { name: 'All passed' }).click(); await page.clock.runFor(200);
+  assert.deepEqual(await page.locator('.passed b').allTextContents(), [t('fx02'), 'Card no longer kept', t('fx01'), t('fx00')]);
+  await page.locator('.passed', { hasText: t('fx00') }).click(); await settle(page);
+  assert.equal(await topTitle(page), t('fx00'));
+  assert.deepEqual(errors, []);
+});
+
+test('the last card, skipped by accident, can be reached from the end; so can a skipped exercise', async (b) => {
+  const { page } = await H.open(b, { seed: { 'state/profile': { ...plain, french: { on: true } }, ...H.fixtureCards(1, T0) }, clock: T0 });
+  const first = await topTitle(page);
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  assert.equal(await page.locator('.slot.top .k-french').count(), 1);
+  await H.swipe(page, 'up', { ms: 0 }); await settle(page);
+  assert.equal(await page.locator('.slot.top .end').count(), 1);
+  await page.getByRole('button', { name: 'Last card' }).click(); await settle(page);
+  assert.equal(await page.locator('.slot.top .k-french').count(), 1, 'the exercise is taken up again');
+  assert.deepEqual(Object.values((await day(page)).drillSlots), [{}]);
+  await H.swipe(page, 'down', { ms: 0 }); await settle(page);
+  assert.equal(await topTitle(page), first);
 });
 
 test('looking at another tab does not lose your place, and a skip is not a day kept', async (b) => {

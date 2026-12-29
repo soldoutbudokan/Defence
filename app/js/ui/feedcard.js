@@ -18,7 +18,7 @@ export const safeUrl = (u) => (typeof u === 'string' && /^https:\/\//i.test(u) ?
 // smallest step still overflows does the text scroll.
 const STEPS = ['', 'dense', 'dense dense2', 'dense dense2 dense3'];
 
-export function FeedCard({ card, look, onRate, onOpen }) {
+export function FeedCard({ card, look, onRate, onOpen, onBack, mark }) {
   const url = safeUrl(card.url);
   const dom = card.domain || domainOf(card.url);
   const lvl = card.sure?.level;
@@ -68,7 +68,7 @@ export function FeedCard({ card, look, onRate, onOpen }) {
           <span class="dom"><b>${OPEN[card.sourceType] || 'Open the source'}</b><small>${dom}${card.via ? `, via ${card.via}` : ''}</small></span><${I.ext} />
         </a><${CopyButton} text=${[card.title, card.point, url].join('\n\n')} /></div>` : html`<div class="source"><span class="dom"><b>No link</b><small>Source link missing</small></span></div>`}
     </article>
-    <${RateButtons} onRate=${onRate} />`;
+    <${RateButtons} ...${{ onRate, onBack, mark }} />`;
 }
 
 // The whole card as text. Selecting by hand works too; this is the quick way on a phone.
@@ -79,12 +79,13 @@ export function CopyButton({ text }) {
   return html`<button class=${'copy' + (said ? ' said' : '')} onClick=${copy} data-nodrag aria-label="Copy this card">${said ? html`<span role="status">${said}</span>` : html`<${I.copy} />`}</button>`;
 }
 
-export function RateButtons({ onRate }) {
+export function RateButtons({ onRate, onBack, mark }) {
   return html`
     <div class="actions">
-      <button class="act slop" onClick=${() => onRate('slop')} aria-label="Mark as slop"><${I.sweep} />Slop</button>
+      <button class="act rewind" onClick=${onBack} disabled=${!onBack} aria-label="Go back to the last card"><${I.back} /></button>
+      <button class=${'act slop' + (mark === 'slop' ? ' was' : '')} aria-pressed=${mark ? mark === 'slop' : null} onClick=${() => onRate('slop')} aria-label="Mark as slop"><${I.sweep} />Slop</button>
       <button class="act skip" onClick=${() => onRate('skip')} aria-label="Skip"><${I.next} /></button>
-      <button class="act alpha" onClick=${() => onRate('alpha')} aria-label="Mark as alpha"><${I.bolt} />Alpha</button>
+      <button class=${'act alpha' + (mark === 'alpha' ? ' was' : '')} aria-pressed=${mark ? mark === 'alpha' : null} onClick=${() => onRate('alpha')} aria-label="Mark as alpha"><${I.bolt} />Alpha</button>
     </div>
     <div class="stamp alpha"><i><${I.bolt} /></i>Alpha</div>
     <div class="stamp slop"><i><${I.sweep} /></i>Slop</div>`;
