@@ -23,7 +23,7 @@ export const DEFAULT_PROFILE = {
   topics: DEFAULT_TOPICS,
   accounts: SUGGESTED_ACCOUNTS.slice(0, 7).map((a) => ({ handle: a.handle, muted: false })),
   limits: { ...lockin.DEFAULT_LIMITS },
-  french: { on: true, level: 'A2', accent: 'fr-CA' },
+  french: { on: true, level: 'A2' },
   count: { on: true, unlocked: 1, rules: { h17: true, das: true, surrender: true }, decks: 6 },
   games: { on: true },
   srs: { on: true },

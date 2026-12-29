@@ -6,7 +6,7 @@ import * as model from '../core/model.js';
 import * as F from '../core/french.js';
 import { partSkill } from '../core/adaptive.js';
 import { mulberry32 } from '../core/rng.js';
-import { speakFrench, stopSpeaking, canSpeak } from '../core/env.js';
+import { speakFrench, stopSpeaking, canSpeak, loadClip, primeOnTouch } from '../core/env.js';
 import { Shell, Verdict, EndFoot, Summary, score, useOptionKeys, useAfter } from './shell.js';
 import { sfx } from '../ui/fx.js';
 
@@ -24,7 +24,7 @@ export function FrenchDrill({ active, next, more, note, kind: forced }) {
   const p = model.profile();
   const rng = useMemo(() => mulberry32((Date.now() ^ (Math.random() * 1e9)) >>> 0), []);
   const [audio, setAudio] = useState(knownAudio);   // null until we know whether this device can speak French
-  useEffect(() => { canSpeak().then((v) => { knownAudio = v; setAudio(v); }); return stopSpeaking; }, []);
+  useEffect(() => { canSpeak().then((v) => { knownAudio = v; setAudio(v); }); const off = primeOnTouch(); return () => { off(); stopSpeaking(); }; }, []);
   const burst = useMemo(() => {
     const pr = model.progress();
     const st = model.skill('french');
@@ -67,11 +67,11 @@ export function FrenchDrill({ active, next, more, note, kind: forced }) {
       foot=${done ? html`<${EndFoot} ...${{ next, more, note }} />` : null}>
       ${done ? html`<${Summary} right=${marks.filter((m) => m === 'ok').length} total=${burst.length} xp=${xp} skillId="french" />`
         : waiting ? html`<div style="flex:1"></div>`
-        : html`<${Exercise} key=${i + ex.kind} ex=${ex} active=${active} accent=${p.french.accent} onResult=${onResult} onOverrule=${onOverrule} advance=${advance} />`}
+        : html`<${Exercise} key=${i + ex.kind} ex=${ex} active=${active} onResult=${onResult} onOverrule=${onOverrule} advance=${advance} />`}
     <//>`;
 }
 
-function Exercise({ ex, active, accent, onResult, onOverrule, advance }) {
+function Exercise({ ex, active, onResult, onOverrule, advance }) {
   const [silent, setSilent] = useState(false);
   const [overruled, setOverruled] = useState(false);
   const [result, setResult] = useState(null);
@@ -85,12 +85,13 @@ function Exercise({ ex, active, accent, onResult, onOverrule, advance }) {
   const listen = ex.kind === 'listen';
   const typing = ex.mode === 'type';
 
-  const say = async (rate = 1) => { setPlaying(true); const ok = await speakFrench(item.fr, { rate, accent }); setPlaying(false); if (!ok) setSilent(true); };
+  const say = async (rate = 1) => { setPlaying(true); const ok = await speakFrench(item.fr, { rate }); setPlaying(false); if (!ok) setSilent(true); };
+  useEffect(() => { loadClip(item.fr); }, []);
   // Autoplay needs a prior tap; by the time a drill card is on top there has been one.
   useEffect(() => { if (listen && active) { const t = setTimeout(() => say(1), 350); return () => clearTimeout(t); } return undefined; }, [active]);
   useEffect(() => { if (typing && active && window.matchMedia('(pointer: fine)').matches) input.current?.focus({ preventScroll: true }); }, [active]);
 
-  const finish = (ok, c) => { setCheck(c || null); setResult({ ok, ...onResult(ok) }); if (!listen && ok) speakFrench(item.fr, { accent }); };
+  const finish = (ok, c) => { setCheck(c || null); setResult({ ok, ...onResult(ok) }); if (!listen && ok) speakFrench(item.fr); };
   const choose = (o, k) => { if (result) return; setPicked(k); finish(o === ex.answer); };
   const submitTyped = (e) => { e?.preventDefault(); if (result || !typed.trim()) return; const c = F.checkTyped(typed, item); finish(c.ok, c); };
   const submitBuilt = () => { if (result || !placed.length) return; const c = F.checkBuilt(placed.map((k) => ex.tiles[k]), item); finish(typeof c === 'object' ? c.ok : !!c); };
@@ -112,12 +113,12 @@ function Exercise({ ex, active, accent, onResult, onOverrule, advance }) {
     ${listen ? html`
       <div class="board">
         <button class=${cx('speak', playing && 'playing')} onClick=${() => say(1)} aria-label="Play the sentence" data-nodrag><${I.speaker} /></button>
-        <button class="linkish" onClick=${() => say(0.72)} data-nodrag>Slower</button>
-        ${silent ? html`<p class="note">No sound came out on this device. Read it instead:<br/><span class="fr" style="font-size:18px;color:inherit">${ty(item.fr)}</span></p>` : null}
+        <button class="linkish" onClick=${() => say(0.75)} data-nodrag>Slower</button>
+        ${silent ? html`<p class="note">This one isn’t saved on this device yet and you’re offline. Read it instead:<br/><span class="fr" style="font-size:18px;color:inherit">${ty(item.fr)}</span></p>` : null}
       </div>` : html`
       <div class="board ask-q"><div class="prompt">${ex.kind === 'vocab' ? (ex.direction === 'en-fr' ? 'How do you say…' : 'What does this mean?') : ex.kind === 'build' ? 'Build this in French' : 'How do you say…'}</div>
         <div class=${cx('read', ex.kind === 'vocab' && 'big')} style="margin-top:4px">${ty(ex.prompt)}</div>
-        ${ex.mute ? html`<p class="note">No French voice in this browser, so read it instead.</p>` : null}</div>`}
+        ${ex.mute ? html`<p class="note">This browser can’t play sound, so read it instead.</p>` : null}</div>`}
 
     ${ex.kind === 'build' ? html`
       <div class="tiles answer" data-nodrag>${placed.map((k, pos) => html`<button class="tile" key=${k} disabled=${!!result} onClick=${() => { sfx.tap(); setPlaced(placed.filter((_, q) => q !== pos)); }}>${ty(ex.tiles[k])}</button>`)}</div>

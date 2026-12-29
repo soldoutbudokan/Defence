@@ -210,16 +210,6 @@ test('a missed strategy hand is dealt more often until it is known', async () =>
   assert.equal(model.progress().weakBj.H12v4, undefined);
 });
 
-test('the voice follows the Québec or France setting', async () => {
-  const said = [];
-  globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
-  globalThis.window.speechSynthesis = { getVoices: () => [{ lang: 'en-US' }, { lang: 'fr-FR' }, { lang: 'fr-CA' }], cancel() {}, speak(u) { said.push(u.lang); u.onend(); } };
-  const env = await import('../../app/js/core/env.js');
-  await env.speakFrench('oui', { accent: 'fr-CA' }); await env.speakFrench('oui', { accent: 'fr-FR' });
-  assert.deepEqual(said, ['fr-CA', 'fr-FR']);
-  delete globalThis.window.speechSynthesis;
-});
-
 test('another tab\'s rating reaches this tab', () => {
   reset();
   put(card('t1'));

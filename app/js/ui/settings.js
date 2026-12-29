@@ -30,7 +30,7 @@ export function SettingsView() {
         <div class="row"><div class="grow"><div class="t">Your facts</div><div class="d">${model.factCount()} stored, ${model.dueFacts().length} due</div></div><${Switch} on=${p.srs.on} label="Facts in the deck" onChange=${(v) => model.saveProfile({ srs: { on: v } })} /></div>
         <div class="row"><div class="grow"><div class="t">French</div></div><${Switch} on=${p.french.on} label="French in the deck" onChange=${(v) => model.saveProfile({ french: { ...p.french, on: v } })} /></div>
         <div class="row" style="flex-wrap:wrap"><div class="grow"><div class="t">French level</div><div class="d">Changing this restarts the adaptive level there.</div></div><${FrenchLevel} /></div>
-        <div class="row" style="flex-wrap:wrap"><div class="grow"><div class="t">Voice</div></div><${Seg} value=${p.french.accent} label="French voice" options=${[['fr-CA', 'Québec'], ['fr-FR', 'France']]} onChange=${(v) => model.saveProfile({ french: { ...p.french, accent: v } })} /></div>
+        <div class="row"><div class="grow"><div class="t">French voice</div><div class="d">Standard French, as spoken in France. The voices are computer-generated.</div></div></div>
         <div class="row"><div class="grow"><div class="t">Card counting</div></div><${Switch} on=${p.count.on} label="Counting in the deck" onChange=${(v) => model.saveProfile({ count: { ...p.count, on: v } })} /></div>
         <div class="row" style="flex-wrap:wrap"><div class="grow"><div class="t">Counting stages unlocked</div></div><${CountLevel} /></div>
         <div class="row"><div class="grow"><div class="t">Brain games</div></div><${Switch} on=${p.games.on} label="Games in the deck" onChange=${(v) => model.saveProfile({ games: { on: v } })} /></div>
