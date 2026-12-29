@@ -231,3 +231,28 @@ test('while the captain skips ahead in a Test, the model\'s captain declares for
   for (let o = 0; o < 260 && g.match.cur.k === 1 && !g.match.cur.end; o++) { const mk = g.mark('over'); let n = 0; while (!g.tick(mk).stop) assert.ok(++n < 40); }
   assert.ok(g.match.innings[0].end !== 'declared');
 });
+
+test('what the hidden day was worth is added up ball by ball, and is kept with the match', () => {
+  for (const [fmt, mode] of [['t20', 'ipl'], ['odi', 'odi'], ['test', 'test']]) {
+    const D = load(fmt);
+    let agree = 0, judged = 0;
+    for (const seed of [5, 6, 7, 8, 9, 10]) {
+      const g = G.Game.create(D, { ...G.newConfig(D, mode, null), user: 'none', first: 'A', toss: { how: 'set' }, seed: seed * 104729 });
+      const mark = g.mark('match');
+      for (let guard = 0; !g.done && guard < 400000; guard++) { const r = g.tick(mark); if (r.stop && g.need) g.autoDecide(); }
+      assert.ok(g.done, `${fmt} ${seed} finished`);
+      const w = g.dayWorth(), h = V.hidden(g.match), inns = g.match.innings.filter((I) => !I.sup);
+      assert.equal(w.length, inns.length);
+      w.forEach((r, i) => {
+        assert.ok(r.n >= inns[i].legal && Number.isFinite(r.runs) && Number.isFinite(r.wk), `${fmt}: ${JSON.stringify(r)}`);
+        clean(r.label, 'innings label');
+        // a draw that lifts scoring adds runs; one that damps it takes them away
+        const z = h.kind === 't20' ? h.z[i] : h.inn[i].zR;
+        if (Math.abs(z) > 0.5) { judged++; if (Math.sign(z) === Math.sign(r.runs)) agree++; }
+      });
+      const again = G.Game.fromJSON(D, JSON.parse(JSON.stringify(g)));
+      assert.deepEqual(again.dayWorth(), w, `${fmt}: kept with the saved match`);
+    }
+    assert.ok(judged >= 4 && agree >= judged - 1, `${fmt}: the sign of the day's worth follows the draw (${agree} of ${judged})`);
+  }
+});

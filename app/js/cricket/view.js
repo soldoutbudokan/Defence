@@ -245,10 +245,18 @@ export function hidden(match) {
     const sd = Math.sqrt(P.shockSd * P.shockSd + P.shockInnSd * P.shockInnSd) || 1;
     return { kind: 't20', match: sh.m, inn: sh.i.slice(), sd, z: sh.i.map((x) => x / sd), zMatch: P.shockSd ? sh.m / P.shockSd : 0 };
   }
-  const inn = match.innings.filter((I) => !I.sup).map((I) => ({ k: I.k, side: I.bat, er: I.er, ew: I.ew }));
-  // the match draws in standard deviations of their own spread, so that +1 reads the same for runs and for wickets
-  const sdr = Math.abs(P.Lm[0][0]) || 1, sdw = Math.hypot(P.Lm[1][0], P.Lm[1][1]) || 1;
-  return { kind: 'intl', zr: sh.zr, zw: sh.zw, zR: sh.zr / sdr, zW: sh.zw / sdw, sides: sh.zs, inn, avail: P.isTest ? match.avail : null };
+  // Every draw is given in standard deviations of its own spread, so that +1 reads the same for runs and for wickets.
+  // A match has one pair of draws (runs, wickets), a Test another pair for each side, and every innings one more.
+  const Lm = P.Lm, Li = P.Li, Ls = P.Ls;
+  const sdr = Math.abs(Lm[0][0]) || 1, sdw = Math.hypot(Lm[1][0], Lm[1][1]) || 1;
+  const one = !Lm[1][1];                                      // runs and wickets ride on a single draw (ODIs)
+  const sdrI = Math.hypot(Lm[0][0], Li[0][0], Ls ? Ls[0][0] : 0) || 1, sdwI = Math.hypot(Lm[1][0], Lm[1][1], Li[1][0], Li[1][1], Ls ? Ls[1][0] : 0, Ls ? Ls[1][1] : 0) || 1;
+  const inn = match.innings.filter((I) => !I.sup).map((I) => ({ k: I.k, side: I.bat, er: I.er, ew: I.ew, zR: I.er / sdrI, zW: I.ew / sdwI }));
+  const side = sh.zs && Ls ? { sdR: Math.abs(Ls[0][0]) || 1, sdW: Math.hypot(Ls[1][0], Ls[1][1]) || 1 } : null;
+  const sides = side ? { A: { zR: sh.zs.A[0] / side.sdR, zW: sh.zs.A[1] / side.sdW }, B: { zR: sh.zs.B[0] / side.sdR, zW: sh.zs.B[1] / side.sdW }, widerW: side.sdW > sdw, widerR: side.sdR > sdr } : null;
+  // what one standard deviation of the match draw does to the odds against a dot ball
+  const lift = { runs: Math.exp(sdr) - 1, wicket: Math.exp(one ? Math.abs(Lm[1][0]) : sdw) - 1, wicketUp: Lm[1][0] >= 0 };
+  return { kind: 'intl', one, zr: sh.zr, zw: sh.zw, zR: sh.zr / sdr, zW: sh.zw / sdw, sides, inn, lift, avail: P.isTest ? match.avail : null };
 }
 /** what a hidden draw is worth on the next ball: runs a ball and wicket chance with it, and without */
 export function dayEffect(match) {

@@ -260,11 +260,12 @@
 .ck-flag {
   position: absolute; bottom: 10px; left: 0; translate: -50% 0; white-space: nowrap; height: 18px; padding: 0 7px; border-radius: 5px;
   font-size: 11.5px; font-weight: 800; letter-spacing: .03em; line-height: 18px; background: var(--ck-board-ink); color: var(--ck-board);
-  opacity: 0; transform: translateY(4px) scale(.9); transition: opacity .14s, transform .2s var(--ease-spring);
+  opacity: 0; transform: translateY(4px) scale(.9);
 }
 .ck-flag.left { translate: calc(-100% + 8px) 0; }
 .ck-flag.right { translate: -8px 0; }
-.ck-flag.on { opacity: 1; transform: none; }
+/* the flag pops in and never fades out on its own: it goes with the pin when the ball is over, and at once when the next one starts */
+.ck-flag.on { opacity: 1; transform: none; transition: opacity .14s, transform .2s var(--ease-spring); }
 .ck-flag.t-wicket { background: var(--ck-o-wkt); color: var(--ck-t-wkt); }
 .ck-flag.t-extra { background: var(--ck-o-ext); color: var(--ck-t-ext); }
 .ck-flag.t-dot { background: var(--ck-o-r1); color: var(--ck-t-r1); }
@@ -443,6 +444,9 @@
 .ck-table .how { display: block; font-size: 12px; color: var(--ink-3); font-weight: 600; line-height: 1.35; }
 .ck-table tr.live .nm { font-weight: 800; }
 .ck-table tr.tot td { font-weight: 800; border-top: 2px solid var(--ink-3); font-size: 15px; }
+.ck-worth { margin-top: 10px; }
+.ck-worth caption { caption-side: top; text-align: left; font-size: 12.5px; font-weight: 600; color: var(--ink-2); line-height: 1.4; padding-bottom: 4px; }
+.ck-worth th:not(:first-child), .ck-worth td:not(:first-child) { width: 68px; }
 .ck-table .dim { color: var(--ink-3); }
 .ck-fow { font-size: 12.5px; color: var(--ink-2); font-weight: 500; line-height: 1.6; }
 .ck-fow b { font-weight: 800; color: var(--ink); }
@@ -637,32 +641,40 @@
   .ck-go .btn { height: 52px; }
   .ck-speed button { min-width: 38px; }
 }
-/* a laptop: less height, so the board and the crease card close up, and the bowlers keep to one row */
-@media (min-width: 900px) and (max-height: 860px) {
-  .ckm-top { padding-bottom: 6px; min-height: 44px; }
-  .ckm-left, .ckm-right { gap: 10px; }
-  .ckm-left { padding-bottom: 12px; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent); }
-  .ck-board { padding: 14px 18px 12px; gap: 9px; }
-  .ck-team .sc .big { font-size: 40px; }
-  .ck-team .sc .big .w { font-size: 27px; }
-  .ck-odds { height: 32px; }
-  .ck-pin .stem { height: 33px; }
-  .ck-sit, .ck-next { padding-top: 9px; }
-  .ck-crease { padding: 12px 16px; gap: 7px; }
-  .ck-bowl.pend { display: none; }
-}
-@media (min-width: 900px) and (max-height: 820px) {
-  .ck-bowlers { flex-wrap: nowrap; overflow-x: auto; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); padding-right: 24px; }
-}
-@media (min-width: 900px) and (max-height: 740px) {
-  .ck-board { padding: 12px 18px 10px; }
-  .ck-lane { height: 30px; }
-  .ck-bat { grid-template-columns: 10px minmax(0, 1fr) auto auto; column-gap: 8px; align-items: center; }
-  .ck-bat .sub { display: contents; }
-  .ck-bat .sub .st, .ck-bat .sub .by { display: none; }
-  .ck-bat .ck-pips { grid-column: 3; grid-row: 1; margin-right: 6px; }
-  .ck-bat .rb { grid-column: 4; grid-row: 1; min-width: 58px; }
-  .ck-nextin:not(.can) { display: none; }
+/* A desktop window has to hold the whole left column. The page measures it and closes it up one step at a time (dz1 to dz4)
+   until it fits; a step, once taken, stays for the match, so that nothing shifts about between balls. */
+@media (min-width: 900px) {
+  .ckm.dz1 .ckm-top { padding-bottom: 6px; min-height: 44px; }
+  .ckm.dz1 .ckm-left, .ckm.dz1 .ckm-right { gap: 10px; }
+  .ckm.dz1 .ckm-left { padding-bottom: 12px; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent); }
+  .ckm.dz1 .ck-board { padding: 14px 18px 12px; gap: 9px; }
+  .ckm.dz1 .ck-team .sc .big { font-size: 40px; }
+  .ckm.dz1 .ck-team .sc .big .w { font-size: 27px; }
+  .ckm.dz1 .ck-odds { height: 32px; }
+  .ckm.dz1 .ck-pin .stem { height: 33px; }
+  .ckm.dz1 .ck-sit, .ckm.dz1 .ck-next { padding-top: 9px; }
+  .ckm.dz1 .ck-crease { padding: 12px 16px; gap: 7px; }
+  .ckm.dz1 .ck-bowl.pend { display: none; }
+  /* second step: each batter on one line */
+  .ckm.dz2 .ck-board { padding: 12px 18px 10px; }
+  .ckm.dz2 .ck-lane { height: 30px; }
+  .ckm.dz2 .ck-bat { grid-template-columns: 10px minmax(0, 1fr) auto auto; column-gap: 8px; align-items: center; }
+  .ckm.dz2 .ck-bat .sub { display: contents; }
+  .ckm.dz2 .ck-bat .sub .st, .ckm.dz2 .ck-bat .sub .by { display: none; }
+  .ckm.dz2 .ck-bat .ck-pips { grid-column: 3; grid-row: 1; margin-right: 6px; }
+  .ckm.dz2 .ck-bat .rb { grid-column: 4; grid-row: 1; min-width: 58px; }
+  .ckm.dz2 .ck-nextin:not(.can) { display: none; }
+  /* third step: the bowlers in one row that scrolls */
+  .ckm.dz3 .ck-bowlers { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); padding-right: 24px; }
+  .ckm.dz3 .ck-bowlers::-webkit-scrollbar { display: none; }
+  /* last step, for a very short window: everything a little closer */
+  .ckm.dz4 .ck-board { padding: 10px 16px 8px; gap: 6px; }
+  .ckm.dz4 .ck-team .sc .big { font-size: 32px; }
+  .ckm.dz4 .ck-team .sc .big .w { font-size: 22px; }
+  .ckm.dz4 .ck-sit, .ckm.dz4 .ck-next { padding-top: 6px; }
+  .ckm.dz4 .ck-key { margin-top: 5px; }
+  .ckm.dz4 .ck-crease { padding: 9px 14px; gap: 5px; }
+  .ckm.dz4 .ckm-left { gap: 8px; }
 }
 @media (max-width: 380px) {
   .ck-bat .sub .by:has(.sr-rate) .x46 { display: none; }

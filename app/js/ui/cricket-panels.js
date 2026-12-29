@@ -175,7 +175,7 @@ export function WhyPanel({ game, rev, xray, colors, setXray }) {
   const jNow = live ? (Ic.bowler >= 0 ? Ic.bowler : (game.pick != null ? game.pick : -1)) : -1;
   const stk = live ? (own.stk != null && (own.stk === Ic.stk || own.stk === Ic.nst) ? own.stk : Ic.stk) : -1, j = own.j != null ? own.j : jNow;
   const ex = useMemo(() => (live && j >= 0 ? explain(m, stk, j) : null), [rev, stk, j]);
-  const day = useMemo(() => (live ? { hid: V.hidden(m), eff: Ic.bowler >= 0 ? V.dayEffect(m) : null } : { hid: V.hidden(m), eff: null }), [rev]);
+  const day = useMemo(() => ({ hid: V.hidden(m), eff: live && Ic.bowler >= 0 ? V.dayEffect(m) : null, ...dayBits(game) }), [rev]);
   if (!ex) {
     return html`<div class="ck-card"><h3>Why these odds</h3><p class="lede">${m.done ? 'The match is over. Every ball of it was one draw from eleven chances, and this panel showed where each chance came from.' : 'Between innings. The reasons come back with the next ball.'}</p></div>
       <${DayCard} m=${m} day=${day} xray=${xray || m.done} setXray=${setXray} done=${m.done} />`;
@@ -229,9 +229,21 @@ export function WhyPanel({ game, rev, xray, colors, setXray }) {
     </div>
     <${DayCard} m=${m} day=${day} xray=${xray} setXray=${setXray} />`;
 }
+/** the short names of the sides in the order they bat (for the T20 draws, which are one an innings) */
+export function dayNames(D, m) {
+  const first = m.innings.length ? m.innings[0].bat : null;
+  if (!first) return ['First innings', 'Second innings'];
+  return [first, first === 'A' ? 'B' : 'A'].map((s) => `${V.teamOf(D, m, s).short} innings`);
+}
+/** what the hidden-day card needs beyond the draws themselves */
+export function dayBits(game) {
+  const D = game.D, m = game.match;
+  return { worth: game.dayWorth(), names: dayNames(D, m), short: { A: V.teamOf(D, m, 'A').short, B: V.teamOf(D, m, 'B').short } };
+}
 export function DayCard({ m, day, xray, setXray, done }) {
-  const P = m.P, h = day.hid, e = day.eff;
+  const P = m.P, h = day.hid, e = day.eff, w = day.worth || [], nm = day.names || ['Innings 1', 'Innings 2'];
   const z = (x) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(2)}`;
+  const tone = (x) => (x > 0.3 ? 'quick scoring' : x < -0.3 ? 'slow scoring' : 'near normal');
   return html`
     <div class="ck-card">
       <h3>The hidden day</h3>
@@ -239,14 +251,27 @@ export function DayCard({ m, day, xray, setXray, done }) {
       ${!xray ? html`<div class="row" style="min-height:0"><div class="grow"><div class="t">X-ray</div><div class="d">Show the hidden draws, and add a forecast that knows them.</div></div><button class="switch" role="switch" aria-checked="false" aria-label="X-ray" onClick=${() => setXray(true)}></button></div>`
         : html`
         ${h && h.kind === 't20' ? html`<div class="ck-facts">
-            <div class="ck-fact"><div class="v">${z(h.zMatch)} sd</div><div class="k">the match: ${h.zMatch > 0.3 ? 'a batting day' : h.zMatch < -0.3 ? 'a bowling day' : 'near normal'}</div></div>
-            ${h.z.map((x, i) => html`<div class="ck-fact"><div class="v">${z(x)} sd</div><div class="k">innings ${i + 1}, with its own draw</div></div>`)}
-          </div>` : null}
-        ${h && h.kind === 'intl' ? html`<div class="ck-facts">
-            <div class="ck-fact"><div class="v">${z(h.zR)} sd</div><div class="k">scoring: ${h.zR > 0.3 ? 'easier than usual' : h.zR < -0.3 ? 'harder than usual' : 'near normal'}</div></div>
-            <div class="ck-fact"><div class="v">${z(h.zW)} sd</div><div class="k">wickets: ${h.zW > 0.3 ? 'more than usual' : h.zW < -0.3 ? 'fewer than usual' : 'near normal'}</div></div>
+            <div class="ck-fact"><div class="v">${z(h.zMatch)} sd</div><div class="k">the match draw: ${tone(h.zMatch)}</div></div>
+            ${h.z.map((x, i) => html`<div class="ck-fact"><div class="v">${z(x)} sd</div><div class="k">${nm[i]}, its own draw added</div></div>`)}
+          </div>
+          <p class="ck-foot">A positive draw means more fours, sixes and wides and fewer dot balls. It moves wickets much less than runs.</p>` : null}
+        ${h && h.kind === 'intl' && h.one ? html`<div class="ck-facts">
+            <div class="ck-fact"><div class="v">${z(h.zR)} sd</div><div class="k">the match draw: ${tone(h.zR)}</div></div>
+            ${h.inn.slice(0, 2).map((x, i) => html`<div class="ck-fact"><div class="v">${z(x.zR)} sd</div><div class="k">${nm[i]}, its own draw added</div></div>`)}
+          </div>
+          <p class="ck-foot">Runs and wickets ride on one draw here. A standard deviation of the match draw lifts every scoring shot by about ${pc(h.lift.runs, 0)} against a dot ball, and ${h.lift.wicketUp ? 'the wicket by' : 'lowers the wicket by'} ${pc(h.lift.wicket, 0)}.</p>` : null}
+        ${h && h.kind === 'intl' && !h.one ? html`<div class="ck-facts">
+            <div class="ck-fact"><div class="v">${z(h.zR)} sd</div><div class="k">runs draw: scoring ${h.zR > 0.3 ? 'easier than usual' : h.zR < -0.3 ? 'harder than usual' : 'near normal'}</div></div>
+            <div class="ck-fact"><div class="v">${z(h.zW)} sd</div><div class="k">wicket draw: wickets ${h.zW > 0.3 ? 'likelier than usual' : h.zW < -0.3 ? 'rarer than usual' : 'near normal'}</div></div>
             ${h.avail != null ? html`<div class="ck-fact"><div class="v">${Math.round(h.avail)}</div><div class="k">overs the weather allows, of 450</div></div>` : null}
-          </div>` : null}
+          </div>
+          ${h.sides ? html`<p class="ck-foot">Each side has a pair of draws of its own for the match as well${h.sides.widerW ? ', and for wickets they are the wider ones' : ''}. ${['A', 'B'].map((sd, i) => html`${i ? '; ' : ''}<b>${day.short ? day.short[sd] : sd}</b> runs ${z(h.sides[sd].zR)} sd, wickets ${z(h.sides[sd].zW)} sd`)}.</p>` : null}` : null}
+        ${w.length ? html`
+          <table class="ck-table ck-worth">
+            <caption>What the draws have been worth, ball by ball, against a normal day</caption>
+            <thead><tr><th>Innings</th><th class="num">Balls</th><th class="num">Runs</th><th class="num">Wickets</th></tr></thead>
+            <tbody>${w.map((r) => html`<tr key=${r.k}><td>${r.label}</td><td class="num">${r.n}</td><td class="num"><b>${signed(r.runs, 0)}</b></td><td class="num"><b>${signed(r.wk, 1)}</b></td></tr>`)}</tbody>
+          </table>` : null}
         ${e ? html`<p class="ck-foot">On the ball about to be bowled the day is worth <b>${signed(e.runs)}</b> runs and <b>${signed(100 * e.wicket, 1)}</b> points of wicket chance.</p>` : null}
         ${done ? null : html`<div class="row" style="min-height:0"><div class="grow"><div class="d">X-ray is on. The main forecast still plays without it.</div></div><button class="switch" role="switch" aria-checked="true" aria-label="X-ray" onClick=${() => setXray(false)}></button></div>`}`}
     </div>`;

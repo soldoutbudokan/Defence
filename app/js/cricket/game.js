@@ -3,7 +3,8 @@
 // The engine (engine.js) is the model. This file is everything a captain adds to it: which side is whose, the choice
 // of bowler waiting to be confirmed, the running commentary, the points of the win-probability story, and saving.
 
-import { Match, WICKET } from './engine.js';
+import { Match, WICKET, NC } from './engine.js';
+import { expected } from './explain.js';
 import * as data from './data.js';
 import * as V from './view.js';
 
@@ -116,6 +117,7 @@ export class Game {
     this.match.log = true;
     this.feed = []; this.hist = []; this.snaps = []; this.last = null; this.pick = null;
     this.rev = 0; this.seq = 0; this.fid = 0; this.ovSeen = {}; this.lastSnap = -1; this.saved = 0;
+    this.day = {};                // by innings: what the hidden draws have been worth over the balls bowled
   }
   static create(D, cfg) {
     const g = new Game(D, cfg);
@@ -132,6 +134,30 @@ export class Game {
   /** legal balls of the match so far: the x of the win-probability story */
   clock() { let n = 0; for (const I of this.match.innings) if (!I.sup) n += I.legal; return n; }
 
+  /**
+   * What the hidden draws were worth on one ball: the chances as drawn against the same ball with the draws taken out.
+   * The chances are a softmax, so the second set is the first with each class divided by its share of the draw.
+   */
+  dayAdd(I, p) {
+    const P = this.D.P;
+    if (!p || I.sup) return;
+    const q = new Float64Array(NC); let t = 0;
+    for (let c = 0; c < NC; c++) { const sh = P.isT20 ? (I.shockOn ? I.zs * P.shockDir[c] : 0) : (I.shock ? I.shock[c] : 0); q[c] = p[c] * Math.exp(-sh); t += q[c]; }
+    if (!(t > 0)) return;
+    for (let c = 0; c < NC; c++) q[c] /= t;
+    const a = expected(P, p), b = expected(P, q), d = this.day[I.k] || (this.day[I.k] = { runs: 0, wk: 0, n: 0 });
+    d.runs += a.runs - b.runs; d.wk += a.wicket - b.wicket; d.n++;
+  }
+  /** the same, innings by innings, for the page */
+  dayWorth() {
+    const out = [];
+    const m = this.match, nth = (I) => (m.innings.filter((x) => !x.sup && x.bat === I.bat && x.k <= I.k).length === 1 ? '1st' : '2nd');
+    for (const I of m.innings) {
+      const d = this.day[I.k];
+      if (!I.sup && d && d.n) out.push({ k: I.k, side: I.bat, label: `${V.teamOf(this.D, m, I.bat).short}${m.P.isTest ? ` ${nth(I)}` : ''}`, runs: d.runs, wk: d.wk, n: d.n });
+    }
+    return out;
+  }
   say(item) { item.id = ++this.fid; this.feed.push(item); if (this.feed.length > FEED_MAX) this.feed.splice(0, this.feed.length - FEED_KEEP * 2); return item; }
 
   /** take in whatever the engine did since the last look */
@@ -156,6 +182,7 @@ export class Game {
     if (e.gone) { const v = e.victim; Object.assign(it, { v, vr: I.runs[v], vb: I.bf[v], v4: I.f4[v], v6: I.s6[v], pr: e.score - prevFow[0], pb: I.legal - prevFow[2] }); }
     this.say(it);
     this.last = { ...e, seq: ++this.seq };
+    this.dayAdd(I, e.p);
     // landmarks
     const after = I.runs[e.stk], before = after - e.batr;
     for (const x of BAT_MARKS) if (before < x && after >= x) this.say({ t: 'ms', kind: 'bat', k: e.k, m: e.stk, mark: x, bf: I.bf[e.stk], f4: I.f4[e.stk], s6: I.s6[e.stk] });
@@ -323,14 +350,14 @@ export class Game {
       done: m.done, user: this.cfg.user, winner: m.result ? m.result.winner : null, ground: v ? v.name : (this.cfg.ground.country || 'Neutral ground'), seed: this.cfg.seed };
   }
   toJSON() {
-    return { v: 1, id: this.id, at: Date.now(), cfg: this.cfg, match: this.match.toJSON(), feed: this.feed.slice(-FEED_KEEP), hist: this.hist, pick: this.pick, seq: this.seq, fid: this.fid, ovSeen: this.ovSeen, lastSnap: this.lastSnap, sum: this.summary() };
+    return { v: 1, id: this.id, at: Date.now(), cfg: this.cfg, match: this.match.toJSON(), feed: this.feed.slice(-FEED_KEEP), hist: this.hist, pick: this.pick, seq: this.seq, fid: this.fid, ovSeen: this.ovSeen, lastSnap: this.lastSnap, day: this.day, sum: this.summary() };
   }
   static fromJSON(D, j) {
     if (!j || j.v !== 1 || j.cfg.fmt !== D.fmt) throw new Error('not a saved match of this kind');
     const g = new Game(D, j.cfg);
     g.match = Match.fromJSON(D.P, j.match);
     g.match.log = true; g.match.events = [];
-    g.feed = j.feed || []; g.hist = j.hist || []; g.pick = j.pick; g.seq = j.seq || 0; g.fid = j.fid || g.feed.length; g.ovSeen = j.ovSeen || {}; g.lastSnap = j.lastSnap == null ? -1 : j.lastSnap;
+    g.feed = j.feed || []; g.hist = j.hist || []; g.pick = j.pick; g.seq = j.seq || 0; g.fid = j.fid || g.feed.length; g.ovSeen = j.ovSeen || {}; g.lastSnap = j.lastSnap == null ? -1 : j.lastSnap; g.day = j.day || {};
     const I = g.match.cur;
     if (I) I.ovBalls = I.ovBalls || [];
     g.after();
