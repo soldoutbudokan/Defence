@@ -43,7 +43,7 @@ function FeedItem({ it, D, m, fresh, plan }) {
     return html`<div class=${cx('ck-ball', fresh && 'new')}>
       <span class="at">${it.o}.${legal ? it.n : it.n + 1}</span><span class=${cx('ck-tok', TOK(tok))}>${tok === '.' ? '·' : tok}</span>
       <span class="tx">${W(it.j)} to ${B(it.stk)}, <b>${tx.text}</b>${it.free && it.cls > 1 ? ' (free hit)' : ''}
-        ${it.gone ? html`<small>${B(it.v)} ${it.gone === 2 ? 'run out' : `out to ${W(it.j)}`} for ${it.vr} (${V.plural(it.vb, 'ball')}${it.v4 ? `, ${it.v4}×4` : ''}${it.v6 ? `, ${it.v6}×6` : ''}). ${it.s}/${it.w}. Stand of ${it.pr} in ${V.plural(it.pb, 'ball')}.</small>` : ''}</span>
+        ${it.gone ? html`<small>${B(it.v)} ${it.gone === 2 ? 'run out' : it.cls === 0 ? `stumped off ${W(it.j)}` : `out to ${W(it.j)}`} for ${it.vr} (${V.plural(it.vb, 'ball')}${it.v4 ? `, ${it.v4}×4` : ''}${it.v6 ? `, ${it.v6}×6` : ''}). ${it.s}/${it.w}. Stand of ${it.pr} in ${V.plural(it.pb, 'ball')}.</small>` : ''}</span>
     </div>`;
   }
   if (it.t === 'ms') {

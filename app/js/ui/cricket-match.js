@@ -51,7 +51,7 @@ function buildVM(game, xray) {
   let draw = null;
   if (last) {
     const d = V.showDraw(last.p, last.u, last.cls), sp = V.showProbs(last.p);
-    draw = { x: d.x, seg: d.seg, p: sp[d.seg], all: sp, text: V.ballText(last, P.isTest), who: `${V.shortName(D, m, Ic.fld, last.bowler)} to ${V.shortName(D, m, Ic.bat, last.stk)}` };
+    draw = { x: d.x, seg: d.seg, p: sp[d.seg], all: sp, text: V.ballText(last, P.isTest), second: V.secondDraw(P, last), who: `${V.shortName(D, m, Ic.fld, last.bowler)} to ${V.shortName(D, m, Ic.bat, last.stk)}` };
   }
   const wait = Ic && !Ic.end ? m.waiting() : [];
   let decl = null;
@@ -99,7 +99,7 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, manifest, o
     if (!alive.current) return;
     const bt = V.ballText(ev, P.isTest);
     setVm(buildVM(game, xr.current));
-    setAnim((a) => (a ? { ...a, phase: 'land', flag: bt } : a));
+    setAnim((a) => (a ? { ...a, phase: 'land', flag: { tone: bt.tone, text: bt.flag } } : a));
     if (bt.tone === 'wicket') { sfx.slop(); buzz(14); } else if (bt.tone === 'four' || bt.tone === 'six' || bt.tone === 'bound') sfx.skip(); else sfx.deal();
     await nap(token.then ? 110 : token.stop ? 140 : S.hold, token);
     if (alive.current && !token.then) setAnim((a) => (a && a.seq === ev.seq ? { ...a, phase: 'rest' } : a));
@@ -332,7 +332,8 @@ function NextBall({ vm, anim, speed }) {
       </div>
       <div class="ck-lane">
         <p class=${cx('ck-roll', showing && 'off')}>${vm.draw
-          ? html`Last ball: the draw fell at <b>${(vm.draw.x * 100).toFixed(1)}%</b>, in the <b>${V.SHOW[vm.draw.seg].label}</b> band (${pc(vm.draw.p)} wide)`
+          ? html`Last ball: the draw fell at <b>${(vm.draw.x * 100).toFixed(1)}%</b>, in the <b>${V.SHOW[vm.draw.seg].label}</b> band (${pc(vm.draw.p)} wide)${vm.draw.second
+            ? `. A second draw made it ${vm.draw.second.what}, as about 1 ${vm.draw.second.of} in ${vm.draw.second.oneIn.toLocaleString('en')} is.` : ''}`
           : 'Each band is one outcome, as wide as its chance. The draw is one point on the line.'}</p>
         <div class=${cx('ck-pin', (!anim || !showing) && 'none')} style=${{ left: `${(x * 100).toFixed(3)}%` }} aria-hidden="true">
           <span class="stem"></span>

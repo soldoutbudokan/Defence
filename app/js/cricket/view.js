@@ -158,15 +158,31 @@ function firstOver(I, j) { const o = I.overs.find((x) => x.b === j); return o ? 
 
 // ---------------------------------------------------------------- commentary
 const RUNWORD = ['no run', '1 run', '2 runs', '3 runs', 'FOUR', '5 runs', 'SIX'];
-/** what happened on a ball, as the scorebook knows it: { text, tone } - the model has classes of outcome, not strokes */
+/** what happened on a ball, as the scorebook knows it: { text, tone, flag } - the model has classes of outcome, not
+    strokes. `flag` is the same in fewer words, for the marker on the scoreboard. */
 export function ballText(ev, isTest) {
+  const t = ballWords(ev, isTest);
+  return { ...t, flag: t.text.replace('. Free hit next', '').replace(', and a RUN OUT', ' · RUN OUT').replace(', and STUMPED off it', ' · STUMPED').replace(', and OUT', ' · OUT') };
+}
+function ballWords(ev, isTest) {
   const c = ev.cls;
-  if (c === WIDE) return { text: ev.runs === 1 ? 'wide' : (ev.runs === 5 ? 'five wides' : `wide, and they run ${ev.runs - 1}`), tone: 'extra' };
-  if (c === NOBALL) return { text: 'no-ball' + (ev.batr === 4 ? ', FOUR off it' : ev.batr === 6 ? ', SIX off it' : ev.batr ? `, ${ev.batr} off the bat` : '') + (isTest ? '' : '. Free hit next'), tone: ev.batr >= 4 ? 'bound' : 'extra' };
+  // a wicket can fall off a ball that does not count: stumped off a wide, or run out off either (the model has a small table for each)
+  const lost = ev.gone === 2 ? ', and a RUN OUT' : ev.gone ? (c === WIDE ? ', and STUMPED off it' : ', and OUT') : '';
+  if (c === WIDE) return { text: (ev.runs === 1 ? 'wide' : (ev.runs === 5 ? 'five wides' : `wide, and they run ${ev.runs - 1}`)) + lost, tone: lost ? 'wicket' : 'extra' };
+  if (c === NOBALL) return { text: 'no-ball' + (ev.batr === 4 ? ', FOUR off it' : ev.batr === 6 ? ', SIX off it' : ev.batr ? `, ${ev.batr} off the bat` : '') + lost + (isTest ? '' : '. Free hit next'), tone: lost ? 'wicket' : ev.batr >= 4 ? 'bound' : 'extra' };
   if (c === BYES) return { text: `${plural(ev.runs, 'bye')} or leg-bye${ev.runs === 1 ? '' : 's'}`, tone: 'extra' };
   if (c === WICKET) return { text: 'OUT', tone: 'wicket' };
   if (c === RUNOUT) return { text: 'RUN OUT' + (ev.batr ? `, with ${ev.batr} run` : ''), tone: 'wicket' };
   return { text: RUNWORD[ev.batr], tone: ev.batr === 4 ? 'four' : ev.batr === 6 ? 'six' : (ev.batr ? 'run' : 'dot') };
+}
+/** a wicket off a ball that does not count comes from a second draw, off a small table of the model's: what it gave
+    and how rare that is, or null */
+export function secondDraw(P, ev) {
+  if (!ev || !ev.gone || ev.cls > NOBALL || !P.lost) return null;
+  const p = P.lost[ev.cls][ev.gone === 2 ? 1 : 0];
+  if (!(p > 0)) return null;
+  const n = 1 / p, step = Math.pow(10, Math.max(0, Math.floor(Math.log10(n)) - 1));
+  return { what: ev.gone === 2 ? 'a run out' : 'a stumping', of: ev.cls === WIDE ? 'wide' : 'no-ball', oneIn: Math.round(n / step) * step };
 }
 export const ballTag = (ev) => `${ev.o}.${ev.n}`;
 

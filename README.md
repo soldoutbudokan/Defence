@@ -27,7 +27,8 @@ short drills in between, and a hard stop.
 - **Cricket.** A captain's game played on the BeatingAnything ball-by-ball models:
   IPL, T20I, other T20 leagues, ODIs and Tests at any ground the models know. Every
   ball shows the model's odds, why they are what they are, and what they do to the
-  result. See `docs/cricket.md`.
+  result. Every choice shows what the model's own captain would do, and each model
+  comes with its record on matches it had not seen. See `docs/cricket.md`.
 
 ## How it is put together
 
@@ -129,5 +130,5 @@ implementation), the blackjack engine (every basic-strategy cell is checked agai
 exact expected-value calculation), the brain-game generators, the French answer
 checker, lock-in timing, the preference model, the extension's rules and the pipeline.
 The cricket engine is checked against the published simulators it is rewritten from,
-seed for seed and ball for ball. The browser tests drive the real app at phone and
-desktop sizes with a controlled clock.
+seed for seed and ball for ball, down to the chance of every outcome. The browser
+tests drive the real app at phone and desktop sizes with a controlled clock.

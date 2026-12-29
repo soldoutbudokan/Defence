@@ -234,6 +234,53 @@ test('the toss can be weighed both ways, and the same seed gives the same day', 
   assert.equal(g.need.what, 'bowler');
 });
 
+test('a wicket off a ball that does not count is said, and counted', () => {
+  // the models carry a small table for it: stumped or run out off a wide, run out off a no-ball
+  const E = (o) => ({ cls: 5, runs: 0, batr: 0, gone: 0, ...o });
+  const say = (o, isTest = false) => V.ballText(E(o), isTest);
+  assert.deepEqual(say({ cls: 0, runs: 1 }), { text: 'wide', tone: 'extra', flag: 'wide' });
+  assert.deepEqual(say({ cls: 0, runs: 1, gone: 1 }), { text: 'wide, and STUMPED off it', tone: 'wicket', flag: 'wide · STUMPED' });
+  assert.deepEqual(say({ cls: 0, runs: 2, gone: 2 }), { text: 'wide, and they run 1, and a RUN OUT', tone: 'wicket', flag: 'wide, and they run 1 · RUN OUT' });
+  assert.deepEqual(say({ cls: 1, runs: 2, batr: 1, gone: 2 }), { text: 'no-ball, 1 off the bat, and a RUN OUT. Free hit next', tone: 'wicket', flag: 'no-ball, 1 off the bat · RUN OUT' });
+  assert.deepEqual(say({ cls: 1, runs: 1, gone: 2 }, true), { text: 'no-ball, and a RUN OUT', tone: 'wicket', flag: 'no-ball · RUN OUT' });
+  assert.equal(say({ cls: 1, runs: 5, batr: 4 }).tone, 'bound');
+  assert.deepEqual(say({ cls: 3, gone: 1 }), { text: 'OUT', tone: 'wicket', flag: 'OUT' });
+  // it comes from a second draw, and the scoreboard says how rare that draw is
+  for (const fmt of ['t20', 'odi', 'test']) {
+    const P = load(fmt).P, lost = load(fmt).raw.extras.lost;
+    assert.equal(V.secondDraw(P, E({ cls: 0, runs: 1 })), null);
+    assert.equal(V.secondDraw(P, E({ cls: 3, gone: 1 })), null, 'a wicket in the main draw is no second draw');
+    const st = V.secondDraw(P, E({ cls: 0, runs: 1, gone: 1 }));
+    assert.equal(st.what, 'a stumping'); assert.equal(st.of, 'wide');
+    assert.ok(Math.abs(st.oneIn * lost.wide[0] - 1) < 0.06, `${fmt}: 1 in ${st.oneIn} against ${lost.wide[0]}`);
+    const ro = V.secondDraw(P, E({ cls: 1, runs: 1, gone: 2 }));
+    assert.equal(ro.what, 'a run out'); assert.equal(ro.of, 'no-ball');
+    assert.ok(Math.abs(ro.oneIn * lost.noball[1] - 1) < 0.06);
+    assert.equal(V.secondDraw(P, E({ cls: 1, runs: 1, gone: 1 })), null, 'nobody is stumped off a no-ball');
+  }
+  // and in play: every wicket the scorebook counts is a ball whose words say so
+  let offExtra = 0;
+  for (const fmt of ['t20', 'odi']) {
+    const D = load(fmt), mode = data.MODES.find((x) => x.fmt === fmt);
+    for (let seed = 1; seed <= 60; seed++) {
+      let cfg = G.newConfig(D, mode.id);
+      cfg = { ...cfg, seed: 700 + seed, user: { A: false, B: false }, first: 'A', toss: { how: 'coin', won: 'A', chose: 'bat' } };
+      const g = G.Game.create(D, cfg), mk = g.mark('match'), said = {};
+      let guard = 0;
+      while (!g.done) {
+        assert.ok(++guard < 4000);
+        const r = g.tick(mk), ev = r && r.ev;
+        if (!ev || ev.t !== 'ball') continue;
+        const k = ev.k, t = V.ballText(ev, false);
+        if (ev.gone) { said[k] = (said[k] || 0) + 1; assert.equal(t.tone, 'wicket', `${fmt} ${seed}: "${t.text}"`); if (ev.cls < 2) { offExtra++; assert.match(t.text, /STUMPED|RUN OUT/); } }
+        else assert.notEqual(t.tone, 'wicket');
+      }
+      for (const I of g.match.innings) assert.equal(said[I.k] || 0, I.wk, `${fmt} ${seed}: innings ${I.k}`);
+    }
+  }
+  assert.ok(offExtra >= 2, `a wicket off a wide or a no-ball turned up (${offExtra})`);
+});
+
 test('the chances of each result are whole percentages that add up to 100', () => {
   let x = 7; const r = () => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return x / 4294967296; };
   for (let i = 0; i < 4000; i++) {

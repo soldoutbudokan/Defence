@@ -7,21 +7,34 @@ format, two sides and a ground, toss, and play it out.
 The game exists to show the models at work, so it adds nothing to them. Each ball is
 drawn from the probabilities the published model gives for that batter, that bowler,
 that ground and that state of the match. The screens show those probabilities, where
-they come from, and what they imply for the result.
+they come from, what they imply for the result, and how far the model that made them
+has earned belief.
 
 ## What you decide
 
-- The toss, when you win it.
+- The toss, when you win it. Each choice shows how often you win when the model plays
+  the match out that way. In a Test the screen also says what captains in that country
+  usually do, which the Test model has a term for.
 - Your eleven and its batting order, before the match.
-- Who bowls each over while your side fields. The model's own choice is marked, and you
-  may take it or leave it.
+- Who bowls each over while your side fields.
 - Who comes in next when a wicket falls.
 - In a Test, when to declare and whether to enforce the follow-on.
 
+Beside every choice stands the model's own captain. He is a second fitted model, of how
+real captains use their bowlers (and, in T20, whom they send in next). Each candidate
+shows the chance he would pick that man, and the one he did pick is marked. His pick is
+a draw from those odds, so it is often not the likeliest man. Take it or leave it: the
+ball-by-ball feed records whose call each over was and how often he would have made it.
+
 You can captain one side, both, or neither. A side you do not captain follows the
-model's captaincy, which is the captaincy the published simulators use. When you skip
-ahead (five overs, to the next wicket, to the end of the innings or of the match) the
-model's captains decide for both sides until play stops.
+model's captain, as the published simulators do. Two switches in the match menu hand
+him your bowling changes or your batting order for the rest of the match.
+
+Playing a ball or an over at a time, the game stops at every choice. A skip (five
+overs, to the next wicket, a session, to the end of the innings) leaves the bowling and
+the batting order to the model's captain until play stops. It still stops where he
+would declare or where a follow-on is on offer, and asks you. Only "To the end of the
+match" takes those calls for you too.
 
 There is no dial for batting aggression and there are no field settings: the models
 have no term for either. For the same reason there are no shot descriptions, wagon
@@ -31,31 +44,43 @@ wheels or pitch maps. Nothing on screen is invented.
 
 - **The next ball.** The band on the scoreboard is the model's forecast for the ball
   about to be bowled: one segment for each outcome, as wide as its chance. When the ball
-  is bowled a pin slides to the random draw, and the outcome is the segment it stops in.
+  is bowled a marker slides to the random draw, and the outcome is the segment it stops
+  in.
 - **Why.** For each ball the model adds up a set of terms (the state of the innings, the
   batter, the bowler, the pair of them, the ground, the league and season, and others).
-  The Why tab shows what each group of terms is worth for this ball, in runs and in
-  chance of a wicket, and lets you put another batter or bowler in to see what changes.
+  The Why tab is a ledger: it starts from the model's base rate, gives each group of
+  terms a row with what it is worth for this ball in runs and in chance of a wicket, and
+  ends on the chances the ball is bowled at. The rows add up exactly. A row opens to its
+  separate terms, and you can put another batter or bowler in to see what changes.
 - **Forecast.** The chance of each result and the likely final score. The game finds
   them by playing the rest of the match many times from the ball about to be bowled
   (3,000 times in a T20, 2,000 in an ODI, 900 in a Test), with the model's captains in
-  charge of both sides.
-- **The hidden day.** Before the first ball the model draws how this match will differ
-  from expectation: a draw for the match, one for each innings, and in Tests one for
-  each side and the overs the weather will allow. Nobody in the match can see them, and
-  the forecast does not know them. The X-ray switch shows the draws, what they have been
-  worth ball by ball, and a second forecast that is told them.
+  charge of both sides. It states its own sampling error.
+- **The hidden day.** The models do not treat a match as so many separate balls. They
+  draw how things will go against expectation for the match, each side, each innings,
+  each passage of play, each bowler, each spell and each batter, and in Tests how many
+  overs the weather will allow. Nobody in the match can see the draws, and the forecast
+  does not know them. The X-ray switch shows them: the draws in play on each ball as
+  rows of the ledger, what they have been worth so far in runs and wickets, and a
+  second forecast that is told them.
 - **Scorecard**, with partnerships, run charts and the bowling.
+- **How far to trust them.** Each model's build writes a method note that says how it
+  did on matches it had not seen and where it is weak. The game lays that note out on
+  the Cricket home screen and behind a link under every forecast: the model's log loss
+  beside the model it replaced, a results-only Elo and a coin; how often its favourites
+  won against what it said, with the range chance alone allows for that many matches;
+  and its own list of weaknesses. The words and figures are the note's. The range is
+  worked out here and is labelled so.
 
 ## The five modes
 
 | Mode | Model | Sides and grounds | How faithful |
 | --- | --- | --- | --- |
-| IPL | T20 | The ten franchises with the model's 2026 elevens and Impact Player; 266 grounds | The published simulator's matches, seed for seed |
-| ODI | ODI | 23 national sides; 128 grounds | The published simulator's matches, ball for ball |
+| IPL | T20 | The ten franchises with the model's expected elevens and Impact Player; 267 grounds | The published simulator's matches, seed for seed |
+| ODI | ODI | 23 national sides; 126 grounds | The published simulator's matches, ball for ball |
 | Test | Test | 11 national sides; 73 grounds | The published simulator's matches, ball for ball |
-| T20I | T20 | 13 national sides; 266 grounds | Built for the game (see below) |
-| Other T20 | T20 | Any side the model has, at the level of one of 16 leagues | Built for the game (see below) |
+| T20I | T20 | 13 national sides; 267 grounds | Built for the game (see below) |
+| Other T20 | T20 | Any of the 24 sides, at the level of one of 16 leagues | Built for the game (see below) |
 
 The pitch and dew settings on the setup screen are the published simulators' own
 optional condition terms.
@@ -70,8 +95,8 @@ used.
   name can turn up. Any eleven can be changed before the match.
 - **The level of other leagues.** For each league the model publishes two figures: the
   runs an over and the wickets per 100 balls that IPL deliveries would yield at that
-  league's level. The game shifts the IPL 2026 level until it gives those two figures.
-  That is a two-number reading of a ten-number term.
+  league's level. The game shifts the IPL level until it gives those two figures. That
+  is a two-number reading of a ten-number term.
 
 Both would become exact with real squads and each league's own season terms, which
 means refitting from the ball-by-ball source data.
@@ -90,21 +115,31 @@ It writes, under `app/data/cricket/`:
   model.
 - `<format>.game.json`: what the game needs around it (sides, lineups, names, grounds).
   For the IPL, ODIs and Tests it only selects and renames fields.
-- `manifest.json`: the source commit and a hash of every parameter file.
+- `manifest.json`: the source commit, a hash of every parameter file, and each model's
+  report card. The card is read out of the method note the model's build writes
+  (`docs/models/<model>/data/method.md`) and checked against the published diagnostics
+  where both give a figure. The script stops if a note changes shape, so a card is
+  never half-filled.
 
 It also copies the two published simulators into `tests/fixtures/cricket/upstream/`,
 where the tests check the game's engine against them. Nothing is fitted by the script.
 Run it again after the models are republished, then run the tests.
+
+A rebuilt model may carry tables the engine does not know. The published simulators
+treat every newer table as optional, and so does the engine, but a table it skips is a
+table the game no longer plays. The parity tests catch that: they fail at the first
+ball that differs.
 
 ## How it is built
 
 ```
 app/js/cricket/engine.js     the match engine: the published arithmetic, one ball at a time
 app/js/cricket/game.js       the captain's game around it: decisions, commentary, saving
-app/js/cricket/explain.js    what each group of terms is worth for a ball
+app/js/cricket/explain.js    the ledger: what each group of terms is worth for a ball
 app/js/cricket/forecast.js   playing the rest of a match many times
 app/js/cricket/worker.js     runs the forecasts off the main thread
 app/js/cricket/data.js       loading, lineups, grounds, bowling plans
+app/js/cricket/view.js       scorecards, commentary and figures as the screens show them
 app/js/ui/cricket-*.js       the screens
 app/css/cricket.css          their styles
 ```
@@ -114,18 +149,34 @@ every ball, take a captain's decision and carry on, so the engine is a rewrite o
 same arithmetic as a stepper. The tests hold it to the originals:
 
 - the same scorecards as the published T20 simulator, seed for seed, and the same
-  ODIs and Tests ball for ball;
+  ODIs and Tests ball for ball, with the chance of every outcome on every ball;
+- the same again on an older export, without the captain, the hidden draws or the
+  newer tables;
 - the terms shown for a ball add up to the log-odds the engine plays;
 - a match saved part-way and loaded again plays the same balls;
-- choosing what the model would choose gives the model's match;
+- choosing what the model's captain would choose gives the model's match: bowlers,
+  batters, declarations and the follow-on;
 - any legal captaincy leaves a consistent scorecard;
-- a rebuilt league level gives the runs and wickets the model publishes for that league.
+- a forecast that does not know the hidden day redraws it, and one that does keeps it;
+- a rebuilt league level gives the runs and wickets the model publishes for that league;
+- the parameter files are the ones the manifest names, untouched, and each report card
+  is whole.
+
+`CK_PARITY=8 npm test` plays eight times as many matches against the published
+simulators.
+
+The browser tests play an IPL match to a result and a Test to its end, choose bowlers
+and batters against the model's odds, reach a declaration by a skip, check that the
+ledger adds up on the page, and open the report card. The website tests play an over
+offline, under the site's content policy, with the forecast worker running.
 
 ## Saving, and the clock
 
 One match at a time is kept in the browser where you played it, in progress or
 finished: it survives a reload, and the Cricket home screen offers to resume it or look
-back at it. The match itself does not follow you to another device. The scores of your
-last eight matches and the sides you last chose in each mode are kept in the app's own
-store, and sync with everything else. Time spent in the game counts towards the app's
-limits like any other screen.
+back at it. A saved match belongs to the models it was played on. After the data is
+copied again from a newer build, an old match cannot be carried on: the game says so
+and clears it. The match itself does not follow you to another device. The scores of
+your last eight matches and the sides you last chose in each mode are kept in the app's
+own store, and sync with everything else. Time spent in the game counts towards the
+app's limits like any other screen.
