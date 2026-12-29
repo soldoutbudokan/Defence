@@ -54,8 +54,8 @@ export function SrsDrill({ active, next, more, note, count = PER_CARD }) {
         <//>` : html`
         <div class="board fact" data-scroll>
           ${fact.c ? html`<div class="ctx">${fact.c}</div>` : null}
-          <div class="q">${fact.f}</div>
-          ${shown ? html`<hr /><div class="a">${fact.b}</div>` : null}
+          <div class=${cx('q', fact.f.length > 150 ? 'xlong' : fact.f.length > 80 && 'long')}>${fact.f}</div>
+          ${shown ? html`<hr /><div class=${cx('a', fact.b.length > 170 && 'long')}>${fact.b}</div>` : null}
         </div>`}
     <//>`;
 }

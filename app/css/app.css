@@ -379,6 +379,10 @@ textarea.field { height: auto; padding: 12px 16px; resize: none; line-height: 1.
 .fact .q { font-family: var(--font-display); font-weight: 800; letter-spacing: -.012em; font-size: clamp(30px, 8.8vw, 40px); line-height: 1.06; white-space: pre-wrap; overflow-wrap: anywhere; }
 .fact hr { border: 0; height: 3px; border-radius: 2px; background: currentColor; opacity: .5; margin: 2px 0; width: 44px; flex: none; }
 .fact .a { font-size: clamp(19px, 5.3vw, 22px); font-weight: 600; line-height: 1.34; white-space: pre-wrap; overflow-wrap: anywhere; animation: rise .24s var(--ease-out); }
+/* Long facts step down in size, so the answer is not pushed off the screen. */
+.fact .q.long { font-size: clamp(23px, 6.4vw, 29px); line-height: 1.14; }
+.fact .q.xlong { font-size: clamp(20px, 5.4vw, 25px); line-height: 1.2; }
+.fact .a.long { font-size: clamp(16px, 4.4vw, 18px); line-height: 1.4; }
 .grades { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 100%; }
 .grade { height: 58px; border-radius: 15px; font-weight: 800; font-size: 15.5px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; background: var(--gf); color: var(--gi); box-shadow: 0 4px 0 var(--gl); margin-bottom: 4px; transition: transform .07s, box-shadow .07s; }
 .grade:active { transform: translateY(4px); box-shadow: 0 0 0 var(--gl); }
