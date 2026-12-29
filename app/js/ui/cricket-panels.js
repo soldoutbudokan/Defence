@@ -118,8 +118,9 @@ export function CardPanel({ game, rev, colors }) {
         <thead><tr><th>${sc.label}</th><th>R</th><th>B</th><th>4s</th><th>6s</th><th>SR</th></tr></thead>
         <tbody>
           ${sc.bat.map((b) => html`<tr key=${b.m} class=${cx(b.atCrease && !In.end && 'live')}><td><span class="nm">${b.name}${b.atCrease && !In.end && b.onStrike ? ' *' : ''}</span><span class="how">${b.how}</span></td><td><b>${b.runs}</b></td><td>${b.bf}</td><td>${b.f4}</td><td>${b.s6}</td><td class="dim">${b.sr == null ? '' : b.sr.toFixed(1)}</td></tr>`)}
-          <tr><td><span class="nm">Extras</span><span class="how">${V.plural(sc.exW, 'wide')}, ${V.plural(sc.exNb, 'no-ball')}, ${V.plural(sc.exB, 'bye or leg-bye', 'byes and leg-byes')}</span></td><td><b>${sc.extras}</b></td><td></td><td></td><td></td><td></td></tr>
-          <tr class="tot"><td>Total <span class="how" style="display:inline;margin-left:6px">${sc.overs} ov, RR ${sc.rr.toFixed(2)}</span></td><td colspan="5">${sc.total}</td></tr>
+          <tr class="pre"><td><span class="nm">Extras</span></td><td><b>${sc.extras}</b></td><td></td><td></td><td></td><td></td></tr>
+          <tr class="note"><td colspan="6"><span class="how">${V.plural(sc.exW, 'wide')}, ${V.plural(sc.exNb, 'no-ball')}, ${V.plural(sc.exB, 'bye or leg-bye', 'byes and leg-byes')}</span></td></tr>
+          <tr class="tot"><td colspan="4">Total <span class="how" style="display:inline;margin-left:6px;white-space:nowrap">${sc.overs} ov, RR ${sc.rr.toFixed(2)}</span></td><td colspan="2">${sc.total}</td></tr>
         </tbody>
       </table>
       ${sc.dnb.length ? html`<p class="ck-fow"><b>${In.end ? 'Did not bat' : 'To come'}:</b> ${sc.dnb.join(', ')}</p>` : null}
@@ -197,8 +198,8 @@ export function WhyPanel({ game, rev, xray, colors, setXray }) {
       <h3>Why these odds</h3>
       <p class="lede">For every ball the model adds up ${ex.terms.length} nudges, each one a push on the odds of every outcome against a dot ball. They are grouped below. A bar shows what the ball would lose if that group were taken away.</p>
       <div class="ck-whatif">
-        <label><span>Batter</span><select class="ck-select" value=${stk} onChange=${(e) => set({ stk: Number(e.target.value) })}>${[Ic.stk, Ic.nst].filter((x) => x >= 0).map((x) => html`<option value=${x}>${V.shortName(D, m, bat, x)}${x === Ic.stk ? ', on strike' : ''}</option>`)}</select></label>
-        <label><span>Bowler</span><select class="ck-select" value=${j} onChange=${(e) => set({ j: Number(e.target.value) })}>${bowlers.map((x) => html`<option value=${x}>${V.shortName(D, m, fld, x)}${x === jNow ? (Ic.bowler >= 0 ? ', bowling' : ', your pick') : ''}</option>`)}</select></label>
+        <label><span>Batter <i>${stk === Ic.stk ? 'on strike' : 'at the other end'}</i></span><select class="ck-select" value=${stk} onChange=${(e) => set({ stk: Number(e.target.value) })}>${[Ic.stk, Ic.nst].filter((x) => x >= 0).map((x) => html`<option value=${x}>${V.shortName(D, m, bat, x)}</option>`)}</select></label>
+        <label><span>Bowler <i>${j === jNow ? (Ic.bowler >= 0 ? 'bowling now' : (game.pick != null ? 'your pick' : 'to bowl')) : 'not bowling now'}</i></span><select class="ck-select" value=${j} onChange=${(e) => set({ j: Number(e.target.value) })}>${bowlers.map((x) => html`<option value=${x}>${V.shortName(D, m, fld, x)}</option>`)}</select></label>
       </div>
       ${whatIf ? html`<p class="ck-foot"><span class="ck-tag warn">What if</span> These are not the two in the middle now. <button class="ck-link" onClick=${() => set({ stk: null, j: null })}>Back to the ball as it is</button></p>` : null}
       <div class="ck-facts">
@@ -356,7 +357,7 @@ export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names
         </div>
         <${ScoreSpread} sorted=${fc.score.sorted} color=${colors[Ic.bat]} refs=${refs} />
         ${fc.stk || fc.nst ? html`<div class="ck-proj">
-          <span class="h">At the crease</span><span class="h">Now</span><span class="h">Median</span><span class="h">Nine in ten</span>
+          <span class="h">Batter</span><span class="h">Now</span><span class="h">Median</span><span class="h">Nine in ten</span>
           ${[[Ic.stk, fc.stk], [Ic.nst, fc.nst]].filter(([x, s]) => x >= 0 && s).map(([x, s]) => html`<span class="n">${V.fullName(D, m, Ic.bat, x)}</span><span class="v">${Ic.runs[x]}</span><span class="v">${Math.round(s.mid)}</span><span class="v"><small>${Math.round(s.lo)}–${Math.round(s.hi)}</small></span>`)}
         </div>` : null}
       </div>` : null}

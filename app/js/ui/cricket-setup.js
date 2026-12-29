@@ -88,7 +88,7 @@ function GroundSheet({ D, cfg, onPick, onClose }) {
   // each side's own grounds first, under its own heading; every other ground is in the long list below
   const home = list.filter((v) => v.home), ofA = (v) => v.id === A.home || v.country === A.name, cap = want ? 60 : 8;
   const gA = home.filter(ofA), gB = home.filter((v) => !ofA(v)), split = gA.length + gB.length > 3 && gA.length && gB.length;
-  const groups = !home.length ? [] : split ? [[`In ${gA[0].country || A.name}`, gA.slice(0, cap)], [`In ${gB[0].country || B.name}`, gB.slice(0, cap)]] : [['Home grounds', home.slice(0, cap)]];
+  const groups = !home.length ? [] : split ? [[`In ${gA[0].country || A.name}`, gA.slice(0, cap)], [`In ${gB[0].country || B.name}`, gB.slice(0, cap)]] : [['Home grounds', gA.concat(gB).slice(0, cap)]];
   const shown = new Set(groups.flatMap(([, g]) => g.map((v) => v.id))), rest = list.filter((v) => !shown.has(v.id)).sort((x, y) => (y.n - x.n) || (x.name < y.name ? -1 : 1));
   const row = (v) => html`
     <button class="ck-opt" key=${v.id} aria-pressed=${cfg.ground.venue === v.id ? 'true' : 'false'} onClick=${() => onPick({ venue: v.id })}>

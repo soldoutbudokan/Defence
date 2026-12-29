@@ -307,7 +307,7 @@ function NextBall({ vm, anim, speed }) {
     <div class="ck-next" style=${{ '--slide': `${anim ? anim.ms : 0}ms`, '--morph': `${Math.min(320, S.slide)}ms` }}>
       <div class="ck-next-h">
         <span class="k">${showing ? 'This ball' : 'Next ball'}</span>
-        <span class="who">${showing && anim.who ? anim.who : vm.next ? html`${vm.next.bowl} to ${vm.next.stk}${vm.next.pending ? html`<span class="pend"> · your pick</span>` : ''}` : ''}</span>
+        <span class="who">${showing && anim.who ? html`<span class="pair">${anim.who}</span>` : vm.next ? html`<span class="pair">${vm.next.bowl} to ${vm.next.stk}</span>${vm.next.pending ? html`<span class="pend"> · your pick</span>` : ''}` : ''}</span>
         ${e && !showing ? html`<span class="exp" title="What the model expects from this ball"><b>${e.runs.toFixed(2)}</b> runs<span class="wk"> · <b>${pc(e.wicket)}</b> wicket</span></span>` : null}
       </div>
       <div class="ck-lane">
@@ -376,7 +376,7 @@ function Crease({ vm, game, anim, onPromote, busy }) {
         <div class=${cx('ck-bat', b.onStrike && 'on')} key=${b.m}>
           <i class="mk" aria-hidden="true"></i><span class="nm">${b.name}${b.onStrike ? html`<span class="sr"> (on strike)</span>` : ''}</span>
           <span class="rb">${b.runs}<small>(${b.bf})</small></span>
-          <span class="sub"><${Pips} s=${b.settled} /><span class="st">${b.settled.early ? (b.bf ? `new, ${b.settled.text} in` : 'new at the crease') : `in for ${b.settled.text}`}</span><span class="by"><span class="x46">${b.f4}×4 ${b.s6}×6</span>${b.bf ? html`<span class="sr-rate"><span class="x46"> · </span>SR ${b.sr.toFixed(0)}</span>` : ''}</span></span>
+          <span class="sub"><${Pips} s=${b.settled} /><span class="st">${b.settled.early ? (b.bf ? `new, ${b.settled.text} in` : 'new at the crease') : `in for ${b.settled.text}`}</span>${b.bf ? html`<span class="by"><span class="x46">${b.f4}×4 ${b.s6}×6</span><span class="sr-rate"><span class="x46"> · </span>SR ${b.sr.toFixed(0)}</span></span>` : null}</span>
         </div>`)}
       ${bw ? html`
         <div class=${cx('ck-bowl', pend && 'pend')}>
@@ -390,18 +390,25 @@ function Crease({ vm, game, anim, onPromote, busy }) {
 // ---------------------------------------------------------------- what the captain can do now
 function Dock({ vm, game, running, speed, setSpeed, go, stop, act, pickBowler, menu, setMenu, openCompare, onAgain, onNew, onExit }) {
   const D = game.D, fmt = D.fmt, chips = useRef(null);
-  // where the bowlers keep to one scrolling row, the man chosen is brought into view
+  // where the bowlers keep to one scrolling row: which sides have more of it out of sight (1 left, 2 right)
+  const [edge, setEdge] = useState(0);
+  const fade = () => { const el = chips.current; if (!el) return; const e = (el.scrollLeft > 6 ? 1 : 0) | (el.scrollLeft + el.clientWidth < el.scrollWidth - 6 ? 2 : 0); setEdge((x) => (x === e ? x : e)); };
+  // the man chosen is brought into view, as many of the men before him as will fit, the one before those peeping in
   useEffect(() => {
     const el = chips.current, on = el && el.querySelector('[aria-checked="true"]');
-    if (!on || el.scrollWidth <= el.clientWidth + 1) return;
-    const a = on.offsetLeft - el.offsetLeft, b = a + on.offsetWidth;
-    if (a >= el.scrollLeft + 4 && b <= el.scrollLeft + el.clientWidth - 28) return;
-    // the row starts at the edge of a chip, never part-way through one: as many of the men before him as will fit
-    const kids = [...el.children], pad = parseFloat(getComputedStyle(el).paddingLeft) || 0, room = el.clientWidth - pad - 28;
-    let first = kids.indexOf(on);
-    while (first > 0 && on.offsetLeft + on.offsetWidth - kids[first - 1].offsetLeft <= room) first--;
-    el.scrollLeft = Math.max(0, kids[first].offsetLeft - el.offsetLeft - pad);
+    if (!el) return;
+    if (on && el.scrollWidth > el.clientWidth + 1) {
+      const PEEK = 26, a = on.offsetLeft - el.offsetLeft, b = a + on.offsetWidth;
+      if (a < el.scrollLeft + PEEK || b > el.scrollLeft + el.clientWidth - PEEK) {
+        const kids = [...el.children], pad = parseFloat(getComputedStyle(el).paddingLeft) || 0, room = el.clientWidth - pad - 2 * PEEK;
+        let first = kids.indexOf(on);
+        while (first > 0 && on.offsetLeft + on.offsetWidth - kids[first - 1].offsetLeft <= room) first--;
+        el.scrollLeft = first > 0 ? Math.max(0, kids[first].offsetLeft - el.offsetLeft - pad - PEEK) : 0;
+      }
+    }
+    fade();
   }, [vm.pick, vm.over, vm.k, vm.mineBowl, !!running]);
+  useEffect(() => { window.addEventListener('resize', fade); return () => window.removeEventListener('resize', fade); }, []);
   if (vm.done) {
     return html`<div class="ck-go">
       <button class="btn" onClick=${onAgain} title="The same sides on the same hidden day: same pitch draw, same weather">Replay this day</button>
@@ -428,7 +435,7 @@ function Dock({ vm, game, running, speed, setSpeed, go, stop, act, pickBowler, m
     ${rows ? html`
       <div class="ck-ask">
         <div class="q"><b>Over ${vm.over + 1}: who bowls?</b><span>${fmt === 'test' ? '' : (top ? html`<i class="ck-mdot"></i>the model's plan` : '')}</span><button class="ck-link" onClick=${openCompare}>Compare</button></div>
-        <div class="ck-bowlers" ref=${chips} role="radiogroup" aria-label="Bowler for the over" onWheel=${(e) => { const el = e.currentTarget; if (el.scrollWidth > el.clientWidth + 1 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY; }}>
+        <div class=${cx('ck-bowlers', edge & 1 && 'more-l', edge & 2 && 'more-r')} ref=${chips} role="radiogroup" aria-label="Bowler for the over" onScroll=${fade} onWheel=${(e) => { const el = e.currentTarget; if (el.scrollWidth > el.clientWidth + 1 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY; }}>
           ${shown.map((r, i) => html`<button key=${r.j} class="ck-bchip" role="radio" aria-checked=${r.isPick ? 'true' : 'false'} aria-pressed=${r.isPick ? 'true' : 'false'} disabled=${!!r.bar} title=${r.bar ? `${r.short} ${r.bar}` : `${r.name}, ${(r.kind || (r.spin ? 'spin' : 'pace')).toLowerCase()}${i < 9 ? ` (key ${i + 1})` : ''}`} onClick=${() => pickBowler(r.j)}>
             <span class="n">${top && top.j === r.j && fmt !== 'test' ? html`<i class="ck-mdot" title="The model's plan"></i>` : null}${r.short}</span>
             <span class="f">${r.bar ? (r.bar === 'bowled the last over' ? 'just bowled' : 'bowled out') : (fmt === 'test' ? `${r.balls ? `${V.oversShort(r.balls)}-${r.maidens}-${r.runs}-${r.wk}` : 'yet to bowl'} · model ${r.model >= 0.005 ? pc(r.model, 0) : '<1%'}` : `${r.balls ? `${V.oversShort(r.balls)}-${r.runs}-${r.wk}` : 'yet to bowl'} · ${r.left} left`)}</span>
