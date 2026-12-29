@@ -34,6 +34,6 @@ const version = 'defence-' + hash.digest('hex').slice(0, 12);
 const isVoice = (f) => f.startsWith('audio/');
 const list = ['./', ...files.filter((f) => f !== 'index.html' && !f.endsWith('.txt') && !isVoice(f))];
 writeFileSync(join(out, 'sw.js'), readFileSync(join(root, 'tools/sw.template.js'), 'utf8')
-  .replace("'__VERSION__'", JSON.stringify(version)).replace('__FILES__', JSON.stringify(list)).replace('__VOICE__', JSON.stringify(files.filter((f) => isVoice(f) && f.endsWith('.mp3')))));
+  .replace("'__VERSION__'", JSON.stringify(version)).replace('__FILES__', JSON.stringify(list)).replace('__VOICE__', JSON.stringify(Object.fromEntries(files.filter((f) => isVoice(f) && f.endsWith('.mp3')).map((f) => [f, createHash('sha256').update(readFileSync(join(out, f))).digest('hex').slice(0, 8)])))));
 writeFileSync(join(out, '.nojekyll'), '');
 console.log(`${version}: ${files.length} files in ${relative(process.cwd(), out) || out}`);

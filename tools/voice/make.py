@@ -12,10 +12,12 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 OUT = os.path.join(ROOT, 'app', 'audio', 'fr')
 VOICES = (4, 6)          # preset voices: a woman (4) and a man (6), half the items each
 STEPS = 16
-SPEED = .92              # any slower and the model starts to repeat syllables
-# Letters a second at most, by level: unhurried for a beginner, near normal at B2.
-# A faster take is slowed afterwards, keeping its pitch.
-PACE = {'A1': 14.5, 'A2': 15.5, 'B1': 16.5, 'B2': 17.5}
+SPEED = .84              # below .8 the model starts to repeat syllables
+TAKES = 2                # sentences: takes to choose from
+# Letters a second at most, by level. Listened to: 15 to 16.5 sounds right, 17.5 rushed.
+# The remaining difference is made up afterwards, keeping the pitch.
+PACE = {'A1': 14.5, 'A2': 15, 'B1': 16, 'B2': 16.5}
+SLOWEST = .7             # the most a take may be slowed afterwards
 TTS = None
 SAY = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'say.json')))
 LIST = """
@@ -64,11 +66,17 @@ def make(job):
     g = so.GenerationConfig()
     g.sid, g.num_steps, g.extra = VOICES[n % 2], STEPS, {'lang': 'fr'}
     g.speed = SPEED
-    a = TTS.generate(spoken(text, pos), g)
-    x = np.abs(np.array(a.samples))
-    loud = np.where(x > .015 * x.max())[0]
-    rate = len(text) * a.sample_rate / (loud[-1] - loud[0])
-    tempo = 1 if pos else max(.72, min(1, PACE[level] / rate))
+    # Of the takes, the one that needs the least slowing.
+    best = None
+    for _ in range(1 if pos else TAKES):
+        a = TTS.generate(spoken(text, pos), g)
+        x = np.abs(np.array(a.samples))
+        loud = np.where(x > .015 * x.max())[0]
+        rate = len(text) * a.sample_rate / (loud[-1] - loud[0])
+        if best is None or rate < best[1]:
+            best = a, rate
+    a, rate = best
+    tempo = max(SLOWEST, min(1, (16.5 if pos else PACE[level]) / rate))
     write_mp3(np.array(a.samples, dtype=np.float32), a.sample_rate, os.path.join(OUT, name + '.mp3'), tempo)
     return text
 

@@ -3,8 +3,9 @@
 // requests to GitHub's API go straight through and are never stored.
 const VERSION = '__VERSION__';
 const FILES = __FILES__;
-// French clips are several megabytes and never change under the same name, so they
-// live in a store of their own that outlasts releases and fills in the background.
+// French clips are several megabytes and rarely change, so they live in a store of
+// their own that outlasts releases and fills in the background. Each is kept under
+// its address plus a mark of its contents, so a new recording replaces the old one.
 const VOICE = 'voice-1';
 const CLIPS = __VOICE__;
 
@@ -25,7 +26,7 @@ let filling = null;
 async function fillVoice() {
   const c = await caches.open(VOICE);
   const at = (f) => new URL(f, self.registration.scope).href;
-  const want = new Set(CLIPS.map(at));
+  const want = new Set(Object.entries(CLIPS).map(([f, v]) => at(f) + '?v=' + v));
   const have = new Set();
   for (const r of await c.keys()) if (want.has(r.url)) have.add(r.url); else await c.delete(r);
   const todo = [...want].filter((u) => !have.has(u));
@@ -42,12 +43,14 @@ self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin || !u.href.startsWith(self.registration.scope)) return;
   e.respondWith((async () => {
-    if (CLIPS.some((f) => u.pathname.endsWith('/' + f))) {
+    const clip = CLIPS[u.href.slice(self.registration.scope.length).split('?')[0]];
+    if (clip) {
       const v = await caches.open(VOICE);
-      const had = await v.match(u.href);
+      const at = u.origin + u.pathname + '?v=' + clip;
+      const had = await v.match(at);
       if (had) return had;
-      const r = await fetch(u.href);
-      if (r.ok) await v.put(u.href, r.clone());
+      const r = await fetch(at);
+      if (r.ok) await v.put(at, r.clone());
       return r;
     }
     const c = await caches.open(VERSION);
