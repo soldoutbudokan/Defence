@@ -12,6 +12,14 @@ export function domainOf(url) {
 
 export function featuresOf(card) {
   const f = [];
+  // From the X home page: what it is about, how it says it, and who wrote it. Its site is the same
+  // for all of them, so counting that would let a few bad posts sink the lot.
+  if (card.post && !card.account) {
+    if (card.about) f.push('about:' + card.about);
+    if (card.tone) f.push('tone:' + card.tone);
+    if (card.by) f.push('acct:' + String(card.by).toLowerCase().replace(/^@/, ''));
+    return f;
+  }
   if (card.topic) f.push('topic:' + card.topic);
   const dom = card.domain || domainOf(card.url);
   if (dom) f.push('src:' + dom);
@@ -61,7 +69,8 @@ export function predict(model, card) {
 // A card is held back when your own ratings say so clearly, whatever score the
 // curator gave it: its source or account has been rated at least 4 times and
 // almost never alpha, or (a higher bar, since these are broad) its topic or
-// type has at least 8 ratings and almost never alpha.
+// type has at least 8 ratings and almost never alpha. For X home page posts the
+// subject and the tone count as broad too.
 export function heldBack(model, card) {
   const strong = featuresOf(card)
     .map((f) => {
@@ -92,6 +101,8 @@ export function labelFeature(f) {
   const [k, v] = [f.slice(0, f.indexOf(':')), f.slice(f.indexOf(':') + 1)];
   if (k === 'acct') return '@' + v;
   if (k === 'type') return v + ' posts';
+  if (k === 'about') return v + ' (X home)';
+  if (k === 'tone') return v + ' posts (X home)';
   return v;
 }
 

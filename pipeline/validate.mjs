@@ -69,7 +69,7 @@ export function run({ cards, brief, seen, meta, candidates, opened, scan, nextRu
   const mins = Number.isFinite(nextRunMin) && nextRunMin > 0 ? Math.min(nextRunMin, 1440) : 60;
   const nextRunAt = now + mins * 60000;
 
-  const { ok, rejected } = validateCards(cardList, { topics, accounts, seen: seenItems, now, candidates: candList, opened: openedList });
+  const { ok, rejected } = validateCards(cardList, { topics, accounts, seen: seenItems, now, candidates: candList, opened: openedList, wide: brief?.openness?.cards?.stage === 'wide' });
   const { cards: scheduled, deferred } = scheduleReleases(ok, {
     now, nextRunAt, queuedTimes: existingMeta && Array.isArray(existingMeta.queuedTimes) ? existingMeta.queuedTimes : [],
   });

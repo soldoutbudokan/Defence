@@ -45,6 +45,12 @@ async function showReader() {
   if (s.readerNote) note(`${s.readerNote.text}${s.readerNote.state === 'busy' ? ' You can keep using your browser.' : ` (${new Date(s.readerNote.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })})`}`, s.readerNote.state === 'warn');
   else note(conf ? 'Connected. No read yet.' : 'Not connected yet.');
 }
+$('signIn').addEventListener('click', async () => {
+  await api.storage.local.set({ pausedUntil: Date.now() + 10 * 60000 });
+  // Let the worker take its redirect rules out first.
+  for (let i = 0; i < 20 && (await api.storage.local.get({ dnrActive: false })).dnrActive; i++) await new Promise((r) => setTimeout(r, 100));
+  await api.tabs.create({ url: 'https://x.com/login' });
+});
 $('connect').addEventListener('click', async () => {
   const repo = parseRepo($('repo').value); const old = await keyStore.get();
   const key = $('key').value.trim() || (old && old.key) || '';

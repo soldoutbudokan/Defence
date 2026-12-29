@@ -97,6 +97,19 @@ function upgrade(r) {
   };
 }
 
+const saidBefore = (p) => ({ id: p.id, author: p.author, text: p.text.length > 500 ? `${p.text.slice(0, 499)}…` : p.text, url: p.url });
+
+/** What a reply answers, oldest first, up to `max` posts back, from everything captured. */
+export function contextOf(post, byId, max = 3) {
+  const out = []; const seen = new Set([post.id]);
+  for (let p = post; p?.isReply && out.length < max;) {
+    const up = byId.get(p.inReplyToId);
+    if (!up || seen.has(up.id) || !up.author || !(up.text || up.media)) { if (p.context?.length && !seen.has(p.context.at(-1).id)) out.unshift(...p.context.slice(-(max - out.length))); break; }
+    seen.add(up.id); out.unshift(saidBefore({ ...up, text: up.text || '(a picture or video)' })); p = up;
+  }
+  return out;
+}
+
 /** Parses one `tweet_results.result` object. Returns null for tombstones and anything unrecognised. */
 export function parseTweet(result, depth = 0) {
   const found = unwrap(result);
@@ -162,6 +175,12 @@ export function parseTweet(result, depth = 0) {
     },
   };
   if (rtOf) Object.assign(post, { author: rtOf[1], authorName: '', isRetweet: true, retweetedBy: author, retweetedAt: createdAt, retweetId: r.rest_id });
+  // The post this one answers, when X sent its words along.
+  const up = depth === 0 && !post.isRetweet ? found.reply_to_results?.result : null;
+  if (isObj(up)) {
+    const parent = parseTweet(up, 2);
+    if (parent && parent.author && parent.text) post.context = [saidBefore(parent)];
+  }
   if (depth === 0 || depth === 1) {
     const q = r.quoted_status_result?.result;
     if (isObj(q)) {

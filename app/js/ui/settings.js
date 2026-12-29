@@ -20,7 +20,7 @@ export function SettingsView() {
       ${sync.mode === 'local' || (sync.mode === 'github' && sync.sync === 'error') ? html`<${ConnectPanel} />` : sync.mode === 'github' ? html`<${ConnectionPanel} />` : null}
       <div class="panel"><h3>Topics</h3><p class="hint">The feed agent only looks for these.</p><${TopicPicker} /></div>
       <div class="panel"><h3>X accounts</h3>
-        <p class="hint">Every post they make goes in your feed, except replies to other people. The alpha rate is the share you marked alpha. Muted accounts stay listed but are left out.</p>
+        <p class="hint">Every post and reply they make goes in your feed, a reply with the post it answers. The alpha rate is the share you marked alpha. Muted accounts stay listed but are left out.</p>
         ${sync.mode === 'github' ? html`<${ReaderStatus} />` : null}
         <${AccountEditor} withStats /></div>
       <div class="panel"><h3>Lock in mode</h3><${LimitsEditor} />

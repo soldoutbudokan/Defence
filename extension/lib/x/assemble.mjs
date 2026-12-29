@@ -2,7 +2,7 @@
 // how a pile of captured posts becomes one account's record. Used by the scan (Node) and, as an exact
 // copy, by the browser extension (extension/lib; `npm run ext` refreshes it).
 import { canonicalUrl, domainOf } from '../lib/canon.mjs';
-import { threadsOf } from './parse.mjs';
+import { contextOf, threadsOf } from './parse.mjs';
 
 export const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
 // Timelines of one account and single posts only: never Home, Search, Bookmarks or Notifications.
@@ -75,6 +75,13 @@ export function selectDetailTargets(posts, handle, { max = 3 } = {}) {
   return scored.slice(0, Math.max(0, max)).map(({ id, conversationId }) => ({ id, conversationId }));
 }
 
+/** Recent replies whose parent was not captured, newest first: worth opening to see what they answer. */
+export function missingContext(posts, handle, { max = 6 } = {}) {
+  const byId = new Map(posts.map((p) => [p.id, p]));
+  return ownPosts(posts, handle).filter((p) => p.isReply && !p.retweetedBy && !contextOf(p, byId).length)
+    .sort((a, b) => (when(b) || 0) - (when(a) || 0)).slice(0, max);
+}
+
 /** Distinct external https links in the posts (not x.com / twitter.com / t.co), newest posts first. */
 export function pickLinks(posts, cap = LINKS_PER_ACCOUNT) {
   const out = []; const seen = new Set();
@@ -94,7 +101,8 @@ export function pickLinks(posts, cap = LINKS_PER_ACCOUNT) {
 
 /** Shapes one account's captured posts into the output record. */
 export function assembleAccount(handle, allPosts, { now, sinceHours, max = 80 }) {
-  const own = ownPosts(allPosts, handle);
+  const byId = new Map(allPosts.map((p) => [p.id, p]));
+  const own = ownPosts(allPosts, handle).map((p) => { const context = p.isReply && !p.retweetedBy ? contextOf(p, byId) : []; return context.length ? { ...p, context } : p; });
   const recent = recentPosts(own, now - sinceHours * 3600000);
   const recentIds = new Set(recent.map((p) => p.id));
   const threads = threadsOf(own, handle).filter((t) => t.posts.some((p) => recentIds.has(p.id)));

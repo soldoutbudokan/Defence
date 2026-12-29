@@ -5,6 +5,7 @@ import { SHARED } from '../../tools/build-extension.mjs';
 import { absorb, finish, github, guessRepo, isDue, mayRead, nextAllowed, parseRepo, plan, reachesBack, readPage, save, sinceHours } from '../../extension/reader.js';
 import { fillLinks } from '../../pipeline/x/links.mjs';
 import { addPages } from '../../pipeline/pages.mjs';
+import { assembleAccount, missingContext } from '../../pipeline/x/assemble.mjs';
 import { extractPage } from '../../pipeline/x/scan.mjs';
 
 const H = 3600000; const NOW = Date.UTC(2026, 11, 29, 12);
@@ -26,11 +27,11 @@ test('reads: at most two in 22 hours, one due after eleven, however long the com
   assert.equal(nextAllowed([NOW - H], NOW), NOW);
 });
 
-test('catching up: back to the last good read, never less than 30 hours or more than a week', () => {
+test('catching up: back to the last good read, never less than 30 hours or more than 30 days', () => {
   assert.equal(sinceHours(undefined, NOW), 30);
   assert.equal(sinceHours(NOW - 12 * H, NOW), 30);
   assert.equal(sinceHours(NOW - 72 * H, NOW), 73);
-  assert.equal(sinceHours(NOW - 900 * H, NOW), 168);
+  assert.equal(sinceHours(NOW - 900 * H, NOW), 720);
   const since = NOW - 72 * H;
   assert.equal(reachesBack([P('1', 'a', 1), P('2', 'a', 900)], 'a', since), false, 'one old post may be the pinned one');
   assert.equal(reachesBack([P('1', 'a', 1), P('2', 'a', 900), P('3', 'A', 80)], 'a', since), true);
@@ -60,6 +61,7 @@ test('a read: home, two pages an account, then its threads; a partial one keeps 
   const next = P('2', 'alice', 89, { isReply: true, inReplyToId: '1', inReplyToUser: 'alice', conversationId: '1' });
   run = absorb(run, run.steps[2], page([P('1', 'alice', 90), next]), NOW);
   assert.equal(run.steps[3].url, 'https://x.com/alice/status/1', 'a thread from before the last 30 hours is still opened when catching up');
+  assert.deepEqual(run.done, ['alice'], 'only a fully read account moves its last-read mark');
   run = absorb(run, run.steps[3], page([]), NOW);
   run = absorb(run, run.steps[4], page([], 'rate-limited'), NOW);
   const scan = finish(run, NOW);
@@ -108,4 +110,16 @@ test('pages: words kept for good pages, nothing for refusals, thin pages or flag
   const p = extractPage(story, { textMax: 5000 });
   assert.ok(p.text.startsWith('Real story') && !p.text.includes('headline') && p.text.length <= 5000 && p.text.length > 3000);
   assert.ok(extractPage(story).text.length <= 1500);
+});
+
+test('replies: what they answer is found, chained back, or opened when missing', () => {
+  const re = (id, author, to, toUser, more) => P(id, author, 1, { isReply: true, inReplyToId: to, inReplyToUser: toUser, conversationId: '1', ...more });
+  const all = [P('1', 'zed', 3), re('2', 'yan', '1', 'zed'), re('3', 'alice', '2', 'yan'), re('4', 'alice', '77', 'gone'), re('5', 'alice', '78', 'new', { context: [{ id: '78', author: 'new', text: 'Sent along', url: '' }] })];
+  const acc = assembleAccount('alice', all, { now: NOW, sinceHours: 30 });
+  const by = Object.fromEntries(acc.posts.map((p) => [p.id, (p.context || []).map((c) => c.author)]));
+  assert.deepEqual(by, { 3: ['zed', 'yan'], 4: [], 5: ['new'] });
+  assert.deepEqual(missingContext(all, 'alice').map((p) => p.id), ['4']);
+  let run = { startedAt: NOW, handles: ['alice'], steps: plan(['alice']), i: 2, posts: {}, back: { alice: 30 }, last: {} };
+  run = absorb(run, run.steps[2], { posts: all, stop: null, session: true }, NOW);
+  assert.deepEqual(run.steps.slice(3).map((s) => [s.kind, s.url]), [['context', 'https://x.com/alice/status/4']]);
 });

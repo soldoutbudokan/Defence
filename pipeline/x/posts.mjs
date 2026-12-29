@@ -1,6 +1,6 @@
 // Turns a scan into what the feed shows from X without anyone choosing: every new post, thread,
-// quote and repost by the accounts the person picked. Replies to other people are left out, as on
-// a profile's own Posts tab. Text comes from strangers: it was sanitised by the parser and the app
+// quote, repost and reply by the accounts the person picked, a reply together with what it answers.
+// Text comes from strangers: it was sanitised by the parser and the app
 // only ever renders it as text.
 //
 //   scans/posts.json    { v: 1, docs: { "posts/x<id>": {...} } }, written by the scan itself
@@ -8,7 +8,7 @@ import { canonicalUrl, domainOf } from '../lib/canon.mjs';
 import { looksLikeInjection } from '../lib/sanitize.mjs';
 
 export const KEEP_MS = 72 * 3600000;
-const MAX_POSTS = 400;
+const MAX_POSTS = 1500;
 const lower = (s) => String(s || '').toLowerCase();
 const cut = (s, n) => { const t = String(s || ''); if (t.length <= n) return t; const c = t.slice(0, n - 1); const at = c.lastIndexOf(' '); return `${at > n * 0.7 ? c.slice(0, at) : c}…`; };
 const when = (p) => (Number.isFinite(p.retweetedAt) ? p.retweetedAt : p.createdAt);
@@ -36,10 +36,12 @@ export function entry(posts, { capturedAt, links = [], kind }) {
   const text = withoutUrl(posts.map((x) => x.text).filter(Boolean).join('\n\n'), link);
   const q = p.quoted && p.quoted.text ? { author: p.quoted.author || '', text: cut(p.quoted.text, 420) } : null;
   if (!text && !q && !link && !p.media) return null;
+  const context = kind === 'reply' ? (p.context || []).filter((c) => c && HANDLE.test(c.author || '') && c.text).slice(-3).map((c) => ({ author: c.author, text: cut(c.text, 420) })) : [];
   return {
     kind: kind || (posts.length > 1 ? 'thread' : q ? 'quote' : 'post'),
     author: p.author, authorName: p.authorName || p.author, text: cut(text, 3600), url: `https://x.com/${p.author}/status/${p.id}`,
     at: when(p) || capturedAt, capturedAt, ...(posts.length > 1 ? { parts: posts.length } : {}),
+    ...(kind === 'reply' ? { replyTo: HANDLE.test(p.inReplyToUser || '') ? p.inReplyToUser : '', ...(context.length ? { context } : {}) } : {}),
     ...(q ? { quoted: q } : {}), ...(link ? { link } : {}), ...(p.media ? { media: p.media } : {}),
   };
 }
@@ -70,8 +72,7 @@ export function buildPosts(scan, prev = {}, now = Date.now()) {
     for (const p of acc.posts || []) {
       if (used.has(p.id)) continue;
       if (p.retweetedBy) { put(p.id, entry([p], { capturedAt: scan.scannedAt, links: acc.links, kind: 'repost' }), acc.handle); continue; }
-      if (p.isReply) continue;
-      put(p.id, entry([p], { capturedAt: scan.scannedAt, links: acc.links }), acc.handle);
+      put(p.id, entry([p], { capturedAt: scan.scannedAt, links: acc.links, kind: p.isReply ? 'reply' : undefined }), acc.handle);
     }
   }
   const keep = Object.entries(out).sort((a, b) => b[1].at - a[1].at).slice(0, MAX_POSTS);

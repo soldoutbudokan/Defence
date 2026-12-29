@@ -25,20 +25,21 @@ const second = post('2071002', 'alice_a', 'The second part of the thread.', repl
 const PAGES = {
   '/home': [post('2070001', 'stranger', 'Something from the home page that is long enough to keep.')],
   '/alice_a': [root], '/alice_a/with_replies': [root, second], '/alice_a/status/2071001': [root, second, post('2071003', 'alice_a', 'And the last part.', reply('2071003', '2071002'))],
-  '/bob_b/with_replies': [],
+  '/bob_b/with_replies': [post('2072005', 'zed', 'What bob answers.'), post('2072006', 'bob_b', 'My answer to zed.', { reply_to_results: { result: { rest_id: '2072005', core: { user_results: { result: { core: { screen_name: 'zed', name: 'z' } } } } } } })],
 };
-let refuse = false; let older = 0; const visits = [];
+let refuse = false; let older = 0; let homeAsks = 0; const visits = [];
 // Written into the page by a script that removes itself, as X's streamed pages do.
 const embedded = (tweets) => `<script>window.$R=[{next(){}}];$R[0].next({kind:"n",value:${JSON.stringify(JSON.stringify(body(tweets))).replace(/</g, '\\x3C')}});document.currentScript.remove()</script>`;
 function x(req, res) {
   const p = new URL(req.url, 'https://x.com').pathname;
+  if (p.includes('/HomeTimelineOlder')) { homeAsks++; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body(Array.from({ length: 90 }, (_, i) => post(`2060${homeAsks}${100 + i}`, 'stranger', `Home post ${homeAsks} ${i} that is long enough to be kept.`))))); return; }
   if (p.includes('/UserTweetsOlder')) { older++; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body(older > 2 ? [] : [post(`205000${older}`, 'alice_a', `An older post, page ${older}, from while the computer was off.`, { details: { full_text: `An older post, page ${older}, from while the computer was off.`, created_at_ms: NOW - older * 40 * 3600000 } })]))); return; }
   if (p.startsWith('/i/api/graphql/')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body([post('2072001', 'bob_b', 'Loaded after the page, by fetch.')]))); return; }
   if (p === '/favicon.ico') { res.writeHead(404); res.end(); return; }
   if (req.headers.host === 'me.github.io') { res.writeHead(200); res.end('app'); return; }
   visits.push(p);
   res.writeHead(refuse ? 403 : 200, { 'content-type': 'text/html' });
-  res.end(`<!doctype html><title>stub</title><body><nav><a aria-label="Profile" href="/me">me</a></nav>${PAGES[p]?.length ? embedded(PAGES[p]) : ''}${p === '/alice_a' ? '<script>addEventListener("scroll", () => fetch("/i/api/graphql/abc/UserTweetsOlder?v=1"))</script>' : ''}${p === '/bob_b' ? '<script>fetch("/i/api/graphql/abc/UserTweets?v=1")</script>' : ''}</body>`);
+  res.end(`<!doctype html><title>stub</title><body><nav><a aria-label="Profile" href="/me">me</a></nav>${PAGES[p]?.length ? embedded(PAGES[p]) : ''}${p === '/home' ? '<script>addEventListener("scroll", () => fetch("/i/api/graphql/abc/HomeTimelineOlder?v=1"))</script>' : ''}${p === '/alice_a' ? '<script>addEventListener("scroll", () => fetch("/i/api/graphql/abc/UserTweetsOlder?v=1"))</script>' : ''}${p === '/bob_b' ? '<script>fetch("/i/api/graphql/abc/UserTweets?v=1")</script>' : ''}</body>`);
 }
 const files = { 'app/state.json': JSON.stringify({ v: 1, docs: { 'state/profile': { accounts: [{ handle: 'alice_a' }, { handle: 'bob_b' }, { handle: 'muted_m', muted: true }] } } }), 'scans/latest.json': '{"old":true}' };
 let isPrivate = true; const badKeys = [];
@@ -76,6 +77,11 @@ try {
   await op.waitForFunction(() => document.getElementById('repo').value === 'me/defence-data');
   check('the private repository is filled in from the app address', true);
   check('nothing can be read before a key is saved', await op.isDisabled('#readNow') && await op.isDisabled('#readOn'));
+  const [login] = await Promise.all([ctx.waitForEvent('page'), op.click('#signIn')]);
+  await login.waitForURL('https://x.com/login'); await login.goto('https://x.com/home');
+  check('signing in: X’s pages load, no redirect', login.url() === 'https://x.com/home', login.url());
+  await login.close(); visits.length = 0;
+  await sw.evaluate(() => chrome.storage.local.set({ pausedUntil: 0 }));
   isPrivate = false;
   await op.fill('#key', 'github_pat_' + 'a'.repeat(30)); await op.click('#connect');
   await op.waitForFunction(() => /public/.test(document.getElementById('readerStatus').textContent));
@@ -103,7 +109,8 @@ try {
   check('the thread is one entry with three parts', posts['posts/x2071001']?.parts === 3, JSON.stringify(posts['posts/x2071001']));
   check('after four days off it goes back past the first screen', !!posts['posts/x2050001'] && !!posts['posts/x2050002'] && scan.accounts[0].gap === true, `${older} asks`);
   check('a post X loaded by fetch is there too', posts['posts/x2072001']?.text === 'Loaded after the page, by fetch.');
-  check('the home page post is kept for choosing, not shown unasked', scan.home.posts.length === 1 && !posts['posts/x2070001']);
+  check('a reply comes with the post it answers', posts['posts/x2072006']?.kind === 'reply' && posts['posts/x2072006'].context?.[0]?.text === 'What bob answers.', JSON.stringify(posts['posts/x2072006']));
+  check('250 home page posts are kept for choosing, not shown unasked', scan.home.posts.length === 250 && !posts['posts/x2070001'] && homeAsks >= 3 && homeAsks < 6);
   check('the earlier scan became previous.json', files['scans/previous.json'] === '{"old":true}');
   check('the app’s status file says so', JSON.parse(files['scans/status.json']).docs['reader/x'].by === 'browser' && JSON.parse(files['scans/status.json']).docs['reader/x'].read === 2);
   check('the reader’s tab is closed and its rules are gone', ctx.pages().every((p) => p === op || p === own || !p.url().includes('x.com')) && await sw.evaluate(async () => !(await chrome.scripting.getRegisteredContentScripts()).length && !(await chrome.declarativeNetRequest.getSessionRules()).length));

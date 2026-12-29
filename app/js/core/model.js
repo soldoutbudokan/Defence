@@ -253,12 +253,13 @@ const asCard = (id, d, chosen) => ({
   ...(chosen ? {} : { account: undefined, by: d.author }),
 });
 export function homePicks() { return store.list('home').map(([id, d]) => asCard(id, d, false)); }
-// Newest first, but not the same person twice running while someone else waits.
+// Newest first, a reply giving way to posts up to six hours older, and not the same person twice running while someone else waits.
+const rank = (c) => c.publishedAt - (c.kind === 'reply' ? 6 * 3600000 : 0);
 export function accountPosts(now = Date.now()) {
   const on = new Set(profile().accounts.filter((a) => !a.muted).map((a) => a.handle.toLowerCase()));
   const left = store.list('posts').map(([id, d]) => asCard(id, d, true))
     .filter((c) => on.has(String(c.account).toLowerCase()) && now - c.addedAt < MAX_AGE_MS && c.author)
-    .sort((a, b) => b.publishedAt - a.publishedAt || (a.id < b.id ? 1 : -1));
+    .sort((a, b) => rank(b) - rank(a) || (a.id < b.id ? 1 : -1));
   const out = [];
   while (left.length) {
     const last = out[out.length - 1]?.account;
@@ -298,8 +299,10 @@ export function unseenFeed(now = Date.now()) {
     taken.add(k);
     return true;
   });
+  // Three queues taking turns, so a long X home page never buries the agent's cards or the accounts.
+  const lanes = [picked.shown.filter((c) => !c.post), posts, picked.shown.filter((c) => c.post)];
   const shown = [];
-  for (let i = 0; i < Math.max(picked.shown.length, posts.length); i++) shown.push(...picked.shown.slice(i, i + 1), ...posts.slice(i, i + 1));
+  for (let i = 0; i < Math.max(...lanes.map((l) => l.length)); i++) for (const l of lanes) shown.push(...l.slice(i, i + 1));
   return { shown, held: picked.held };
 }
 

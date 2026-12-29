@@ -41,10 +41,15 @@
   <section id="reader" hidden>
     <div><b>Read my X accounts into Defence</b>
       <p>Twice a day, while this browser is open, a background tab visits your X home page and each account on your Defence list, then closes. The posts go to your private repository and nowhere else. It uses whichever account is signed in to X here, so sign in with your burner: X's terms forbid automated reading and it can limit accounts for it.</p></div>
+    <div><b>1. Sign in to X here with your burner</b>
+      <p>This opens X's sign-in page and lets all of X through for 10 minutes, so nothing redirects you while you sign in. Already signed in as the burner? Skip it.</p></div>
+    <div><button class="quiet" id="signIn">Open X to sign in</button></div>
+    <b>2. Connect your private repository</b>
     <label>Private repository<input id="repo" type="text" placeholder="your-name/defence-data" spellcheck="false" autocomplete="off"></label>
     <label>Key<input id="key" type="password" spellcheck="false" autocomplete="off">
-      <small>In Defence: Settings, Your data, Copy key.</small></label>
+      <small>Open Defence on this computer, go to Settings and press Copy key, next to “Add another device”. Then paste it here.</small></label>
     <div><button id="connect">Connect and turn on</button></div>
+    <b>3. Read</b>
     <label class="row"><span>Read twice a day</span><input id="readOn" type="checkbox"></label>
     <div><button class="quiet" id="readNow">Read now</button></div>
     <p id="readerStatus" role="status"></p>

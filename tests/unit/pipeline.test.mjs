@@ -471,6 +471,7 @@ test('validateCards: per-run cap keeps the top scores', () => {
   for (const r of rejected) assert.deepEqual(r.reasons, ['over the per-run cap']);
   assert.deepEqual(rejected.map((r) => r.title).sort(), [titles[0], titles[4]].sort());
   assert.equal(validate(cards, { ...CTX(), maxPerRun: 99 }).ok.length, 6, 'the cap cannot be raised through ctx');
+  assert.equal(validate(cards, { ...CTX(), wide: true }).ok.length, 8, 'more get in while little has been rated');
 });
 
 test('validateCards: hostile shapes do not throw', () => {

@@ -622,12 +622,31 @@ test('every post by a chosen account is in the feed, word for word, whatever the
   const { page, errors } = await H.open(b, { seed, clock: T0 });
   const words = page.locator('.slot.top .post .words');
   const seen = [];
-  for (let i = 0; i < 4; i++) { seen.push(await words.textContent()); if (i < 3) { await H.swipe(page, i === 1 ? 'right' : 'up', { ms: 0 }); await settle(page); } }
-  assert.deepEqual(seen, ['From the home page', 'First line.\n\nSecond line <b>not bold</b>', 'Bob speaks', 'Older one'], 'one author does not follow itself while another waits');
+  for (let i = 0; i < 4; i++) { seen.push(await words.textContent()); if (i < 3) { await H.swipe(page, i === 0 ? 'right' : 'up', { ms: 0 }); await settle(page); } }
+  assert.deepEqual(seen, ['First line.\n\nSecond line <b>not bold</b>', 'From the home page', 'Bob speaks', 'Older one'], 'one author does not follow itself while another waits');
   const r = await H.state(page, 'ratings/x1');
   assert.deepEqual([r.r, r.f.includes('acct:alice'), r.url], ['alpha', true, 'https://x.com/alice/status/1']);
   await H.swipe(page, 'up', { ms: 0 }); await settle(page);
   assert.equal(await page.locator('.slot.top .end').count(), 1, 'and it still ends');
+  assert.deepEqual(errors, []);
+});
+
+test('a reply carries the post it answers, and X home posts wait their turn behind the agent and the accounts', async (b) => {
+  const seed = { 'state/profile': { ...plain, topics: ['ai'], accounts: [{ handle: 'alice' }] }, ...H.fixtureCards(1, T0),
+    'posts/x1': xpost(1, 'alice', 'No, the sample is too small.', { kind: 'reply', replyTo: 'zed', context: [{ author: 'yan', text: 'Is this real?' }, { author: 'zed', text: 'Clearly it works <i>now</i>.' }] }),
+    'posts/x2': xpost(2, 'alice', 'Answering a post nobody could see.', { kind: 'reply', replyTo: 'gone', at: T0 - 3700e3 }),
+    ...Object.fromEntries([1, 2, 3].map((i) => ['home/x9' + i, { ...xpost('9' + i, 'h' + i, 'Home post ' + i), account: undefined, score: 0.9, about: 'life', tone: 'joke' }])) };
+  const { page, errors } = await H.open(b, { seed, clock: T0 });
+  const top = page.locator('.slot.top .feed'); const kinds = [];
+  for (let i = 0; i < 4; i++) {
+    const t = await top.textContent(); kinds.push(/From your X home/.test(t) ? 'home' : /Replying to/.test(t) ? 'reply' : 'agent');
+    if (/@zed/.test(t)) { assert.match(t, /Replying to @zed[\s\S]*Is this real\?[\s\S]*Clearly it works <i>now<\/i>[\s\S]*No, the sample is too small/); if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT }); }
+    if (/@gone/.test(t)) assert.match(t, /whose post X didn’t show/);
+    await H.swipe(page, i === 2 ? 'left' : 'up', { ms: 0 }); await settle(page);
+  }
+  assert.deepEqual(kinds, ['agent', 'reply', 'home', 'reply']);
+  const f = Object.values(await page.evaluate(() => Object.fromEntries(window.__defenceStore.list('ratings')))).find((r) => /Home post/.test(r.title)).f;
+  assert.deepEqual(f.slice(0, 2), ['about:life', 'tone:joke'], 'a rating teaches the subject and the tone');
   assert.deepEqual(errors, []);
 });
 

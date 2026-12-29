@@ -7,7 +7,7 @@ import { Art, paletteVars, PALETTES } from './art.js';
 import { safeUrl, RateButtons } from './feedcard.js';
 import { ago } from '../core/dates.js';
 
-const KIND = { post: 'Post', quote: 'Quote', thread: 'Thread', repost: 'Repost' };
+const KIND = { post: 'Post', quote: 'Quote', thread: 'Thread', repost: 'Repost', reply: 'Reply' };
 
 export function PostCard({ card, look, onRate, onOpen }) {
   const d = look || { pal: PALETTES[0], art: 'dots', seed: 1 };
@@ -23,7 +23,7 @@ export function PostCard({ card, look, onRate, onOpen }) {
     el.addEventListener('scroll', fit, { passive: true });
     return () => { ro.disconnect(); el.removeEventListener('scroll', fit); };
   }, [card.id]);
-  const n = (card.text || '').length + (card.quoted ? 80 : 0);
+  const n = (card.text || '').length + (card.quoted ? 80 : 0) + (card.context || []).reduce((a, c) => a + 60 + c.text.length / 2, 0);
   const size = n <= 110 ? 'xl' : n <= 240 ? 'l' : n <= 480 ? 'm' : 's';
   return html`
     <article class=${'feed post ' + size} style=${paletteVars(d.pal)}>
@@ -37,6 +37,8 @@ export function PostCard({ card, look, onRate, onOpen }) {
       <div class="feed-scroll" data-scroll ref=${sc}>
         <div class="text">
           ${card.kind === 'repost' && card.account ? html`<p class="reposted">@${card.account} reposted this</p>` : null}
+          ${card.kind === 'reply' ? html`<div class="answers"><p class="reposted">Replying to ${card.replyTo ? '@' + card.replyTo : 'a post'}${card.context ? '' : ', whose post X didn’t show'}</p>
+            ${(card.context || []).map((c) => html`<blockquote class="quoted"><b>@${c.author}</b><p>${c.text}</p></blockquote>`)}</div>` : null}
           ${card.text ? html`<p class="words">${card.text}</p>` : null}
           ${card.quoted ? html`<blockquote class="quoted"><b>@${card.quoted.author || 'unknown'}</b><p>${card.quoted.text}</p></blockquote>` : null}
           ${card.media ? html`<p class="reposted">${card.media === 1 ? 'Has a picture or video' : `Has ${card.media} pictures or videos`}. Open the post to see ${card.media === 1 ? 'it' : 'them'}.</p>` : null}

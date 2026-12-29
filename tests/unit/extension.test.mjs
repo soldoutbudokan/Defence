@@ -29,7 +29,7 @@ const TABLE = [
   [`https://www.x.com/karpathy/status/${ID}`, null, D],
   [`https://m.twitter.com/karpathy/status/${ID}`, null, D],
   // --- login, account, posting, messages, legal
-  ['https://x.com/i/flow/login', null, D], ['https://x.com/i/flow/signup?x=1', null, D], ['https://x.com/login', null, D],
+  ['https://x.com/i/flow/login', null, D], ['https://x.com/i/jf/onboarding/web?mode=login', null, D], ['https://x.com/i/jf/other', 'other', D], ['https://x.com/i/flow/signup?x=1', null, D], ['https://x.com/login', null, D],
   ['https://x.com/logout', null, D], ['https://x.com/account/access', null, D], ['https://x.com/settings/account', null, D],
   ['https://x.com/i/oauth2/authorize?client_id=a', null, D], ['https://twitter.com/intent/post?text=hi', null, D],
   ['https://x.com/intent/follow?screen_name=a', null, D], ['https://x.com/share?url=https%3A%2F%2Fa.example', null, D],

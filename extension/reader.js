@@ -1,23 +1,27 @@
 // Reads the chosen X accounts in this browser, signed in as whoever is signed in to X here, and
 // saves the posts to the person's private GitHub repository. Off until it is switched on.
 //
-// It opens one tab in the background, visits X's home page, then each account's posts and replies
-// and up to two of its threads, with a pause between pages, and closes the tab. At most twice in
+// It opens one tab in the background, reads about 250 posts of X's home page, then each account's
+// posts and replies back to the last read, its threads, and what its replies answer, with pauses in
+// between, and closes the tab. At most twice in
 // 22 hours, whenever the browser happens to be open: after days off it goes back to each account's
-// last successful read, up to a week. If X refuses a page, asks for a login or asks it to slow down, it stops and says so.
+// last successful read, up to 30 days. If X refuses a page, asks for a login or asks it to slow down, it stops and says so.
 //
 // Posts are strangers' text: parsed as data, cleaned by the shared parser, never run or drawn here.
 import { parseTimeline, linkConversations, embeddedResponses } from './lib/x/parse.mjs';
-import { GRAPHQL_RE, HOME_RE, accountsFromApp, assembleAccount, isAuthWall, lower, ownPosts, recentPosts, selectDetailTargets, statusFile, validHandles } from './lib/x/assemble.mjs';
+import { GRAPHQL_RE, HOME_RE, accountsFromApp, assembleAccount, isAuthWall, lower, missingContext, ownPosts, recentPosts, selectDetailTargets, statusFile, validHandles } from './lib/x/assemble.mjs';
 import { buildPosts } from './lib/x/posts.mjs';
 
 const HOUR = 3600000;
 export const SINCE_HOURS = 30;
-export const MAX_BACK_HOURS = 7 * 24;
+export const MAX_BACK_HOURS = 30 * 24;
+export const HOME_POSTS = 250;
+// A page is asked for older posts until it reaches the last read or stops giving any; these only guard against a loop.
+const MAX_ASKS = { home: 40, posts: 60, replies: 80 };
 export const EVERY_MS = 11 * HOUR;
 const DAY_MS = 22 * HOUR;
 const MAX_READS = 2;
-const GIVE_UP_MS = 45 * 60000;
+const GIVE_UP_MS = 100 * 60000;
 const SCRIPT_IDS = ['defence-reader-hook', 'defence-reader-page'];
 const RULE_ID = 1;
 
@@ -31,7 +35,7 @@ export function nextAllowed(reads, now) {
 }
 export function isDue(reads, now) { const last = Math.max(0, ...(reads || [])); return now - last >= EVERY_MS && mayRead(reads, now); }
 
-/** How far back to look for one account: to its last good read with an hour to spare, at least 30 hours, at most a week. */
+/** How far back to look for one account: to its last good read with an hour to spare, at least 30 hours, at most 30 days. */
 export function sinceHours(lastRead, now) {
   if (!Number.isFinite(lastRead)) return SINCE_HOURS;
   return Math.min(MAX_BACK_HOURS, Math.max(SINCE_HOURS, Math.ceil((now - lastRead) / HOUR) + 1));
@@ -110,11 +114,13 @@ export function plan(handles) {
 }
 
 /** What one page showed: its posts, and the reason to stop if there is one. */
-export function readPage(messages, kind) {
+export function readPage(messages, kind) { return collector(kind).add(messages); }
+/** The same for a page that is still loading: each message is read once. */
+export function collector(kind) {
   const byId = new Map(); let stop = null; let session = false; let settled = false;
   const take = (json) => { for (const p of parseTimeline(json)) if (!byId.has(p.id)) byId.set(p.id, p); };
   const answer = (status) => { if (status === 429) stop = stop || 'rate-limited'; else if (status === 403) stop = stop || 'blocked'; else if (status === 401) stop = stop || 'auth'; };
-  for (const m of messages) {
+  const add = (messages) => { for (const m of messages) {
     if (isAuthWall(m.page)) stop = stop || 'auth';
     if (m.kind === 'embedded') for (const json of embeddedResponses(m.text)) take(json);
     else if (m.kind === 'fetched') {
@@ -126,7 +132,8 @@ export function readPage(messages, kind) {
       if (m.prompt === true) stop = stop || 'auth';
     }
   }
-  return { posts: [...byId.values()], stop, session, settled };
+  return { posts: [...byId.values()], stop, session, settled }; };
+  return { add };
 }
 
 /** Adds one page's result to the read, and the account's threads worth opening once both its pages are in. */
@@ -138,8 +145,16 @@ export function absorb(run, step, page, now) {
   next.posts[key] = [...have.values()];
   if (page.stop) { next.stop = page.stop; return next; }
   if (step.kind === 'replies') {
-    const mine = recentPosts(ownPosts(linkConversations(next.posts[key]), step.handle), now - (run.back?.[step.handle] || SINCE_HOURS) * HOUR);
+    next.done = [...(run.done || []), step.handle];
+    const all = linkConversations(next.posts[key]); const from = now - (run.back?.[step.handle] || SINCE_HOURS) * HOUR;
+    const mine = recentPosts(ownPosts(all, step.handle), from);
     const more = selectDetailTargets(mine, step.handle, { max: 2 }).map((t) => ({ kind: 'thread', handle: step.handle, url: `https://x.com/${step.handle}/status/${t.id}` }));
+    const opened = new Set(more.map((s) => s.url));
+    const byId = new Set(mine.map((p) => p.id));
+    for (const p of missingContext(all, step.handle, { max: 200 }).filter((x) => byId.has(x.id)).slice(0, 6)) {
+      const url = `https://x.com/${step.handle}/status/${p.id}`;
+      if (!opened.has(url)) more.push({ kind: 'context', handle: step.handle, url });
+    }
     next.steps = [...run.steps.slice(0, run.i + 1), ...more, ...run.steps.slice(run.i + 1)];
   }
   return next;
@@ -156,11 +171,11 @@ export function finish(run, now) {
     }
     const back = run.back?.[handle] || SINCE_HOURS;
     const short = !!run.last?.[handle] && !reachesBack(all, handle, run.last[handle]);
-    return { ...assembleAccount(handle, all, { now, sinceHours: back, max: 200 }), timeline: all.length, ...(short ? { gap: true } : {}) };
+    return { ...assembleAccount(handle, all, { now, sinceHours: back, max: 1000 }), timeline: all.length, ...(short ? { gap: true } : {}) };
   });
   const read = accounts.filter((a) => a.ok).length;
   const status = run.stop && run.stop !== 'closed' ? run.stop : read === accounts.length ? 'ok' : read ? 'partial' : 'error';
-  const home = recentPosts(run.posts[''] || [], now - SINCE_HOURS * HOUR).filter((p) => !mine.has(lower(p.author))).slice(0, 100);
+  const home = recentPosts(run.posts[''] || [], now - SINCE_HOURS * HOUR).filter((p) => !mine.has(lower(p.author))).slice(0, HOME_POSTS);
   return { scannedAt: run.startedAt, status, auth: status === 'auth' ? 'logged-out' : run.session ? 'ok' : 'unknown', source: 'browser', home: { ok: home.length > 0, posts: home }, accounts };
 }
 
@@ -204,23 +219,25 @@ export function createReader(api, { now = Date.now, random = Math.random, wait =
   }
   async function visit(id, step, since) {
     inbox = [];
+    const got = collector(step.kind); const read = () => got.add(inbox.splice(0));
     await api.tabs.update(id, { url: step.url });
     const t0 = now(); let page;
     do {
       await pause(1000);
-      page = readPage(inbox, step.kind);
+      page = read();
       if (page.stop || (page.settled && page.posts.length)) break;
     } while (now() - t0 < (page.settled ? 20000 : 35000) * pace);
-    // One screen of posts is not always enough to get back to the last read: ask for more, a few times.
-    for (let k = 0; since && !page.stop && page.posts.length && k < 6 && !reachesBack(page.posts, step.handle, since); k++) {
+    // One screen of posts is not always enough to get back to the last read: ask for more, unhurriedly.
+    const enough = () => (step.kind === 'home' ? page.posts.length >= HOME_POSTS : reachesBack(page.posts, step.handle, since));
+    for (let k = 0, dry = 0; MAX_ASKS[step.kind] && !page.stop && page.posts.length && k < MAX_ASKS[step.kind] && dry < 3 && !enough(); k++) {
       const n = page.posts.length;
       try { await api.tabs.sendMessage(id, { type: 'older' }); } catch { break; }
       await pause(3000 + random() * 2000);
-      page = readPage(inbox, step.kind);
-      if (page.posts.length === n) break;
+      page = read();
+      dry = page.posts.length === n ? dry + 1 : 0;
     }
     await pause(1500);
-    return readPage(inbox, step.kind);
+    return read();
   }
 
   async function drive() {
@@ -247,7 +264,7 @@ export function createReader(api, { now = Date.now, random = Math.random, wait =
       if (!conf) throw new Error('The key is gone, so the posts could not be saved.');
       await save(gh(conf), scan, now());
       const lastRead = await get('lastRead', {});
-      for (const a of scan.accounts) if (a.ok) lastRead[lower(a.handle)] = run.startedAt;
+      for (const a of scan.accounts) if (a.ok && (run.done || []).includes(a.handle)) lastRead[lower(a.handle)] = run.startedAt;
       await set({ lastRead });
       const gaps = scan.accounts.filter((a) => a.gap).length;
       const read = scan.accounts.filter((a) => a.ok).length;

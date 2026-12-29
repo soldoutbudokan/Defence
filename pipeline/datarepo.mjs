@@ -46,7 +46,7 @@ export function applyOps(docs, ops, now = Date.now()) {
   const digests = Object.keys(out).filter((p) => p.startsWith('digests/')).sort().reverse();
   for (const [p, d] of Object.entries(out)) {
     if (p.startsWith('cards/') && now - (d.addedAt || 0) > 8 * DAY) delete out[p];
-    if (p.startsWith('home/') && now - (d.capturedAt || 0) > 5 * DAY) delete out[p];
+    if (p.startsWith('home/') && now - (d.capturedAt || 0) > 2 * DAY) delete out[p];
     if (p.startsWith('digests/') && digests.indexOf(p) >= 10) delete out[p];
   }
   return out;

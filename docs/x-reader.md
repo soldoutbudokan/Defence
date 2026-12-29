@@ -8,11 +8,12 @@ this part. Everything else in Defence keeps running in the cloud.
 ## What it does
 
 - At most twice in 22 hours, whenever the browser happens to be open, it opens one tab
-  in the background, visits X's home page, then each account's posts and replies and up
-  to two of its threads, and closes the tab. With nine accounts that takes roughly ten to
-  fifteen minutes. You can keep using the browser, and closing the tab stops the read.
+  in the background, reads about 250 posts of X's home page, then every post and
+  reply of each account back to its last read (30 hours the first time), opens its threads
+  and what its replies answer, and closes the tab. Allow twenty to forty minutes for nine
+  accounts. You can keep using the browser, and closing the tab stops the read.
 - **Your computer can be off.** The next time the browser is open it goes back to each
-  account's last good read, up to a week. A very busy account may have posted more than X
+  account's last good read, up to 30 days. A very busy account may have posted more than X
   shows in one go; the extension says so when that happens.
 - It saves the posts to your private repository (`scans/`), and your phone gets them
   through the app's normal sync. A small job in the cloud then opens the links the
@@ -29,12 +30,13 @@ this part. Everything else in Defence keeps running in the cloud.
 
 1. Install the extension: `docs/extension.md`. If you already have it, replace the folder
    with the new one and press the reload arrow on its card.
-2. In that browser, sign in to x.com **with your burner**. The reader uses whichever
+2. On the extension's page press **Open X to sign in** and sign in **with your burner**. (It
+   pauses the redirects for ten minutes, so X's pages load while you do.) The reader uses whichever
    account is signed in. If your main account lives in this browser, make a separate
    browser profile for the burner and install the extension there.
 3. Open the extension's options. Under **Read my X accounts into Defence** the repository
-   is filled in for you. For the key, open Defence on that computer, go to Settings, choose
-   **Copy key**, paste it and press **Connect and turn on**.
+   is filled in for you. For the key, open Defence on that computer, go to Settings and press
+   **Copy key**, next to "Add another device". Paste it and press **Connect and turn on**.
 4. Press **Read now** for the first read. After that it reads by itself.
 
 The key stays in the extension's own storage, where X's pages cannot reach it, and is
