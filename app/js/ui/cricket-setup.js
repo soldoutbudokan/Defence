@@ -8,6 +8,12 @@ import * as G from '../cricket/game.js';
 import { teamColor, matchColors } from '../cricket/colors.js';
 import { ReportCard, longDate } from './cricket-report.js';
 
+/** where an eleven comes from, in the lineup's own words. An IPL side is published as a twelve; outside the IPL there
+    is no Impact Player, so the eleven is the twelve without him and its bowling is laid again. */
+const basisOf = (team, L) => {
+  const b = team.lineups[L.key].basis || '';
+  return L.relaid ? `${b.replace(/^The twelve the model expects/, 'The eleven from the twelve the model expects')} No Impact Player outside the IPL: the bowling was laid again for the eleven.` : b;
+};
 const TOSS_N = { t20: 900, odi: 500, test: 260 };
 const delta = (x) => { const d = Math.round((x - 1) * 100); return d === 0 ? 'average' : `${d > 0 ? '+' : '−'}${Math.abs(d)}%`; };
 const fmtDate = (t) => { try { return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); } catch { return ''; } };
@@ -173,7 +179,7 @@ function XiSheet({ D, cfg, side, setCfg, onClose }) {
   return html`
     <${Sheet} title=${`${team.name}: the eleven`} onClose=${onClose} foot=${html`${L.edited ? html`<button class="btn small quiet" onClick=${() => setCfg(G.setLineup(D, cfg, side, L.key))}>Back to the model's eleven</button>` : null}<button class="btn small" onClick=${onClose}>Done</button>`}>
       ${choices.length > 1 ? html`<div class="ck-field" style="padding-bottom:8px"><div class="togs">${choices.map((c) => html`<button class="tog" key=${c.key} aria-pressed=${!L.edited && L.key === c.key ? 'true' : 'false'} onClick=${() => setCfg(G.setLineup(D, cfg, side, c.key))}>${c.label}</button>`)}</div></div>` : null}
-      <p class="ck-foot" style="padding:0 2px 6px">${L.edited ? 'Your eleven. The usual overs below were laid again by the rules the model\'s pipeline uses.' : (team.lineups[L.key].basis || '')}${L.relaid ? ' No Impact Player outside the IPL: the bowling was laid again for the eleven.' : ''} The figures are the model's own line for each man in this format.</p>
+      <p class="ck-foot" style="padding:0 2px 6px">${L.edited ? 'Your eleven. The usual overs below were laid again by the rules the model\'s pipeline uses.' : basisOf(team, L)} The figures are the model's own line for each man in this format.</p>
       <div class="ck-xi">
         ${L.order.map((id, i) => html`<div class="ck-xi-row" key=${id}>
           <span class="no">${i + 1}</span><span class="man"><span class="nm">${data.playerName(D, id)}</span><span class="meta">${role(D, id)}${data.ratedBat(D, id) ? '' : ' · unrated'}</span></span>
@@ -200,7 +206,7 @@ function SideCard({ D, cfg, side, onEdit }) {
       <ol class="ck-eleven">${L.order.map((id) => html`<li key=${id}>${data.playerName(D, id)}</li>`)}</ol>
       ${L.impact ? html`<p class="hint">Impact Player: <b>${data.playerName(D, L.impact)}</b></p>` : null}
       <p class="hint">${D.fmt === 'test' ? `Attack: ${plan.map((x) => sn(x.id)).join(', ')}` : `Usual overs: ${plan.map((x) => `${sn(x.id)} ${ov1(tot(x))}`).join(', ')}`}</p>
-      <p class="hint">${L.edited ? 'Your eleven, with its bowling laid again.' : (team.lineups[L.key].basis || '')}</p>
+      <p class="hint">${L.edited ? 'Your eleven, with its bowling laid again.' : basisOf(team, L)}</p>
     </div>`;
 }
 

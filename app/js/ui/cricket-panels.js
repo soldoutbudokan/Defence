@@ -173,10 +173,11 @@ function mults(v) {
   for (let c = 0; c < v.length; c++) { const name = CLS_NAME[CLASSES[c]]; if (!name || Math.abs(v[c]) < 0.01 || v[c] < -20) continue; out.push({ c, name, x: Math.exp(v[c]), a: Math.abs(v[c]) }); }
   return out.sort((a, b) => b.a - a.a).slice(0, 5).sort((a, b) => a.c - b.c);
 }
-/** a bar either side of nothing; sd, where given, puts a notch that far out on both sides (the usual size of the thing) */
+/** a bar out from the middle, its figure on the other side. sd: a notch one standard deviation out, on the bar's own
+    side, where the figure never is */
 function Diverge({ v, max, pos, neg, text, sd }) {
   const w = Math.min(1, Math.abs(v) / max) * 100, none = Number(text.replace('−', '-')) === 0, n = sd ? Math.min(1, sd / max) * 50 : 0;
-  return html`<span class="ck-dv"><span class="neg">${v < 0 && !none ? html`<i style=${{ width: `${w}%`, '--c': neg }}></i>` : null}</span><span class="pos">${v >= 0 && !none ? html`<i style=${{ width: `${w}%`, '--c': pos }}></i>` : null}</span>${n ? html`<u style=${{ left: `${(50 - n).toFixed(2)}%` }}></u><u style=${{ left: `${(50 + n).toFixed(2)}%` }}></u>` : null}<span class=${cx('num', v < 0 && !none ? 'r' : 'l', none && 'z')}>${text}</span></span>`;
+  return html`<span class="ck-dv"><span class="neg">${v < 0 && !none ? html`<i style=${{ width: `${w}%`, '--c': neg }}></i>` : null}</span><span class="pos">${v >= 0 && !none ? html`<i style=${{ width: `${w}%`, '--c': pos }}></i>` : null}</span>${n ? html`<u style=${{ left: `${(v < 0 && !none ? 50 - n : 50 + n).toFixed(2)}%` }}></u>` : null}<span class=${cx('num', v < 0 && !none ? 'r' : 'l', none && 'z')}>${text}</span></span>`;
 }
 const cap = (t) => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t);
 /** a group of terms in one line */
@@ -299,7 +300,7 @@ export function DayCard({ game, rev, ex, whatIf, xray, setXray, done, colors }) 
               <span></span>
             </div>`)}
           </div>
-          <p class="ck-foot">A bar is what the ball would lose without that draw. The notches mark one standard deviation of a draw of that kind, so a bar past its notch is an unusual one.${all ? html` Together they are worth <b>${signed(all.runs)}</b> runs and <b>${signed(100 * all.wicket, 1)}</b> points of wicket chance on this ball.` : ''}</p>` : null}
+          <p class="ck-foot">A bar is what the ball would lose without that draw. The notch marks one standard deviation of a draw of that kind, so a bar past its notch is an unusual one.${all ? html` Together they are worth <b>${signed(all.runs)}</b> runs and <b>${signed(100 * all.wicket, 1)}</b> points of wicket chance on this ball.` : ''}</p>` : null}
         ${rows.length ? html`
           <h4 class="ck-h4">${done ? 'What the draws were worth' : 'What the draws have been worth so far'}</h4>
           <table class="ck-table ck-worth">
@@ -308,7 +309,7 @@ export function DayCard({ game, rev, ex, whatIf, xray, setXray, done, colors }) 
               <tr key=${r.k}><td>${r.label}</td><td class="num">${r.n}</td><td class="num"><b>${signed(r.runs, 0)}</b></td><td class="num"><b>${signed(r.wk, 1)}</b></td></tr>
               <tr class="nt"><td colspan="4"><span class="how">Runs by kind of draw: ${V.DAY_PARTS.map((q, i) => `${q.short} ${signed(r.parts[i][0], 0)}`).join(' · ')}</span></td></tr>`)}</tbody>
           </table>
-          <p class="ck-foot">Each ball's chances with the draws, against the same ball without them, added up over the innings. A side that makes 20 more than this says was not lucky with the dice alone: the day was with it.</p>` : (live.length ? null : html`<p class="ck-foot">Nothing has been bowled yet.</p>`)}
+          <p class="ck-foot">Each ball's chances with the draws, against the same ball without them, added up over the innings. Runs is what the hidden draws gave the batting side, and Wickets what they cost it. The rest of a surprising score is the luck of each ball.</p>` : (live.length ? null : html`<p class="ck-foot">Nothing has been bowled yet.</p>`)}
         ${done ? null : html`<div class="row" style="min-height:0"><div class="grow"><div class="d">X-ray is on. The main forecast still plays without it.</div></div><button class="switch" role="switch" aria-checked="true" aria-label="X-ray" onClick=${() => setXray(false)}></button></div>`}`}
     </div>`;
 }
