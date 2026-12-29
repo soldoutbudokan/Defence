@@ -66,8 +66,8 @@ export async function readSource(src, fetchFn = fetch) {
 // Kinds of article that are never the news itself.
 const FILLER = [
   /^(live|watch|listen|opinion|analysis|podcast|video|photos?|gallery|quiz|review|preview|recap|explainer|fact check)\b\s*[:|-]/i,
-  /\b(fantasy|odds|best bets?|betting|promo code|bonus code|sportsbook|draftkings|fanduel|betmgm|parlays?|mock drafts?|power rankings?|snap counts?|trade grades?|report cards?|how to watch|what channel|start time|where to watch|predictions?|picks|takeaways|winners and losers|things to know|what to know|what we know|live updates|as it happened|highlights|in pictures|horoscope|crossword|wordle)\b/i,
-  /^(how|why|what|who|when|where|which|can|could|should|would|will|is|are|does|do|did|has|have|here'?s|meet|inside|ranking|top \d+|\d+ (things|reasons|ways|best|takeaways))\b/i,
+  /\b(fantasy|odds|best bets?|betting|promo code|bonus code|sportsbook|draftkings|fanduel|betmgm|parlays?|mock drafts?|power rankings?|snap counts?|trade grades?|report cards?|how to watch|what channel|start time|where to watch|predictions?|takeaways|winners and losers|things to know|what to know|what we know|live updates|as it happened|highlights|in pictures|expert picks|best picks|picks against|horoscope|crossword|wordle)\b/i,
+  /^(how|why|what|who(?! declares| says| warns)|when|where|which|here'?s|meet|inside|ranking|top \d+|\d+ (things|reasons|ways|best|takeaways))\b/i,
   /\?\s*$/,
 ];
 export const isFiller = (t) => FILLER.some((r) => r.test(t));
