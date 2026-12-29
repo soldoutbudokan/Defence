@@ -11,14 +11,14 @@ import * as V from '../cricket/view.js';
 import * as data from '../cricket/data.js';
 import { expected } from '../cricket/explain.js';
 import { phaseOf } from '../cricket/engine.js';
-import { STEPS, HANDS, saveGame } from '../cricket/game.js';
+import { STEPS, HANDS, saveGame, FUTURES, forecastSeed } from '../cricket/game.js';
 import { matchColors } from '../cricket/colors.js';
 import { LivePanel, CardPanel, WhyPanel, ForecastPanel, DayCard } from './cricket-panels.js';
-import { ReportBody, FORMAT_NAMES } from './cricket-report.js';
+import { ReportBody, FORMAT_NAMES, verdictOf } from './cricket-report.js';
 
 const SPEEDS = { slow: { slide: 640, hold: 900, label: '1×' }, normal: { slide: 360, hold: 420, label: '2×' }, fast: { slide: 150, hold: 200, label: '4×' } };
 const PER_FRAME = { t20: 2, odi: 4, test: 9 };            // balls a frame when skipping ahead
-const LIVE_N = { t20: 3000, odi: 2000, test: 900 }, HIST_N = { t20: 1000, odi: 700, test: 300 }, SHOW_FROM = 200;
+const LIVE_N = FUTURES.live, HIST_N = FUTURES.story, SHOW_FROM = 200;
 const TABS = [['live', 'Ball by ball'], ['card', 'Scorecard'], ['why', 'Why'], ['fc', 'Forecast']];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** a wait the run it belongs to can cut short: asking for the next ball while this one is still on show hurries it along */
@@ -78,10 +78,12 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, manifest, o
   const [anim, setAnim] = useState(null);
   const [running, setRunning] = useState(null);
   const [tab, setTab] = useState('live');
-  const [fc, setFc] = useState(null), [fcx, setFcx] = useState(null);
+  // the forecast the toss was called on is the forecast of this first moment: the board opens on it
+  const opening = game.opening && game.opening.rev === game.rev && !game.match.done ? { ...game.opening.fc, done: true, rev: vm.rev } : null;
+  const [fc, setFc] = useState(opening), [fcx, setFcx] = useState(null);
   const [histRev, setHistRev] = useState(0);
   const [sheet, setSheet] = useState(null), [menu, setMenu] = useState(null), [err, setErr] = useState('');
-  const run = useRef(null), alive = useRef(true), xr = useRef(xray), sp = useRef(speed), histJob = useRef(null), frozen = useRef(vm.rev), shown = useRef({});
+  const run = useRef(null), alive = useRef(true), xr = useRef(xray), sp = useRef(speed), histJob = useRef(null), frozen = useRef(vm.rev), shown = useRef(opening ? { fc: opening } : {});
   xr.current = xray; sp.current = speed;
   const colors = useMemo(() => matchColors(game.match.sides.A.name, game.match.sides.B.name), [game]);
   const refresh = useCallback(() => { if (alive.current) setVm(buildVM(game, xr.current)); }, [game]);
@@ -152,7 +154,7 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, manifest, o
   useEffect(() => {
     if (vm.done) { const r = game.match.result; setFc({ A: r.winner === 'A' ? 1 : 0, B: r.winner === 'B' ? 1 : 0, draw: r.by === 'draw' ? 1 : 0, tie: r.by === 'tie' ? 1 : 0, n: 0, done: true, final: true }); setFcx(null); shown.current = {}; return undefined; }
     if (busyLong || paused) return undefined;
-    const state = game.match.snapshot(), seed = ((game.cfg.seed >>> 0) ^ Math.imul(vm.clock + 1, 0x85ebca6b)) >>> 0, ids = [];
+    const state = game.match.snapshot(), seed = forecastSeed(game.cfg.seed, vm.clock), ids = [];
     // A forecast is shown when it is finished. A part-counted one is shown sooner only if it says something the figure
     // on show does not (a move well outside its own noise), or if the count is taking long: otherwise the bar would
     // twitch a point or two several times after every ball.
@@ -166,9 +168,13 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, manifest, o
         last = now;
         const v = { ...s, done, rev: vm.rev };
         shown.current[key] = v; set(v);
+        // counted in full: where the story has a point for this moment, it is this figure and no other
+        if (done && key === 'fc' && game.noteLive(s)) setHistRev((n) => n + 1);
       };
     };
-    ids.push(oracle.ask(D, state, { n: LIVE_N[fmt], prio: 10, seed }, take('fc', setFc)));
+    const have = shown.current.fc;
+    if (have && have.done && have.rev === vm.rev) { if (game.noteLive(have)) setHistRev((n) => n + 1); }      // counted already, at the toss
+    else ids.push(oracle.ask(D, state, { n: LIVE_N[fmt], prio: 10, seed }, take('fc', setFc)));
     if (xray) ids.push(oracle.ask(D, state, { n: LIVE_N[fmt], xray: true, prio: 9, seed: seed ^ 0x5bd1e995 }, take('fcx', setFcx))); else { setFcx(null); delete shown.current.fcx; }
     return () => ids.forEach((id) => oracle.cancel(id));
   }, [vm.rev, xray, busyLong, paused]);
@@ -176,9 +182,9 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, manifest, o
   useEffect(() => {
     const pump = () => {
       if (histJob.current || !alive.current || paused) return;
-      const snap = game.snaps[0];
+      const snap = game.nextSnap();
       if (!snap) return;
-      histJob.current = oracle.ask(D, snap.state, { n: HIST_N[fmt], prio: 1, seed: ((game.cfg.seed >>> 0) ^ Math.imul(snap.x + 7, 0xc2b2ae35)) >>> 0 }, (s, done, e) => {
+      histJob.current = oracle.ask(D, snap.state, { n: HIST_N[fmt], prio: 1, seed: forecastSeed(game.cfg.seed, snap.x) }, (s, done, e) => {
         if (!done) return;
         histJob.current = null;
         const at = game.snaps.indexOf(snap);
@@ -259,12 +265,12 @@ export function MatchScreen({ game, oracle, paused, prefs, setPrefs, manifest, o
           ${vm.done ? html`<${Brief} game=${game} colors=${colors} /><${DayCard} game=${game} xray=${true} done=${true} />` : null}
         </div>
         <div class="ckm-right">
-          <div class="ck-tabs" role="tablist" aria-label="Match panels">${TABS.map(([id, label]) => html`<button role="tab" aria-selected=${tab === id ? 'true' : 'false'} aria-pressed=${tab === id ? 'true' : 'false'} onClick=${() => setTab(id)}>${label}</button>`)}</div>
+          <div class="ck-tabs" role="tablist" aria-label="Match panels">${TABS.map(([id, label]) => html`<button role="tab" aria-selected=${tab === id ? 'true' : 'false'} aria-pressed=${tab === id ? 'true' : 'false'} onClick=${() => setTab(id)}>${id === 'fc' && vm.done ? 'Story' : label}</button>`)}</div>
           <div class=${cx('ck-panel', busyLong && 'held')}>
             ${tab === 'live' ? html`<${LivePanel} game=${game} rev=${panelRev} colors=${colors} />` : null}
             ${tab === 'card' ? html`<${CardPanel} game=${game} rev=${panelRev} colors=${colors} />` : null}
             ${tab === 'why' ? html`<${WhyPanel} game=${game} rev=${panelRev} xray=${xray} colors=${colors} setXray=${(v) => setPrefs({ xray: v })} />` : null}
-            ${tab === 'fc' ? html`<${ForecastPanel} game=${game} rev=${panelRev} histRev=${histRev} fc=${fc} fcx=${fcx} xray=${xray} colors=${colors} names=${names} liveN=${LIVE_N[fmt]} onTrust=${card ? () => setSheet('trust') : null} />` : null}
+            ${tab === 'fc' ? html`<${ForecastPanel} game=${game} rev=${panelRev} histRev=${histRev} fc=${fc} fcx=${fcx} xray=${xray} colors=${colors} names=${names} liveN=${LIVE_N[fmt]} onTrust=${card ? () => setSheet('trust') : null} verdict=${card && verdictOf(card) ? verdictOf(card).short : null} />` : null}
           </div>
         </div>
       </div>

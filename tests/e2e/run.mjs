@@ -1141,7 +1141,8 @@ test('cricket: an IPL match plays from the first ball to a result, and is kept',
   assert.match(await page.locator('.ck-final').textContent(), /won by|Tied/);
   await page.locator('.ck-tabs button', { hasText: 'Scorecard' }).click();
   assert.ok(await page.locator('.ck-pills button').count() >= 2, 'both innings are in the book');
-  await page.locator('.ck-tabs button', { hasText: 'Forecast' }).click();
+  assert.equal(await page.locator('.ck-tabs button', { hasText: 'Forecast' }).count(), 0, 'with the match over there is nothing left to forecast');
+  await page.locator('.ck-tabs button', { hasText: 'Story' }).click();
   await page.locator('.ck-card h3', { hasText: 'How it went' }).waitFor();
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('defence:cricket:save')));
   assert.equal(saved.sum.done, true);
@@ -1332,13 +1333,27 @@ test('cricket: the toss in a Test says what each choice is worth and what captai
   await page.locator('.ck-startbar .btn').click();
   await page.locator('.ck-tossway button').first().waitFor();
   assert.match(await page.locator('.ck-toss').textContent(), /Test captains who win the toss (in [A-Z][A-Za-z ]+|on neutral ground) bat first \d+ times in 100\./);
-  await page.locator('.ck-toss .ck-foot').waitFor({ timeout: 120000 });          // both ways round have been played out
-  const worth = await page.locator('.ck-tossway button span').allTextContents();
-  assert.ok(worth.length === 2 && worth.every((t) => /^win \d+%$/.test(t)), worth.join(' | '));
+  // both ways round are played out in full: until then the screen says how far the count has got
+  await page.waitForFunction(() => { const t = (document.querySelector('.ck-toss .said') || {}).textContent || ''; return /futures each way/.test(t) && !/Counting/.test(t); }, null, { timeout: 120000 });
+  const tiles = await page.locator('.ck-tossway button').evaluateAll((els) => els.map((el) => ({ w: el.querySelector('.w').textContent.replace(/\s+/g, ' ').trim(), d: el.querySelector('.d').textContent.trim(), best: el.classList.contains('best'), tag: el.querySelector('.tag').textContent.trim() })));
+  // each choice: the winner's chance, the count's own noise beside it, and the draw
+  assert.ok(tiles.length === 2 && tiles.every((t) => /^win (<1|>99|\d+)% ± \d+$/.test(t.w) && /^draw (<1|\d+)%$/.test(t.d)), JSON.stringify(tiles));
+  // a choice is marked the better one only where the gap is more than the two counts' noise could make of nothing
+  const said = await page.locator('.ck-toss .said').textContent();
+  assert.equal(tiles.some((t) => t.best), /first is worth about \d+ points?/.test(said), said);
+  assert.equal(tiles.every((t) => !t.best), /cannot tell the two apart/.test(said), said);
+  for (const t of tiles) assert.equal(t.tag, t.best ? 'the better call' : '');
   const won = (await page.locator('.ck-toss h2').textContent()).replace(' won the toss', '');
   await page.locator('.ck-tossway button', { hasText: 'Bowl first' }).click();
   await page.waitForSelector('.ckm');
   assert.equal((await page.locator('.ck-note.toss').textContent()).trim(), `${won} won the toss and chose to bowl`);
+  // one moment, one figure: the board opens on the count that stood under the choice, and stays on it
+  const board = async () => (await page.locator('.ck-win .lab').first().textContent()).replace(/\s+/g, ' ');
+  const wonShort = await page.evaluate((name) => [...document.querySelectorAll('.ck-team')].map((el) => ({ nm: el.querySelector('.nm').textContent, short: el.querySelector('.ck-badge, [class*="badge"]')?.textContent || '' })).find((x) => x.nm.startsWith(name)).short, won);
+  const want = `${wonShort} ${tiles[1].w.match(/^win (\S+)/)[1]}`, wantDraw = tiles[1].d;
+  assert.ok((await board()).includes(want) && (await board()).includes(wantDraw), `${await board()} should carry "${want}" and "${wantDraw}"`);
+  await page.waitForTimeout(1500);
+  assert.ok((await board()).includes(want), `the board moved off the toss's count: ${await board()}`);
   assert.deepEqual(errors, []);
 });
 

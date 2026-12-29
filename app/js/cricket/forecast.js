@@ -93,7 +93,8 @@ export class Roller {
     this.pause = pause || (() => new Promise((r) => setTimeout(r, 0)));
     this.now = now || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
   }
-  /** job = { id, match, n, seed, xray, prio } - the highest prio runs first; equal prio, the newest first */
+  /** job = { id, match, n, seed, xray, prio } - the highest prio runs first; of equal prio, the one least far on (so
+      two asked together are counted side by side), and of those the newest */
   add(job) {
     this.jobs.push({ ...job, tally: newTally(), i: 0, sent: 0, seq: (this.seq = (this.seq || 0) + 1) });
     if (!this.running) this.pump();
@@ -105,7 +106,7 @@ export class Roller {
     try {
       while (this.jobs.length) {
         let job = this.jobs[0];
-        for (const j of this.jobs) if (j.prio > job.prio || (j.prio === job.prio && j.seq > job.seq)) job = j;
+        for (const j of this.jobs) if (j.prio > job.prio || (j.prio === job.prio && (j.i < job.i || (j.i === job.i && j.seq > job.seq)))) job = j;
         const t0 = this.now();
         try {
           do { rollOnce(job.match, mix(job.seed, job.i), job.xray, job.tally); job.i++; } while (job.i < job.n && this.now() - t0 < this.slice);

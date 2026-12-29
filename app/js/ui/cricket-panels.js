@@ -8,6 +8,8 @@ import * as V from '../cricket/view.js';
 import * as data from '../cricket/data.js';
 import { explain } from '../cricket/explain.js';
 import { symbol, WICKET, RUNOUT, CLASSES } from '../cricket/engine.js';
+import { noiseOf } from '../cricket/game.js';
+import { PUBLISHED } from './cricket-report.js';
 
 const TOK = (s) => (/W/.test(s) ? 'tw' : s === '6' ? 't6' : s === '4' ? 't4' : /wd|nb|b$/.test(s) ? 'tx' : '');
 /** a chance in whole per cent, never rounded to nothing or to a certainty */
@@ -326,23 +328,39 @@ function Split({ f, full, hasDraw, thin }) {
       <div class="names"><span><b>${sh.A}</b>${thin ? '' : ` ${full.A}`}</span><span class="mid">${show ? html`${midName} <b>${sh.mid}</b>` : ''}</span><span>${thin ? '' : `${full.B} `}<b>${sh.B}</b></span></div>
     </div>`;
 }
-export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names, liveN, onTrust }) {
+/** how far a forecast's shares could move on a recount, 19 times in 20, in words: "2 points" */
+function wobble(fc) {
+  const e = Math.max(noiseOf(fc.A, fc.n), noiseOf(fc.B, fc.n), noiseOf(fc.draw + fc.tie, fc.n)), v = Math.max(1, Math.round(100 * e));
+  return `${v} ${v === 1 ? 'point' : 'points'}`;
+}
+export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names, liveN, onTrust, verdict }) {
   const D = game.D, m = game.match, P = m.P, Ic = m.cur, hasDraw = P.isTest;
   const story = useMemo(() => {
-    const pts = game.hist.map((h) => ({ x: h.x / 6, A: h.A, B: h.B, draw: h.draw + h.tie, final: !!h.final }));
+    const pts = game.hist.map((h) => ({ x: h.x / 6, A: h.A, B: h.B, draw: h.draw + h.tie, n: h.n, final: !!h.final }));
+    // the forecast on the board is where the story has got to: its last point is that figure
+    if (fc && !fc.final && !m.done && fc.rev === game.rev) {
+      const x = game.clock() / 6, now = { x, A: fc.A, B: fc.B, draw: fc.draw + fc.tie, n: fc.n, now: true }, last = pts[pts.length - 1];
+      if (!last || last.x < x) pts.push(now); else if (last.x === x) pts[pts.length - 1] = now;
+    }
     const marks = []; let at = 0, seen = {};
     for (const In of m.innings) { if (In.sup) continue; seen[In.bat] = (seen[In.bat] || 0) + 1; if (at > 0) marks.push({ x: at / 6, label: `${V.teamOf(D, m, In.bat).short} ${P.isTest ? (seen[In.bat] === 1 ? '1st' : '2nd') : 'bat'}` }); at += In.legal; }
     const xMax = P.isTest ? Math.max(90, Math.ceil(at / 6 / 30) * 30) : (P.isT20 ? 40 : 100);
     return { pts, marks, xMax };
-  }, [rev, histRev]);
+  }, [rev, histRev, fc]);
   const full = { A: V.teamOf(D, m, 'A').name, B: V.teamOf(D, m, 'B').name };
   // the finished match in three plain facts: where it started, the over that moved it most, and how far down the winner had been
   const turn = useMemo(() => {
     const h = game.hist.filter((x) => !x.final), win = m.result && m.result.winner;
     let best = null, low = null;
-    for (let i = 1; i < h.length; i++) { const d = h[i].A - h[i - 1].A - (h[i].B - h[i - 1].B); if (!best || Math.abs(d) > Math.abs(best.d)) best = { d, a: h[i - 1], b: h[i] }; }
+    // A swing is a move in one side's lead over the other between two points of the story. Each point is a count, and
+    // counts wobble: a move is named only when it is far outside what the two counts' noise could make of nothing.
+    const wob = (q) => Math.max(q.A + q.B - (q.A - q.B) ** 2, 0.0004) / Math.max(q.n, 1);
+    for (let i = 1; i < h.length; i++) {
+      const d = h[i].A - h[i - 1].A - (h[i].B - h[i - 1].B), z = Math.abs(d) / Math.sqrt(wob(h[i]) + wob(h[i - 1]));
+      if (Math.abs(d) >= 0.16 && z >= 3.5 && (!best || Math.abs(d) > Math.abs(best.d))) best = { d, a: h[i - 1], b: h[i] };
+    }
     if (win) for (const x of h) if (!low || x[win] < low[win]) low = x;
-    return { first: h.length && h[0].x === 0 ? h[0] : null, best: best && Math.abs(best.d) >= 0.16 ? best : null, low: low && low[win] < 0.4 && low !== h[0] ? low : null, win };
+    return { first: h.length && h[0].x === 0 ? h[0] : null, best, low: low && low[win] < 0.4 && low !== h[0] ? low : null, win };
   }, [rev, histRev]);
   /** a count of balls in the match as a place in an innings: "8 overs of the Delhi Capitals innings" */
   const place = (x, who) => {
@@ -361,6 +379,7 @@ export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names
     if (p.k !== q.k && q.balls !== 0) return 'across the change of innings';
     const end = p.k !== q.k ? null : q.balls;
     if (end != null && end - p.balls === 6 && end % 6 === 0) return `in over ${end / 6} of ${p.of}`;
+    if (end != null && p.balls === 0) return `in the first ${ovs(end)} overs of ${p.of}`;
     return end == null ? `at the end of ${p.of}` : `between overs ${ovs(p.balls)} and ${ovs(end)} of ${p.of}`;
   };
   const mid = fc ? fc.draw + fc.tie : 0;
@@ -372,16 +391,17 @@ export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names
       ${fc && fc.final ? html`
         <p class="lede"><b>${V.resultText(D, m)}.</b>${turn.first ? ((sh) => ` Before a ball was bowled the model had ${full.A} at ${sh.A}${hasDraw ? `, ${full.B} at ${sh.B} and the draw at ${sh.mid}` : ` and ${full.B} at ${sh.B}`}.`)(V.shares(turn.first)) : ''}</p>
         ${turn.best ? ((k) => html`<p class="lede">The biggest swing: ${full[k]} went from ${pc(turn.best.a[k], 0)} to ${pc(turn.best.b[k], 0)} ${span(turn.best.a, turn.best.b, full[k])}.</p>`)(turn.best.d > 0 ? 'A' : 'B') : null}
-        ${turn.low ? html`<p class="lede">${full[turn.win]} had been as low as ${pc(turn.low[turn.win], 0)}, ${when(turn.low.x, full[turn.win])}.</p>` : null}`
+        ${turn.low ? html`<p class="lede">${full[turn.win]} had been as low as about ${pc(turn.low[turn.win], 0)}, ${when(turn.low.x, full[turn.win])}.</p>` : null}`
       : fc ? html`
         <${Split} f=${fc} full=${full} hasDraw=${hasDraw} />
         ${html`
-          <p class="lede">The model played the rest of this match <b>${fc.n.toLocaleString('en')}</b> times from the ball about to be bowled${fc.done ? '' : html` (of ${liveN.toLocaleString('en')}, still counting)`}, its own captains in charge of both sides. One standard error is about <b>${(100 * fc.se).toFixed(1)}</b> points.${P.isT20 && fc.sup > 0.002 ? ` ${pc(fc.sup)} of them went to a super over.` : ''}</p>
+          <p class="lede">The model played the rest of this match <b>${fc.n.toLocaleString('en')}</b> times from the ball about to be bowled${fc.done ? '' : html` (of ${liveN.toLocaleString('en')}, still counting)`}, its own captains in charge of both sides.${P.isT20 && fc.sup > 0.002 ? ` ${pc(fc.sup)} of them went to a super over.` : ''}</p>
+          <p class="lede">Counted again, these shares would come out within about <b>${wobble(fc)}</b> of where they are. That is the noise of the count. It says nothing of how far the model itself is from the truth, which is the larger matter.</p>
           ${!fc.done ? html`<div class="ck-progress"><i style=${{ width: `${Math.min(100, 100 * fc.n / liveN)}%` }}></i></div>` : null}`}
         ${xray && fcx && !fc.final ? html`
           <div class="ck-xr"><span class="ck-kicker">X-ray</span><span>The same forecast, told the hidden draws made so far</span></div>
           <${Split} f=${fcx} full=${full} hasDraw=${hasDraw} thin=${true} />` : null}` : html`<p class="lede">Playing the match out…</p><div class="ck-progress"><i style="width:8%"></i></div>`}
-      ${onTrust ? html`<p class="ck-foot ck-trust">How good is a forecast like this? <button class="ck-link" onClick=${onTrust}>How the model did on matches it had not seen</button></p>` : null}
+      ${onTrust ? html`<p class="ck-foot ck-trust">How good is a forecast like this?${verdict ? ` On matches it had not seen, ${verdict}.` : ''} <button class="ck-link" onClick=${onTrust}>The model's report card</button>${PUBLISHED[D.fmt] && !(fc && fc.final) ? html`<br />This is the simulator on its own. ${PUBLISHED[D.fmt]}` : null}</p>` : null}
     </div>
     ${live ? html`
       <div class="ck-card">
@@ -392,6 +412,7 @@ export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names
           <div class="ck-fact"><div class="v">${pc(fc.allOut, 0)}</div><div class="k">bowled out</div></div>
         </div>
         <${ScoreSpread} sorted=${fc.score.sorted} color=${colors[Ic.bat]} refs=${refs} />
+        <p class="ck-foot">Each column is the share of those ${fc.n.toLocaleString('en')} futures in which the innings ended on that score.</p>
         ${fc.stk || fc.nst ? html`<div class="ck-proj">
           <span class="h">Batter</span><span class="h">Now</span><span class="h">Median</span><span class="h">Nine in ten</span>
           ${[[Ic.stk, fc.stk], [Ic.nst, fc.nst]].filter(([x, s]) => x >= 0 && s).map(([x, s]) => html`<span class="n">${V.fullName(D, m, Ic.bat, x)}</span><span class="v">${Ic.runs[x]}</span><span class="v">${Math.round(s.mid)}</span><span class="v"><small>${Math.round(s.lo)}–${Math.round(s.hi)}</small></span>`)}
@@ -400,9 +421,9 @@ export function ForecastPanel({ game, rev, histRev, fc, fcx, xray, colors, names
     <div class="ck-card">
       <h3>${m.done ? 'The story of the match' : 'The story so far'} <small>${hasDraw ? 'result chances by over' : 'win chance by over'}</small></h3>
       ${story.pts.length > 1 ? html`
-        <${Legend} items=${[{ c: colors.A, label: full.A, kind: 'sq' }, ...(hasDraw ? [{ c: 'var(--ck-draw)', label: 'Draw', kind: 'sq' }] : []), { c: colors.B, label: full.B, kind: 'sq' }]} />
         <${WinStory} pts=${story.pts} marks=${story.marks} colors=${colors} names=${names} hasDraw=${hasDraw} xMax=${story.xMax} />
-        <${Numbers} head=${['Overs', names.A, ...(hasDraw ? ['Draw'] : []), names.B]} rows=${story.pts.map((p) => { const sh = V.shares(p); return [Number.isInteger(p.x) ? p.x : p.x.toFixed(1), sh.A, ...(hasDraw ? [sh.mid] : []), sh.B]; })} />`
+        <p class="ck-foot">Each point is a count of futures from that moment, and the shading round a line is the count's own noise: counted again, 19 times in 20 the line would stay inside it.${m.done ? '' : ' The last point is the forecast on the scoreboard.'}${game.snaps.length ? ` ${game.snaps.length === 1 ? 'One more point is' : `${game.snaps.length} more points are`} still being counted, and the line runs straight across the gap until ${game.snaps.length === 1 ? 'it is' : 'they are'} in.` : ''}</p>
+        <${Numbers} head=${['Overs', names.A, ...(hasDraw ? ['Draw'] : []), names.B, 'Futures']} rows=${story.pts.map((p) => { const sh = V.shares(p); return [Number.isInteger(p.x) ? p.x : V.oversText(Math.round(p.x * 6)), sh.A, ...(hasDraw ? [sh.mid] : []), sh.B, p.final ? 'the result' : p.n.toLocaleString('en')]; })} />`
         : html`<p class="lede">${m.done ? 'This match was put away before its story was worked out, so there is no line to show for it.' : `The chance of each result, over by over. The line fills in as the match goes on: a forecast for ${P.isT20 ? 'every over' : P.isODI ? 'every two overs' : 'every five overs'}, each one played out in the background.`}</p>`}
       <p class="ck-foot">The forecast does not try to read the pitch from the score. For every future it makes every hidden draw afresh, so early collapses and fast starts move it less than a commentator would. X-ray shows what knowing the draws is worth.</p>
     </div>`;

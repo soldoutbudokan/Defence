@@ -54,12 +54,30 @@ function Favourites({ card }) {
     </div>`;
 }
 
+/** The card's scores in one plain sentence: did it beat a coin, and a rating that knows only results?
+    { text, short } - short is the clause alone, for a line inside a match. A gap under 0.003 is called level. */
+export function verdictOf(card) {
+  if (!card || !card.scores) return null;
+  const s = card.scores, f3 = (x) => x.toFixed(3), near = 0.003, of = /^IPL/.test(card.title || '') ? card.of.replace(/^matches/, 'IPL matches') : card.of;
+  const what = `${card.n.toLocaleString('en')} ${of} it had not seen`;
+  if (s.model > s.coin - near) return { short: 'it picked winners no better than a coin', text: `On ${what}, the model picked winners no better than a coin: its log loss was ${f3(s.model)} and a coin's is ${f3(s.coin)}.` };
+  if (s.elo == null) return { short: 'it beat a coin', text: `On ${what}, the model beat a coin (${f3(s.model)} against ${f3(s.coin)}).` };
+  if (s.model > s.elo + near) return { short: 'it beat a coin, but a rating that knows only results did better',
+    text: `On ${what}, the model beat a coin (${f3(s.model)} against ${f3(s.coin)}), but a results-only Elo rating, which knows nothing of the players, did better still (${f3(s.elo)}).` };
+  if (s.model < s.elo - near) return { short: 'it beat a coin, and a rating that knows only results',
+    text: `On ${what}, the model beat a coin (${f3(s.model)} against ${f3(s.coin)}) and did better than a results-only Elo rating (${f3(s.elo)}).` };
+  return { short: 'it beat a coin and was level with a rating that knows only results', text: `On ${what}, the model beat a coin (${f3(s.model)} against ${f3(s.coin)}) and was level with a results-only Elo rating (${f3(s.elo)}).` };
+}
+/** where the published price is the simulator and something else besides: the game shows the simulator alone */
+export const PUBLISHED = { test: 'The price BeatingAnything publishes for a Test is half this and half an Elo rating, so the two will differ.', odi: 'When an associate side plays, the price BeatingAnything publishes is half this and half an Elo rating.' };
+
 /** One format's card. `compact` leaves out the weaknesses' heading copy for use inside a match. */
 export function ReportBody({ card, fmt }) {
   if (!card) return null;
   const sure = card.fav.rows.filter((r) => { const c = wilson(r.won, r.n); return r.said < c[0] || r.said > c[1]; });
   return html`
     <div class="ck-rc">
+      ${verdictOf(card) ? html`<p class="ck-rc-verdict">${verdictOf(card).text} Lower is better.</p>` : null}
       <p class="lede">${card.stands} ${card.market ? html`<b>${card.market}</b>` : null}</p>
       ${fmt === 't20' ? html`<p class="ck-foot">The T20 model is judged on the IPL: those ${card.n} matches are IPL matches. The same model plays the T20 internationals and the other leagues here.</p>` : null}
       <div class="ck-h4">Picking the winner <small>log loss, lower is better</small></div>

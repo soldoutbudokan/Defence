@@ -7,6 +7,7 @@ import * as data from '../cricket/data.js';
 import * as G from '../cricket/game.js';
 import { teamColor, matchColors } from '../cricket/colors.js';
 import { ReportCard, longDate } from './cricket-report.js';
+import { shares } from '../cricket/view.js';
 
 /** where an eleven comes from, in the lineup's own words. An IPL side is published as a twelve; outside the IPL there
     is no Impact Player, so the eleven is the twelve without him and its bowling is laid again. */
@@ -14,7 +15,6 @@ const basisOf = (team, L) => {
   const b = team.lineups[L.key].basis || '';
   return L.relaid ? `${b.replace(/^The twelve the model expects/, 'The eleven from the twelve the model expects')} No Impact Player outside the IPL: the bowling was laid again for the eleven.` : b;
 };
-const TOSS_N = { t20: 900, odi: 500, test: 260 };
 const delta = (x) => { const d = Math.round((x - 1) * 100); return d === 0 ? 'average' : `${d > 0 ? '+' : '−'}${Math.abs(d)}%`; };
 const fmtDate = (t) => { try { return new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); } catch { return ''; } };
 
@@ -314,26 +314,57 @@ function coin(seed) { let x = (seed ^ 0x9e3779b9) >>> 0; x = Math.imul(x ^ (x >>
 export function Toss({ D, cfg, oracle, onPlay, onBack }) {
   const won = useMemo(() => coin(cfg.seed), [cfg.seed]), lost = won === 'A' ? 'B' : 'A';
   const mine = cfg.user === 'both' || cfg.user === won;
-  const [fc, setFc] = useState({}), [flipped, setFlipped] = useState(false);
-  const alive = useRef(true);
-  const W = D.teams[cfg.sides[won].team], c = teamColor(W.name);
+  const [fc, setFc] = useState({}), [flipped, setFlipped] = useState(false), [call, setCall] = useState(null);
+  const alive = useRef(true), latest = useRef({});
+  const W = D.teams[cfg.sides[won].team], c = teamColor(W.name), isTest = D.fmt === 'test';
+  const FULL = G.FUTURES.live[D.fmt], QUICK = G.FUTURES.toss[D.fmt];
   // Tests: the model knows what captains who win the toss do in each country, and its captain does as they do
   const habit = useMemo(() => G.tossHabit(D, cfg), [D, cfg.seed]), host = G.place(D, cfg).host;
   useEffect(() => {
     alive.current = true;
     const t = setTimeout(() => { if (alive.current) setFlipped(true); }, 950);
-    const st = G.tossStates(D, cfg, won), ids = [];
-    for (const first of ['A', 'B']) ids.push(oracle.ask(D, st[first], { n: TOSS_N[D.fmt], prio: 6, seed: (cfg.seed ^ (first === 'A' ? 0x1234567 : 0x7654321)) >>> 0 }, (s, done) => { if (alive.current && s && (done || s.n >= 150)) setFc((f) => ({ ...f, [first]: { p: s[won], n: s.n, done } })); }));
+    // Each way round is the match exactly as it would begin, counted as the scoreboard will count it: the figure under
+    // a choice is the figure the board opens on.
+    const st = G.tossStates(D, cfg, won), ids = [], seed = G.forecastSeed(cfg.seed, 0);
+    let shownAt = 0;
+    for (const first of ['A', 'B']) ids.push(oracle.ask(D, st[first], { n: FULL, prio: 6, seed }, (s, done) => {
+      if (!alive.current || !s) return;
+      // the shares as the scoreboard will write them: whole per cents that add up to a hundred
+      const sh = shares(s);
+      latest.current = { ...latest.current, [first]: { p: s[won], draw: s.draw + s.tie, n: s.n, done, sum: done ? s : null, win: sh[won], pts: sh.n[won === 'A' ? 0 : 2], mid: sh.mid } };
+      const L = latest.current, now = performance.now(), both = L.A && L.B;
+      // the model's own captain calls on a quick count; the count goes on to the full one all the same
+      if (both && Math.min(L.A.n, L.B.n) >= QUICK) setCall((x) => x || { bat: L[won].p, bowl: L[lost].p, n: Math.min(L.A.n, L.B.n), batWin: L[won].win, bowlWin: L[lost].win, gap: Math.abs(L[won].pts - L[lost].pts) });
+      if (done || (both && Math.min(L.A.n, L.B.n) >= 150 && now - shownAt > 320)) { shownAt = now; setFc(L); }
+    }));
     return () => { alive.current = false; clearTimeout(t); ids.forEach((id) => oracle.cancel(id)); };
   }, []);
   // the winner's chance if they bat first, and if they bowl first
-  const bat = fc[won], bowl = fc[lost], ready = bat && bowl && bat.done && bowl.done;
-  const better = bat && bowl ? (bat.p >= bowl.p ? 'bat' : 'bowl') : null;
-  const play = (chose) => onPlay({ first: chose === 'bat' ? won : lost, toss: { how: 'coin', won, chose } });
-  const gap = bat && bowl ? Math.abs(bat.p - bowl.p) : 0, se = bat && bowl ? Math.sqrt(0.5 / Math.max(bat.n, 1)) : 1;
+  const bat = fc[won], bowl = fc[lost], ready = !!(bat && bowl && bat.done && bowl.done);
+  const play = (chose) => { const got = latest.current[chose === 'bat' ? won : lost]; onPlay({ first: chose === 'bat' ? won : lost, toss: { how: 'coin', won, chose } }, got && got.done ? got.sum : null); };
+  // a gap between two counts, and how far it could be from nothing but the counts' own noise (19 times in 20)
+  const gapOf = (a, b, n) => { const g = a - b, e = 1.96 * Math.sqrt((Math.max(a * (1 - a), 0.0001) + Math.max(b * (1 - b), 0.0001)) / Math.max(n, 1)); return { g, e, clear: Math.abs(g) > e }; };
+  const pts = (x) => { const v = Math.round(100 * Math.abs(x)); return `${v} ${v === 1 ? 'point' : 'points'}`; };
+  // a gap is told as the difference of the two figures on show, so that the screen adds up
+  const gapPts = (a, b) => pts((a.pts - b.pts) / 100);
+  const pm = (x) => `± ${Math.max(1, Math.round(100 * G.noiseOf(x.p, x.n)))}`;
   const where = host ? `in ${host}` : 'on neutral ground', times = habit ? Math.round(100 * habit.p) : 0;
   const custom = habit ? `Test captains who win the toss ${where} bat first ${times} times in 100.` : '';
-  const theirs = habit ? (habit.bat ? 'bat' : 'bowl') : better;
+  const live = bat && bowl ? gapOf(bat.p, bowl.p, Math.min(bat.n, bowl.n)) : null, better = live && live.clear ? (live.g > 0 ? 'bat' : 'bowl') : null;
+  const said = call ? gapOf(call.bat, call.bowl, call.n) : null;
+  const theirs = habit ? (habit.bat ? 'bat' : 'bowl') : call ? (call.bat >= call.bowl ? 'bat' : 'bowl') : null;
+  const range = (q) => { const lo = Math.round(100 * (Math.abs(q.g) - q.e)), hi = Math.round(100 * (Math.abs(q.g) + q.e)); return `between ${Math.max(lo, 0)} and ${hi}`; };
+  const tile = (x, isBest) => html`
+    <span class="w">${x ? html`win ${x.win} <small>${pm(x)}</small>` : 'working it out…'}</span>
+    ${isTest ? html`<span class="d">${x ? `draw ${x.mid}` : ''}</span>` : null}
+    <span class=${cx('tag', !isBest && 'off')}>${isBest ? 'the better call' : ''}</span>`;
+  const counting = bat && bowl && !ready ? html`<p class="ck-foot">Counting: ${Math.min(bat.n, bowl.n).toLocaleString('en')} of ${FULL.toLocaleString('en')} futures each way.</p>` : null;
+  const verdict = !ready ? null : live.clear
+    ? `From ${FULL.toLocaleString('en')} futures each way, ${live.g > 0 ? 'batting' : 'bowling'} first is worth about ${gapPts(bat, bowl)} to ${W.short} here (${range(live)}).`
+    : `From ${FULL.toLocaleString('en')} futures each way the count cannot tell the two apart: the gap is ${gapPts(bat, bowl)}, and a gap from counts this size is good to about ${pts(live.e)} either way.`;
+  const about = habit
+    ? 'The Test model has a term for the choice itself: for the first 80 overs a side that chose to bat is played a little differently from one that was put in, because the captain who chose saw something in the pitch. The rest of any gap comes from the pitch wearing and who bats against whom when.'
+    : `The model has no term for the toss itself. Any gap comes from the ground when chasing${D.raw.conditions && D.raw.conditions.dew ? ', the dew' : ''} and who bats against whom when.`;
   return html`
     <div class="view"><div class="col">
       <div class="ck-topline"><button class="ck-icon-btn" onClick=${onBack} aria-label="Back to the setup"><${I.left} /></button><h1>The toss</h1></div>
@@ -344,17 +375,20 @@ export function Toss({ D, cfg, oracle, onPlay, onBack }) {
           ${mine ? html`
             <p>Your call. Under each choice is how often ${W.short} win when the model plays the match out that way.${custom ? ` ${custom}` : ''}</p>
             <div class="ck-tossway">
-              <button class=${cx(better === 'bat' && ready && 'best')} onClick=${() => play('bat')}><b>Bat first</b><span>${bat ? `win ${pc(bat.p, 0)}` : 'working it out…'}</span></button>
-              <button class=${cx(better === 'bowl' && ready && 'best')} onClick=${() => play('bowl')}><b>Bowl first</b><span>${bowl ? `win ${pc(bowl.p, 0)}` : 'working it out…'}</span></button>
-            </div>` : habit ? html`
-            <p>${custom} This one will <b>${theirs} first</b>.${ready ? ` Played out both ways, the model has them winning ${pc(bat.p, 0)} batting first and ${pc(bowl.p, 0)} bowling first.` : ''}</p>
-            <button class="btn" style="flex:none;min-width:200px" onClick=${() => play(theirs)}>Play</button>` : html`
-            ${ready ? html`<p>They will <b>${better === 'bat' ? 'bat' : 'bowl'} first</b>. The model has them winning ${pc(bat.p, 0)} batting first and ${pc(bowl.p, 0)} bowling first.</p>
-              <button class="btn" style="flex:none;min-width:200px" onClick=${() => play(better)}>Play</button>`
-              : html`<p>They are making up their mind: the model is playing the match out both ways round${bat || bowl ? ` (${Math.round(50 * (((bat && bat.n) || 0) + ((bowl && bowl.n) || 0)) / TOSS_N[D.fmt])}%)` : ''}.</p>`}`}
-          ${ready ? html`<p class="ck-foot">${gap < 2 * se ? `From ${bat.n} futures each way, the gap is inside the noise: the toss barely matters here.` : `From ${bat.n} futures each way.`} ${habit
-            ? 'The Test model has a term for the choice itself: for the first 80 overs a side that chose to bat is played a little differently from one that was put in, because the captain who chose saw something in the pitch. The rest of any gap comes from the pitch wearing and who bats against whom when.'
-            : `The model has no term for the toss itself. Any gap comes from the ground when chasing${D.raw.conditions && D.raw.conditions.dew ? ', the dew' : ''} and who bats against whom when.`}</p>` : null}`}
+              <button class=${cx(better === 'bat' && ready && 'best')} onClick=${() => play('bat')}><b>Bat first</b>${tile(bat, better === 'bat' && ready)}</button>
+              <button class=${cx(better === 'bowl' && ready && 'best')} onClick=${() => play('bowl')}><b>Bowl first</b>${tile(bowl, better === 'bowl' && ready)}</button>
+            </div>
+            <div class="said">${counting}${verdict ? html`<p class="ck-foot"><b>${verdict}</b></p>` : null}</div>` : habit ? html`
+            <p>${custom} This one will <b>${theirs} first</b>.${bat && bowl ? ` Played out both ways, the model has them winning ${bat.win} batting first (draw ${bat.mid}) and ${bowl.win} bowling first (draw ${bowl.mid}).` : ''}</p>
+            <button class="btn" style="flex:none;min-width:200px" onClick=${() => play(theirs)}>Play</button>
+            ${counting}
+            ${verdict ? html`<p class="ck-foot">${verdict}</p>` : null}` : html`
+            ${call ? html`<p>They will <b>${theirs} first</b>. Over ${call.n.toLocaleString('en')} futures each way the model had them winning ${call.batWin} batting first and ${call.bowlWin} bowling first. ${said.clear
+                ? `${theirs === 'bat' ? 'Batting' : 'Bowling'} first is worth about ${pts(call.gap / 100)} to them here.`
+                : `A gap of ${pts(call.gap / 100)} is inside the noise of a count that size (about ${pts(said.e)}): the captain takes the thin edge.`}</p>
+              <button class="btn" style="flex:none;min-width:200px" onClick=${() => play(theirs)}>Play</button>`
+              : html`<p>They are making up their mind: the model is playing the match out both ways round${bat || bowl ? ` (${Math.min(99, Math.round(100 * Math.min((bat && bat.n) || 0, (bowl && bowl.n) || 0) / QUICK))}%)` : ''}.</p>`}`}
+          ${ready || call ? html`<p class="ck-foot">${about}</p>` : null}`}
       </div>
     </div></div>`;
 }

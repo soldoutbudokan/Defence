@@ -13,6 +13,14 @@ export const SAVE_KEY = 'defence:cricket:save';
 export const GAME_V = 3;
 const FEED_KEEP = 260, FEED_MAX = 900;
 const STRIDE = { t20: 1, odi: 2, test: 5 };          // overs between points of the win-probability story
+/** How many times the model plays a match out for a forecast: the one on the scoreboard, a point of the story worked
+    out behind the play, and the count the model's own captain decides a toss on. */
+export const FUTURES = { live: { t20: 3000, odi: 2000, test: 900 }, story: { t20: 1000, odi: 700, test: 400 }, toss: { t20: 900, odi: 500, test: 260 } };
+/** The seed of the forecast made x balls into a match. One seed for one moment: a count that is cut short is the start
+    of the full count, and the same moment counted again gives the same figures. */
+export const forecastSeed = (seed, x) => ((seed >>> 0) ^ Math.imul(x + 1, 0x85ebca6b)) >>> 0;
+/** how far a share counted over n futures may sit from the model's own figure, 19 times in 20 */
+export const noiseOf = (p, n) => (n > 0 ? 1.96 * Math.sqrt(Math.max(p * (1 - p), 0.0001) / n) : 0);
 const NOVERS = { overs5: 5, overs10: 10, session: 30, day: 90 };
 export const STEPS = {
   t20: [['ball', 'Ball'], ['over', 'Over'], ['overs5', '5 overs'], ['wicket', 'To the next wicket'], ['innings', 'To the end of the innings'], ['match', 'To the end of the match']],
@@ -126,7 +134,9 @@ function controlOf(cfg) {
 /** the match before a ball is bowled with either side batting first after `won` took the toss, for the toss screen: { A, B } states to forecast */
 export function tossStates(D, cfg, won) {
   const out = {};
-  for (const first of ['A', 'B']) out[first] = new Match(D.P, buildSetup(D, { ...cfg, first, toss: { how: 'coin', won, chose: first === won ? 'bat' : 'bowl' } }, {})).start().snapshot();
+  // each is the match exactly as the game would begin it, the captain's own hands included: its forecast is then the
+  // forecast the scoreboard opens on
+  for (const first of ['A', 'B']) out[first] = new Match(D.P, buildSetup(D, { ...cfg, first, toss: { how: 'coin', won, chose: first === won ? 'bat' : 'bowl' } })).start().snapshot();
   return out;
 }
 /** Tests: what captains who win the toss do in that country, as the model has it. { p: the share who bat first, bat:
@@ -146,6 +156,7 @@ export class Game {
     this.feed = []; this.hist = []; this.snaps = []; this.last = null; this.pick = null; this.pickKey = '';
     this.rev = 0; this.seq = 0; this.fid = 0; this.ovSeen = {}; this.lastSnap = -1; this.saved = 0; this.foSaid = false;
     this.day = {};                // by innings: what the hidden draws have been worth over the balls bowled
+    this.opening = null;          // the forecast the toss was decided on, where it was counted in full: { rev, fc }
   }
   static create(D, cfg) {
     const g = new Game(D, cfg);
@@ -395,12 +406,26 @@ export class Game {
     this.lastSnap = x;
     this.snaps.push({ x, k: I ? I.k : m.k, state: m.snapshot() });
   }
-  /** a forecast for the state at x has come back */
+  /** The forecast on the scoreboard has finished counting. Where the story has a point for this very moment, that
+      point is this forecast: one moment, one figure. True if the story took it. */
+  noteLive(f) {
+    const m = this.match, I = m.cur, x = this.clock();
+    if (m.done || !f || x !== this.lastSnap || (I && (I.sup || I.lio !== 0 || I.step !== 0))) return false;
+    const at = this.snaps.findIndex((q) => q.x === x);
+    if (at >= 0) this.snaps.splice(at, 1);
+    return this.record(x, f);
+  }
+  /** the next moment of the story to be forecast behind the play. The one the scoreboard is counting is left to it. */
+  nextSnap() {
+    const x = this.clock(), done = this.match.done;
+    return this.snaps.find((q) => done || q.x !== x) || null;
+  }
+  /** a forecast for the state at x has come back. The fuller count of a moment is the one kept. True if it was taken. */
   record(x, f) {
     const pt = { x, A: f.A, B: f.B, draw: f.draw, tie: f.tie, n: f.n }, at = this.hist.findIndex((h) => h.x >= x);
-    if (at >= 0 && this.hist[at].x === x) { if (this.hist[at].final || this.hist[at].n > f.n) return; this.hist[at] = pt; }
+    if (at >= 0 && this.hist[at].x === x) { if (this.hist[at].final || this.hist[at].n > f.n) return false; this.hist[at] = pt; }
     else if (at < 0) this.hist.push(pt); else this.hist.splice(at, 0, pt);
-    this.rev++;
+    return true;
   }
   final() {
     const r = this.match.result, x = this.clock();

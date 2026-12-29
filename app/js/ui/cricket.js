@@ -39,8 +39,9 @@ export function CricketView({ paused, lock, day, limits }) {
       setBusy(null);
     }).catch(fail);
   };
-  const begin = (cfg) => {
+  const begin = (cfg, opening) => {
     S.game = Game.create(S.D, cfg); S.cfg = cfg; S.run++;
+    if (opening) S.game.opening = { rev: S.game.rev, fc: opening };      // the count the toss was called on: the board opens on it
     saveGame(S.game);
     S.screen = 'match';
     redraw();
@@ -85,7 +86,7 @@ export function CricketView({ paused, lock, day, limits }) {
     return html`<${MatchScreen} key=${S.run} game=${S.game} oracle=${oracle} paused=${paused} prefs=${prefs} setPrefs=${setPrefs} manifest=${S.manifest} onExit=${leave} onAgain=${again} onNew=${fresh} onDone=${() => keep(S.game)} extra=${extra} />`;
   }
   if (S.screen === 'toss' && S.D && S.cfg) {
-    return html`<${Toss} key=${S.cfg.id + ':' + S.cfg.seed} D=${S.D} cfg=${S.cfg} oracle=${oracle} onBack=${() => { S.screen = 'setup'; redraw(); }} onPlay=${(t) => begin({ ...S.cfg, ...t })} />`;
+    return html`<${Toss} key=${S.cfg.id + ':' + S.cfg.seed} D=${S.D} cfg=${S.cfg} oracle=${oracle} onBack=${() => { S.screen = 'setup'; redraw(); }} onPlay=${(t, opening) => begin({ ...S.cfg, ...t }, opening)} />`;
   }
   if (S.screen === 'setup' && S.D && S.cfg) {
     return html`<${Setup} D=${S.D} cfg=${S.cfg} setCfg=${(c) => { S.cfg = c; redraw(); }} onBack=${() => { S.screen = 'home'; setSaved(readSave()); redraw(); }} onStart=${start} extra=${extra} />`;

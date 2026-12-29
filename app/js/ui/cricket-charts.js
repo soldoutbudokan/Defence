@@ -63,7 +63,9 @@ export function Worm({ lines, xMax, target }) {
       <svg viewBox=${`0 0 ${W} ${H}`} width=${W} height=${H} role="img" aria-label="Runs against overs for each innings">
         ${geo.yt.map((v) => html`<line class="gl" x1=${m.l} x2=${m.l + iw} y1=${Y(v)} y2=${Y(v)} /><text x=${m.l - 6} y=${Y(v) + 4} text-anchor="end">${v}</text>`)}
         <line class="axis" x1=${m.l} x2=${m.l + iw} y1=${Y(0)} y2=${Y(0)} />
-        ${xt.map((v) => html`<text x=${X(v)} y=${H - 6} text-anchor="middle">${v}</text>`)}
+        ${xt.map((v, i) => (i === xt.length - 1 && i > 0
+          ? html`<text x=${Math.min(X(v) + 12, W - 2)} y=${H - 6} text-anchor="end">${v} overs</text>`
+          : html`<text x=${X(v)} y=${H - 6} text-anchor="middle">${v}</text>`))}
         ${target ? html`<line class="ref" x1=${m.l} x2=${m.l + iw} y1=${Y(target)} y2=${Y(target)} /><text x=${m.l + 4} y=${Y(target) - 5}>target ${target}</text>` : null}
         ${lines.map((L) => html`<path class="line" stroke=${L.color} stroke-opacity=${L.dim ? 0.5 : 1} d=${L.pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.o).toFixed(1)} ${Y(p.s).toFixed(1)}`).join('')} />`)}
         ${lines.map((L) => L.wk.map((w) => html`<circle class="dotring" cx=${X(w.o)} cy=${Y(w.s)} r="4" fill=${L.color} fill-opacity=${L.dim ? 0.6 : 1} />`))}
@@ -129,6 +131,9 @@ export function WinStory({ pts, marks, colors, names, hasDraw, xMax }) {
   const pathOf = (f) => pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.x).toFixed(1)} ${Y(f(p)).toFixed(1)}`).join('');
   const area = (lo, hi) => (pts.length < 2 ? '' : `${pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.x).toFixed(1)} ${Y(hi(p)).toFixed(1)}`).join('')}${pts.slice().reverse().map((p) => `L${X(p.x).toFixed(1)} ${Y(lo(p)).toFixed(1)}`).join('')}Z`);
   const aTop = (p) => p.A, bBot = (p) => 1 - p.B;
+  // the noise of the count behind a point: how far its share could sit from the model's own, 19 times in 20
+  const noise = (q, n) => (n > 0 ? 1.96 * Math.sqrt(Math.max(q * (1 - q), 0.0001) / n) : 0);
+  const band = (f, share) => area((p) => Math.max(0, f(p) - noise(share(p), p.n)), (p) => Math.min(1, f(p) + noise(share(p), p.n)));
   const move = (e) => {
     if (!pts.length) return;
     const p = pointerX(e, ref.current), o = ((p.x - m.l) / iw) * xm;
@@ -139,7 +144,19 @@ export function WinStory({ pts, marks, colors, names, hasDraw, xMax }) {
   const step = xm <= 40 ? 10 : xm <= 100 ? 20 : xm <= 250 ? 50 : 100, xt = [];
   for (let v = 0; v <= xm; v += step) xt.push(v);
   const last = pts[pts.length - 1];
+  // The figures of one point, in words above the plot: the point under the pointer, or where the story has got to. It
+  // names each colour too, so it is the chart's key.
+  const at = hov || last, ovx = (x) => { const b = Math.round(x * 6); return b % 6 ? `${Math.floor(b / 6)}.${b % 6}` : String(b / 6); };
+  const when = (q) => (q.final ? 'The result' : q.x === 0 ? 'Before a ball was bowled' : `${q.now ? 'Now, after' : 'After'} ${ovx(q.x)} ${q.x === 1 ? 'over' : 'overs'} of the match`);
+  const sh = at ? shares({ A: at.A, B: at.B, draw: 1 - at.A - at.B }) : null;
   return html`
+    <div class="ck-read" aria-live="off">
+      ${at ? html`<span class="h">${when(at)}</span>
+        <span><i class="k" style=${{ background: colors.A }}></i><b>${sh.A}</b> ${names.A}</span>
+        ${hasDraw ? html`<span><i class="k" style="background:var(--ck-draw)"></i><b>${sh.mid}</b> draw</span>` : null}
+        <span><i class="k" style=${{ background: colors.B }}></i><b>${sh.B}</b> ${names.B}</span>
+        ${at.n ? html`<span class="s">${at.n.toLocaleString('en')} futures, ± ${Math.max(1, Math.round(100 * Math.max(noise(at.A, at.n), noise(at.B, at.n))))}</span>` : null}` : null}
+    </div>
     <div class="ck-chart" ref=${ref} onPointerMove=${move} onPointerDown=${move} onPointerLeave=${() => setHov(null)}>
       <svg viewBox=${`0 0 ${W} ${H}`} width=${W} height=${H} role="img" aria-label=${`Chance of each result as the match went on, ${names.A} from the bottom and ${names.B} from the top`}>
         ${[0, 0.25, 0.5, 0.75, 1].map((v) => html`<line class="gl" x1=${m.l} x2=${m.l + iw} y1=${Y(v)} y2=${Y(v)} /><text x=${m.l - 6} y=${Y(v) + 4} text-anchor="end">${Math.round(v * 100)}${v === 1 ? '%' : ''}</text>`)}
@@ -149,6 +166,7 @@ export function WinStory({ pts, marks, colors, names, hasDraw, xMax }) {
           ${hasDraw ? html`<path d=${area(aTop, bBot)} fill="var(--ck-draw)" fill-opacity="0.5" />` : null}` : null}
         ${(marks || []).filter((k) => k.x > 0 && k.x < xm).map((k) => html`<line class="axis" x1=${X(k.x)} x2=${X(k.x)} y1=${m.t - 4} y2=${m.t + ih} /><text x=${X(k.x) + 4} y=${m.t - 5}>${k.label}</text>`)}
         ${!hasDraw ? html`<line class="ref" x1=${m.l} x2=${m.l + iw} y1=${Y(0.5)} y2=${Y(0.5)} />` : null}
+        ${pts.length > 1 ? html`<path class="band" d=${band(aTop, (p) => p.A)} />${hasDraw ? html`<path class="band" d=${band(bBot, (p) => p.B)} />` : null}` : null}
         ${pts.length > 1 ? (hasDraw
           ? html`<path class="line" stroke=${colors.A} d=${pathOf(aTop)} /><path class="line" stroke=${colors.B} d=${pathOf(bBot)} />`
           : html`<path class="line" stroke="var(--ink)" d=${pathOf(aTop)} />`) : null}
@@ -158,15 +176,12 @@ export function WinStory({ pts, marks, colors, names, hasDraw, xMax }) {
           : html`<circle class="dotring" cx=${X(last.x)} cy=${Y(last.A)} r="4.5" fill=${hasDraw ? colors.A : 'var(--ink)'} />${hasDraw ? html`<circle class="dotring" cx=${X(last.x)} cy=${Y(1 - last.B)} r="4.5" fill=${colors.B} />` : null}`}
         ${hov ? html`<line class="cross" x1=${X(hov.x)} x2=${X(hov.x)} y1=${m.t} y2=${m.t + ih} />` : null}
         <line class="axis" x1=${m.l} x2=${m.l + iw} y1=${Y(0)} y2=${Y(0)} />
-        ${xt.map((v) => html`<text x=${X(v)} y=${H - 6} text-anchor="middle">${v}</text>`)}
+        ${xt.map((v, i) => (i === xt.length - 1 && i > 0
+          // the last tick names the unit, and is set back from the edge so the word stays on the chart
+          ? html`<text x=${Math.min(X(v) + 12, W - 2)} y=${H - 6} text-anchor="end">${v} overs</text>`
+          : html`<text x=${X(v)} y=${H - 6} text-anchor="middle">${v}</text>`))}
         ${pts.length > 1 ? html`<text class="strong" x=${m.l + 6} y=${Y(0) - 7}>${names.A}</text><text class="strong" x=${m.l + 6} y=${Y(1) + 14}>${names.B}</text>` : null}
       </svg>
-      <${Tip} at=${hov ? { x: clamp(X(hov.x), 84, W - 84), y: m.t + 22 } : null}>
-        ${hov ? ((sh) => html`<div class="h">${hov.x === 0 ? 'Before a ball was bowled' : `After ${Number.isInteger(hov.x) ? hov.x : hov.x.toFixed(1)} ${hov.x === 1 ? 'over' : 'overs'} of the match`}</div>
-          <div><i class="k" style=${{ background: colors.B }}></i><b>${sh.B}</b> ${names.B}</div>
-          ${hasDraw ? html`<div><i class="k" style="background:var(--ck-draw)"></i><b>${sh.mid}</b> draw</div>` : null}
-          <div><i class="k" style=${{ background: colors.A }}></i><b>${sh.A}</b> ${names.A}</div>`)(shares({ A: hov.A, B: hov.B, draw: 1 - hov.A - hov.B })) : null}
-      <//>
     </div>`;
 }
 
@@ -198,7 +213,9 @@ export function ScoreSpread({ sorted, color, refs = [] }) {
           return b.n ? html`<path fill=${color} fill-opacity=${hov && hov.i === i ? 0.75 : 1} d=${`M${x} ${y0}v${-(h - rr)}a${rr} ${rr} 0 0 1 ${rr} ${-rr}h${bw - 2 * rr}a${rr} ${rr} 0 0 1 ${rr} ${rr}v${h - rr}z`} />` : null; })}
         <line class="axis" x1=${m.l} x2=${m.l + iw} y1=${m.t + ih} y2=${m.t + ih} />
         ${shown.map((r) => html`<line class="ref" x1=${r.x} x2=${r.x} y1=${m.t - 22 + r.row * 13} y2=${m.t + ih} /><text class=${cx(r.strong && 'strong')} x=${r.x + r.side * 5} y=${m.t - 13 + r.row * 13} text-anchor=${r.side > 0 ? 'start' : 'end'}>${r.label}</text>`)}
-        ${labels.map((l) => html`<line class="axis" x1=${X(l.v)} x2=${X(l.v)} y1=${m.t + ih} y2=${m.t + ih + 4} /><text x=${X(l.v)} y=${H - 5} text-anchor=${l.a}>${l.v}</text>`)}
+        ${labels.map((l, i) => html`<line class="axis" x1=${X(l.v)} x2=${X(l.v)} y1=${m.t + ih} y2=${m.t + ih + 4} />${i === labels.length - 1 && i > 0
+          ? html`<text x=${Math.min(X(l.v) + 12, W - 2)} y=${H - 5} text-anchor="end">${l.v} runs</text>`
+          : html`<text x=${X(l.v)} y=${H - 5} text-anchor=${l.a}>${l.v}</text>`}`)}
       </svg>
       <${Tip} at=${hov ? { x: clamp(hov.x, 76, W - 76), y: m.t + 12 } : null}>
         ${hov ? html`<div class="h">${hov.b.x1 - hov.b.x0 === 1 ? hov.b.x0 : `${hov.b.x0} to ${hov.b.x1 - 1}`}</div><div><b>${(100 * hov.b.n / n).toFixed(hov.b.n / n < 0.1 ? 1 : 0)}%</b> of futures</div>` : null}

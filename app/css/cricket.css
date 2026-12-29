@@ -202,9 +202,17 @@
 .ck-tossway { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; max-width: 420px; }
 .ck-tossway button { padding: 14px 12px; display: flex; flex-direction: column; gap: 3px; align-items: center; }
 .ck-tossway button b { font-size: 16.5px; font-weight: 800; }
-.ck-tossway button span { font-size: 13px; font-weight: 700; color: var(--ink-3); min-height: 18px; }
+.ck-tossway button span { font-size: 13px; font-weight: 700; color: var(--ink-3); min-height: 18px; font-variant-numeric: tabular-nums; }
+.ck-tossway button .w { font-size: 14px; color: var(--ink-2); }
+.ck-tossway button .w small { font-size: 12px; font-weight: 600; color: var(--ink-3); margin-left: 2px; }      /* the count's own noise */
+.ck-tossway button .d { font-size: 12.5px; font-weight: 600; }
+.ck-tossway button .tag { min-height: 0; margin-top: 4px; font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--ink); }
+.ck-tossway button .tag.off { visibility: hidden; }
+.ck-tossway button .tag { min-height: 14px; }
+.ck-toss .said { min-height: 38px; display: grid; align-content: start; justify-items: center; }      /* the count's line, then the verdict: the same room for both */
 .ck-tossway button.best { --edge: var(--ink); }
-.ck-tossway button.best span { color: var(--ink); }
+.ck-tossway button.best .w { color: var(--ink); }
+.ck-toss .ck-foot b { font-weight: 700; color: var(--ink-2); }
 
 /* the app's banner over the page (not connected, offline) takes its room first; the cricket screens fill the rest */
 .main:has(> .strip) > .ck-setup, .main:has(> .strip) > .ckm { position: relative; inset: auto; flex: 1; min-height: 0; min-width: 0; width: 100%; }
@@ -506,10 +514,18 @@
 .ck-chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .ck-chart .dotring { stroke: var(--card); stroke-width: 2; }
 .ck-chart .cross { stroke: var(--ink-3); stroke-width: 1; pointer-events: none; }
+.ck-chart .band { fill: var(--ink); fill-opacity: .13; stroke: none; }      /* the noise of the count behind a line */
+/* one point of the story in words, above its plot: it is the chart's key as well */
+.ck-read { display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-start; gap: 1px 14px; min-height: 40px; margin: 6px 0 2px; font-size: 13px; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ck-read .h { flex-basis: 100%; font-size: 12px; font-weight: 700; color: var(--ink-3); }
+.ck-read b { color: var(--ink); font-weight: 800; }
+.ck-read .k { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; }
+.ck-read .s { color: var(--ink-3); font-weight: 600; font-size: 12px; }
 .ck-tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--card); border-radius: 10px; padding: 7px 10px; font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap; z-index: 3; box-shadow: var(--shadow); translate: -50% calc(-100% - 8px); }
 .ck-tip b { font-weight: 800; font-size: 13px; }
 .ck-tip .k { display: inline-block; width: 12px; height: 3px; border-radius: 1.5px; margin-right: 6px; vertical-align: middle; box-shadow: 0 0 0 1px color-mix(in srgb, var(--card) 30%, transparent); }
 .ck-tip .h { opacity: .72; font-weight: 700; }
+.ck-tip .s { opacity: .72; font-weight: 600; font-size: 11.5px; }
 .ck-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; font-weight: 700; color: var(--ink-2); }
 .ck-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .ck-legend i { width: 14px; height: 3px; border-radius: 2px; background: var(--c); flex: none; }
@@ -786,6 +802,7 @@
 .ck-sheet .ck-rc-intro { margin-bottom: 10px; }
 .ck-rc { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .ck-rc .lede { font-size: 14px; color: var(--ink-2); font-weight: 500; line-height: 1.45; margin: 0; }
+.ck-rc-verdict { font-size: 16px; font-weight: 700; color: var(--ink); line-height: 1.38; letter-spacing: -.005em; margin: 0; text-wrap: pretty; }      /* the scores in one plain sentence */
 .ck-rc .lede b { color: var(--ink); font-weight: 700; }
 .ck-rc .ck-h4 small { font-weight: 600; letter-spacing: 0; text-transform: none; font-size: 12px; margin-left: 4px; }
 .ck-rc-scores { display: flex; flex-direction: column; border: 2px solid var(--line); border-radius: 14px; padding: 4px 12px; }

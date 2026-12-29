@@ -504,3 +504,74 @@ test('the scorebook is written as a scorer writes it', async () => {
   }
   assert.ok(lastBall >= 10 && stands > 500 && nbStands >= 5, `${lastBall} wickets on a last ball, ${stands} stands, ${nbStands} innings with a no-ball, ${offBook} wickets off a ball that did not count`);
 });
+
+test('one moment has one forecast: the toss, the scoreboard and the story count the same futures', async () => {
+  const { Roller } = await import('../../app/js/cricket/forecast.js');
+  for (const [fmt, mode] of [['t20', 'ipl'], ['odi', 'odi'], ['test', 'test']]) {
+    const D = load(fmt);
+    for (const user of ['A', 'B', 'both', 'none']) {
+      const cfg = { ...G.newConfig(D, mode), user, seed: 90210 }, st = G.tossStates(D, cfg, 'B');
+      for (const first of ['A', 'B']) {
+        // the way round weighed at the toss is the match exactly as the game begins it
+        const g = G.Game.create(D, { ...cfg, first, toss: { how: 'coin', won: 'B', chose: first === 'B' ? 'bat' : 'bowl' } });
+        assert.deepEqual(JSON.parse(JSON.stringify(g.match.snapshot())), JSON.parse(JSON.stringify(st[first])), `${fmt} ${user} ${first}: the toss weighs the match the game begins`);
+        // so the same seed counts the same futures: the figure under the choice is the figure the board opens on
+        if (user === 'A' && first === 'A') {
+          const count = (state) => { const T = newTally(), m = Match.fromJSON(D.P, state); for (let i = 0; i < 40; i++) rollOnce(m, G.forecastSeed(cfg.seed, 0) + i, false, T); return summarise(T); };
+          const a = count(st[first]), b = count(g.match.snapshot());
+          assert.deepEqual([a.A, a.B, a.draw, a.score.mean], [b.A, b.B, b.draw, b.score.mean], `${fmt}: the same count`);
+        }
+      }
+    }
+    // the story's point for a moment is the scoreboard's finished forecast of it
+    const g = G.Game.create(D, { ...G.newConfig(D, mode), user: 'none', toss: { how: 'set' }, first: 'A', seed: 31337 });
+    assert.equal(g.snaps.length, 1); assert.equal(g.nextSnap(), null, 'the moment on the board is left to the board');
+    const live = { A: 0.61, B: 0.37, draw: 0.02, tie: 0, n: G.FUTURES.live[fmt] };
+    assert.equal(g.noteLive(live), true);
+    assert.equal(g.snaps.length, 0); assert.deepEqual([g.hist[0].x, g.hist[0].A, g.hist[0].n], [0, 0.61, G.FUTURES.live[fmt]]);
+    // a smaller count of the same moment never replaces it
+    g.record(0, { A: 0.5, B: 0.5, draw: 0, tie: 0, n: G.FUTURES.story[fmt] });
+    assert.equal(g.hist[0].A, 0.61);
+    // in the middle of an over there is no point of the story to take a forecast
+    const mk = g.mark('ball'); g.tick(mk); if (g.need) g.commit();
+    assert.equal(g.noteLive(live), false);
+    assert.equal(g.hist.length, 1);
+    // on to the next point: its snapshot waits while the board is on it, and is worked out behind once play moves on
+    const over = g.mark(fmt === 'test' ? 'overs10' : 'overs5'); while (!g.done && !g.tick(over).stop) if (g.need) g.commit();
+    const here = g.clock(), mine = g.snaps.filter((q) => q.x === here);
+    if (mine.length) { assert.notEqual(g.nextSnap(), mine[0]); assert.equal(g.noteLive({ ...live, A: 0.7 }), true); assert.equal(g.hist.find((h) => h.x === here).A, 0.7); assert.ok(!g.snaps.some((q) => q.x === here)); }
+    assert.ok(g.snaps.every((q) => q.x < here), 'what is left is behind the play');
+    if (g.snaps.length) assert.equal(g.nextSnap(), g.snaps[0]);
+  }
+  assert.equal(G.forecastSeed(7, 0), G.forecastSeed(7, 0)); assert.notEqual(G.forecastSeed(7, 0), G.forecastSeed(7, 6));
+  assert.ok(Math.abs(G.noiseOf(0.5, 1000) - 0.031) < 0.001 && G.noiseOf(0.5, 0) === 0);
+  // two forecasts asked together are counted side by side, so neither waits for the other to finish
+  const D = load('t20'), st = G.tossStates(D, { ...G.newConfig(D, 'ipl'), seed: 5 }, 'A'), seen = [];
+  let t = 0;
+  const R = new Roller((msg) => seen.push([msg.id, msg.n, !!msg.done]), { slice: 1, now: () => (t += 100), pause: () => Promise.resolve() });      // a clock that makes every turn one future long, and reports each
+  R.add({ id: 'a', match: Match.fromJSON(D.P, st.A), n: 12, seed: 1, xray: false, prio: 6 });
+  R.add({ id: 'b', match: Match.fromJSON(D.P, st.B), n: 12, seed: 1, xray: false, prio: 6 });
+  await new Promise((r) => { const wait = () => (R.running ? setTimeout(wait, 5) : r()); wait(); });
+  const doneAt = (id) => seen.findIndex((x) => x[0] === id && x[2]);
+  assert.ok(doneAt('a') >= 0 && doneAt('b') >= 0);
+  const before = seen.slice(0, Math.min(doneAt('a'), doneAt('b')));
+  assert.ok(before.some((x) => x[0] === 'a') && before.some((x) => x[0] === 'b'), `both were on the way before either finished: ${JSON.stringify(seen.slice(0, 8))}`);
+  const at = { a: 0, b: 0 };
+  for (const [id, n] of seen) { at[id] = n; assert.ok(Math.abs(at.a - at.b) <= 1, `never more than a future apart: ${JSON.stringify(at)}`); }
+});
+
+test('each model\'s report card opens on its scores in one plain sentence', async () => {
+  const { verdictOf, PUBLISHED } = await import('../../app/js/ui/cricket-report.js');
+  const man = read('manifest.json'), v = (f) => verdictOf(man.formats[f].card);
+  for (const f of ['t20', 'odi', 'test']) {
+    const c = man.formats[f].card, s = c.scores, got = v(f);
+    clean(got.text, f); clean(got.short, f);
+    assert.ok(got.text.includes(s.model.toFixed(3)) && got.text.includes(String(c.n)), got.text);
+    // the sentence says what the scores say, whichever way they fall on the next build
+    assert.equal(/no better than a coin/.test(got.text), s.model > s.coin - 0.003, got.text);
+    if (s.model <= s.coin - 0.003) { assert.equal(/did better still/.test(got.text), s.model > s.elo + 0.003, got.text); assert.equal(/did better than a results-only/.test(got.text), s.model < s.elo - 0.003, got.text); }
+  }
+  assert.match(v('t20').text, /IPL matches/);
+  assert.equal(verdictOf(null), null);
+  assert.ok(PUBLISHED.test && PUBLISHED.odi && !PUBLISHED.t20, 'only the international prices are blended with Elo');
+});
