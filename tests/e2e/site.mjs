@@ -92,11 +92,12 @@ test('settings say what the X reader is really doing', async (b) => {
   await until(() => hub.docs('app/state.json')?.['state/profile']?.onboarded, 'setup saved');
   const box = page.locator('#reader');
   const cases = [
-    [null, /Hasn’t run yet[\s\S]*first read is around/],
-    [{ at: Date.now() - 3600e3, status: 'error', read: 0, total: 9 }, /got no posts[\s\S]*tries again around/],
-    [{ at: Date.now() - 3600e3, status: 'blocked', read: 0, total: 9 }, /refused to load/],
-    [{ at: Date.now() - 3600e3, status: 'auth', read: 0, total: 9 }, /log in again/],
-    [{ at: Date.now() - 60e3, status: 'partial', read: 7, total: 9 }, /Read 7 of 9 accounts/],
+    [null, /Not reading yet[\s\S]*extension/],
+    [{ at: Date.now() - 3600e3, status: 'error', read: 0, total: 9, by: 'browser' }, /got no posts[\s\S]*tries again after[\s\S]*browser is open/],
+    [{ at: Date.now() - 3600e3, status: 'blocked', read: 0, total: 9 }, /refuses the reader on GitHub/],
+    [{ at: Date.now() - 3600e3, status: 'blocked', read: 0, total: 9, by: 'browser' }, /refused to load/],
+    [{ at: Date.now() - 3600e3, status: 'auth', read: 0, total: 9, by: 'browser' }, /asked for a login/],
+    [{ at: Date.now() - 60e3, status: 'partial', read: 7, total: 9, by: 'browser' }, /Read 7 of 9 accounts/],
   ];
   for (const [r, words] of cases) {
     if (r) hub.put('scans/status.json', { 'reader/x': r });

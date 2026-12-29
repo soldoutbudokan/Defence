@@ -1,9 +1,12 @@
 # Browser extension: X's feeds go to Defence, single posts still open
 
 The `extension/` folder is a small Manifest V3 extension for Chrome, Edge, Brave, Arc
-and Firefox. It makes no network requests of its own and sends nothing anywhere. It
+and Firefox. Intercepting makes no network requests and sends nothing anywhere: it
 looks at the address of X/Twitter tabs and redirects everything that is not on a short
 allow-list; on a post page it also hides the feed X appends under the conversation.
+
+In Chrome-family browsers it can also **read your X accounts into Defence**, which is off
+until you turn it on: see `docs/x-reader.md`.
 
 ## What opens and what does not
 
@@ -71,7 +74,7 @@ touched. `x.com.` with a trailing dot is treated as `x.com`.
    (`https://<you>.github.io/Defence/`) and press Save.
 5. Open `x.com`. You should land in Defence.
 
-Needs Chrome 101 or later. Chrome shows a "developer mode extensions" reminder now and
+Needs Chrome 111 or later. Chrome shows a "developer mode extensions" reminder now and
 then for unpacked extensions; that is expected. After updating the files, press the
 reload arrow on the extension's card.
 
@@ -107,6 +110,8 @@ The counters (today, total) count one per redirect.
 - `node --test tests/unit/extension.test.mjs`: the URL table (every case above,
   upper case, trailing slashes, query strings, subdomains, look-alike hosts), and that
   the network rules give the same answer as the in-page check for every URL.
+- `node extension/test-reader.mjs`: a whole read of a stand-in for X, saved to a stand-in
+  for GitHub: catching up, a refusal, the twice-a-day limit. Takes two minutes.
 - `node extension/test-load.mjs`: loads the extension in a real headless Chromium
   (needs Playwright with its Chromium, and `openssl`). x.com is not contacted;
   Chromium is pointed at a local stub server instead. It checks that the manifest

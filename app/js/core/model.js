@@ -512,16 +512,17 @@ export function removeAccount(handle) { saveProfile({ accounts: profile().accoun
 export function toggleMute(handle) { saveProfile({ accounts: profile().accounts.map((a) => (a.handle === handle ? { ...a, muted: !a.muted } : a)) }); }
 
 /**
- * What the X reader last did. Its workflow runs at 11:23 and 23:23 UTC;
- * GitHub often starts it late, so times are given as "around".
+ * What the X reader last did. The browser extension reads at most every eleven hours, while the
+ * person's browser is open. The older reader on GitHub (still possible to run by hand) has no `by`.
  */
 export function readerState(now = Date.now()) {
   const r = store.get('reader/x');
   const day = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate());
-  const next = [11, 23, 35].map((h) => day + (h * 60 + 23) * 60000).find((t) => t > now);
+  const browser = r?.by === 'browser';
+  const next = browser ? r.at + 11 * 3600000 : [11, 23, 35].map((h) => day + (h * 60 + 23) * 60000).find((t) => t > now);
   if (!r || !Number.isFinite(r.at)) return { kind: 'never', next };
   const kind = r.status === 'auth' ? 'auth' : r.status === 'blocked' && !r.read ? 'blocked' : r.read > 0 ? 'read' : r.status === 'rate-limited' ? 'slow' : 'empty';
-  return { kind, next, at: r.at, read: r.read || 0, total: r.total || 0 };
+  return { kind, next, browser, at: r.at, read: r.read || 0, total: r.total || 0 };
 }
 export function digests() { return store.list('digests').map(([id, d]) => ({ id, ...d })).sort((a, b) => (a.date < b.date ? 1 : -1)); }
 

@@ -3,7 +3,7 @@
 #
 # It reads public pages only, with no login: what the people you follow wrote on Hacker News,
 # LessWrong and Reddit (feed/people.json), and new links from the sources of your topics
-# (feed/candidates.json). The feed agent picks from both. It uses a few minutes of Actions a day.
+# (feed/candidates.json) with the words of the pages themselves, and the pages your X accounts linked to. The feed agent picks from both. It uses a few minutes of Actions a day.
 #
 # The code is pinned to a commit for the same reason as in scan.yml: this repository holds your data.
 name: gather
@@ -60,13 +60,15 @@ jobs:
           node code/pipeline/datarepo.mjs read --repo . --out /tmp/in
           node code/pipeline/brief.mjs --profile /tmp/in/profile.json --ratings /tmp/in/ratings.json > /tmp/in/brief.json
           node code/pipeline/harvest.mjs --brief /tmp/in/brief.json --seen /tmp/in/seen.json --hours 48 --max 60 > /tmp/in/candidates.json
-          mv /tmp/in/candidates.json feed/candidates.json
+          node code/pipeline/pages.mjs --candidates /tmp/in/candidates.json > /tmp/in/pages.json
+          mv /tmp/in/pages.json feed/candidates.json
+          if [ -f scans/latest.json ]; then node code/pipeline/x/links.mjs --dir scans; fi
 
       - name: Commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add feed/people.json feed/candidates.json
+          git add feed/people.json feed/candidates.json scans
           git commit --quiet -m "Update sources"
           for i in 1 2 3 4; do
             git pull --rebase --quiet && git push --quiet && exit 0

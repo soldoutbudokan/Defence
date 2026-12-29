@@ -84,7 +84,7 @@ test('digest: a logged-out or rate-limited scan cannot be reported as a quiet da
   const out = (s) => run({ digest: d(), scan: { ...scan, ...s }, now: NOW }).digest;
   assert.deepEqual([out({ status: 'auth' }).status, out({ status: 'auth' }).statusNote], ['error', AUTH_NOTE]);
   assert.equal(out({ status: 'ok', auth: 'logged-out' }).statusNote, AUTH_NOTE);
-  assert.match(AUTH_NOTE, /needs new cookies/);
+  assert.match(AUTH_NOTE, /log in again/);
   const limited = out({ status: 'rate-limited', accounts: [{ handle: 'alice', ok: true, posts: [] }] });
   assert.deepEqual([limited.status, limited.statusNote], ['partial', RATE_NOTE]);
   assert.equal(out({ status: 'rate-limited', accounts: [{ handle: 'alice', ok: false, posts: [] }] }).status, 'error');

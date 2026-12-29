@@ -18,10 +18,10 @@ import { parseArgs, readJson } from '../validate.mjs';
 import { digestOps } from '../lib/dbops.mjs';
 import { canonicalUrl } from '../lib/canon.mjs';
 
-export const AUTH_NOTE = 'The X reader needs new cookies.';
-export const BLOCKED_NOTE = 'X refused to load for the reader, so nothing was read. New cookies are unlikely to help.';
+export const AUTH_NOTE = 'X asked the reader to log in again.';
+export const BLOCKED_NOTE = 'X refused to load for the reader, so nothing was read.';
 export const RATE_NOTE = 'X rate-limited the reader; accounts it did not reach will be read at the next scan.';
-export const UNCONFIRMED_NOTE = 'The X reader saw no posts at all. X may have changed its pages, or the cookies may have expired.';
+export const UNCONFIRMED_NOTE = 'The X reader saw no posts at all. X may have changed its pages, or signed the reader out.';
 
 export function scanUrls(scan) {
   const set = new Set();

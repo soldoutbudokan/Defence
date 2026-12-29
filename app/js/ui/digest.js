@@ -43,14 +43,15 @@ export function DigestCard({ slot, next }) {
 export function ReaderStatus({ now = Date.now() }) {
   const r = model.readerState(now);
   if (!r) return null;
-  const next = `around ${clockTime(r.next)}`;
-  const [text, link] = {
-    never: [`Hasn’t run yet. It needs two cookies from your burner, saved once in your private repository. Already added them? The first read is ${next}.`, 'How to connect it'],
+  const next = r.next > now ? `after ${clockTime(r.next)}, once your browser is open` : 'as soon as your browser is open';
+  const [text, link] = !r.browser ? [r.kind === 'blocked'
+    ? 'X refuses the reader on GitHub, so your computer’s browser does the reading. Turn it on in the Defence extension.'
+    : 'Not reading yet. The Defence extension reads your accounts from your computer’s browser.', 'How to turn it on'] : {
     read: [`Read ${r.read} of ${r.total} accounts ${ago(r.at, now)}. Next read ${next}.`],
-    empty: [`Ran ${ago(r.at, now)} and got no posts. X may have changed its pages, or the cookies may have expired. It tries again ${next}.`, 'Check the setup'],
-    blocked: [`X refused to load for it ${ago(r.at, now)}, so there are no posts from your accounts. New cookies are unlikely to help.`, 'What this means'],
-    slow: [`X asked it to slow down. Your cookies are probably fine. It tries again ${next}.`],
-    auth: ['X wants the burner to log in again. Save two new cookies and it picks up from there.', 'How to replace them'],
+    empty: [`Ran ${ago(r.at, now)} and got no posts. X may have changed its pages. It tries again ${next}.`, 'Check the setup'],
+    blocked: [`X refused to load for it ${ago(r.at, now)}, so it stopped.`, 'What this means'],
+    slow: [`X asked it to slow down. It tries again ${next}.`],
+    auth: ['X asked for a login. Sign in to X with your burner in the browser that has the extension.'],
   }[r.kind];
   return html`<p class="hint" id="reader"><b>X reader.</b> ${text} ${link ? html`<a href=${HOW} target="_blank" rel="noopener noreferrer">${link}</a>` : null}</p>`;
 }

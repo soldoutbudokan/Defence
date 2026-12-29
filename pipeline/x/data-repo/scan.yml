@@ -23,8 +23,7 @@
 name: scan
 
 on:
-  schedule:
-    - cron: '23 11,23 * * *'
+  # No schedule: X refuses GitHub's machines, and the browser extension does the reading (docs/x-reader.md).
   workflow_dispatch:
     inputs:
       code_sha:

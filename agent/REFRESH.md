@@ -92,7 +92,12 @@ and `feed/people.json`. A small job there collects them from the open internet s
 before each run. Ignore a file whose `generatedAt` is more than twelve hours old.
 
 - `candidates.json` has the same form as the harvester's output. Merge its `candidates`
-  into yours (skip links already there), so the validator knows them.
+  into yours (skip links already there), so the validator knows them. Many carry `page`:
+  the job opened the link and kept the page's `title` and up to 5,000 characters of its
+  `text`. That is the source itself, so you have read it once you have read `text`, and
+  Step 4's fetching is not needed. Quote numbers only from `text`. This is the normal way
+  to card **news**, because this environment cannot open the news sites. A candidate
+  without `page` did not open or was too thin; open it yourself or drop it.
 - `people.json` holds what the people this person follows wrote elsewhere (`site`), with
   the **full text** in `text`, what it was a reply to in `on`, and any `link` it was
   about. Look here first: these people were chosen by hand. The text is the source, so
@@ -183,7 +188,8 @@ A card is warranted only if you can honestly answer all of these with yes:
 - **News** (topic `news`): at most two cards a run, and only events that will still matter
   next month: a decision, a vote, a ruling, a disaster, an official number. State what
   happened, neutrally, in the outlet's reported facts; no reactions, no blame, no
-  "critics say". Prefer AP, CBC, CNBC, BBC, NPR, Reuters or an official source, and check
+  "critics say". When a story is told by several outlets in the candidates, that is a sign it
+  matters: read two and card the plainer one. Prefer AP, CBC, CNBC, BBC, NPR, Reuters or an official source, and check
   that a second outlet or the primary document says the same before using level 3 or 4.
   A quiet news day has no card.
 - Does it add variety? At most two cards in a run from one site, and no more than one

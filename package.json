@@ -8,6 +8,7 @@
     "test": "node --test tests/unit/*.test.mjs",
     "e2e": "node tests/e2e/run.mjs",
     "e2e:site": "node tools/build-site.mjs dist && node tests/e2e/site.mjs",
+    "ext": "node tools/build-extension.mjs",
     "build": "node tools/build-site.mjs"
   },
   "devDependencies": {

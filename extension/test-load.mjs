@@ -73,7 +73,7 @@ try {
   check('service worker registered', sw.url().endsWith('/background.js'), sw.url());
   console.log('      Chromium ' + ctx.browser()?.version());
   const man = await sw.evaluate(() => chrome.runtime.getManifest());
-  check('manifest accepted as MV3', man.manifest_version === 3 && man.version === '1.1.0');
+  check('manifest accepted as MV3', man.manifest_version === 3 && man.version === '1.2.0');
 
   // Errors and warnings as chrome://extensions reports them.
   const ep = await ctx.newPage();

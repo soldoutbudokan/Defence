@@ -35,14 +35,18 @@ nobody watching. Do the steps in order, ask nothing, and end with the report in 
 If `scans/latest.json` is missing or older than 20 hours, write a digest with
 `status: "no-reader"` and a one-line `statusNote`, then stop.
 
+The scan usually comes from the person's own browser (`source: "browser"`), whenever their
+computer was on, so it may cover several days: `gap: true` on an account means older posts
+may be missing. Links are opened later by a job in the cloud; `linksAt` says when.
+
 Read the scan's own verdict before anything else:
 
 | scan says | what it means | what the digest says |
 | --- | --- | --- |
-| `status: "auth"` or `auth: "logged-out"` | login wall, or X served a logged-out page | `status: "error"`, note "The X reader needs new cookies." Stop. |
+| `status: "auth"` or `auth: "logged-out"` | login wall, or X served a logged-out page | `status: "error"`, note "X asked the reader to log in again." Stop. |
 | `status: "blocked"` | X answered 403: it refuses the machine the reader runs on | `status: "error"`, note that X refused to load for the reader. Stop. Do not try another way in. |
-| `status: "rate-limited"` | X answered 429; the cookies are probably fine | `status: "partial"` (or `"error"` if nothing was read), note that X rate-limited the reader. Summarise what was read. |
-| no posts of any age on any account, with `auth: "unknown"` or every account failed | X changed its pages, or the cookies expired | `status: "error"`, note that the reader saw nothing. Never "nothing today". |
+| `status: "rate-limited"` | X answered 429 | `status: "partial"` (or `"error"` if nothing was read), note that X rate-limited the reader. Summarise what was read. |
+| no posts of any age on any account, with `auth: "unknown"` or every account failed | X changed its pages, or signed the reader out | `status: "error"`, note that the reader saw nothing. Never "nothing today". |
 | `status: "ok"` / `"partial"` otherwise | a normal read | carry on |
 
 `pipeline/x/digest.mjs` applies the first four rows itself and overwrites `status`

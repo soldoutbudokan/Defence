@@ -29,47 +29,18 @@ import { pathToFileURL } from 'node:url';
 import { canonicalUrl, domainOf } from '../lib/canon.mjs';
 import { cleanText, looksLikeInjection } from '../lib/sanitize.mjs';
 import { buildPosts } from './posts.mjs';
-import { parseTimeline, threadsOf, linkConversations, embeddedResponses, shapeOf } from './parse.mjs';
+import { parseTimeline, linkConversations, embeddedResponses, shapeOf } from './parse.mjs';
+import { GRAPHQL_RE, HANDLE_RE, HOME_RE, LINKS_PER_ACCOUNT, accountsFromApp, assembleAccount, isAuthWall, lower, ownPosts, pickLinks, recentPosts, selectDetailTargets, statusFile, validHandles } from './assemble.mjs';
 
-export const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/;
-// Timelines of one account and single posts only: never Home, Search, Bookmarks or Notifications.
-export const GRAPHQL_RE = /^https:\/\/(?:x\.com\/i\/api|api\.x\.com)\/graphql\/[^/]+\/((?:User|Profile)\w*(?:Tweets|Posts|Replies|Originals|Timeline)\w*|TweetDetail\w*|TweetResultByRestId\w*)(?:[/?]|$)/;
-const HOME_RE = /^https:\/\/(?:x\.com\/i\/api|api\.x\.com)\/graphql\/[^/]+\/(Home\w*Timeline\w*)(?:[/?]|$)/;
+export { GRAPHQL_RE, HANDLE_RE, accountsFromApp, assembleAccount, isAuthWall, ownPosts, pickLinks, recentPosts, selectDetailTargets, statusFile, validHandles };
+
 const ANY_GRAPHQL_RE = /^https:\/\/(?:x\.com\/i\/api|api\.x\.com)\/graphql\/[^/]+\/([A-Za-z]{1,60})(?:[/?]|$)/;
 export const LINK_UA = 'defence-feed/1.0';
-const LINKS_PER_ACCOUNT = 3;
 const LINKS_PER_RUN = 20;
 /** The Playwright release the scan is written against. Keep in step with PLAYWRIGHT_VERSION in data-repo/scan.yml. */
 export const PLAYWRIGHT_VERSION = '1.49.1';
 
 // ───────────────────────── pure helpers (unit-tested without a browser) ─────────────────────────
-
-/** The unmuted accounts in the app's own settings file (app/state.json of the private repository), or null. */
-export function accountsFromApp(state) {
-  const a = state?.docs?.['state/profile']?.accounts;
-  return Array.isArray(a) ? a.filter((x) => x && !x.muted) : null;
-}
-
-/** Valid, de-duplicated handles (no @), at most `max`. Also returns how many entries were dropped. */
-export function validHandles(list, max = 12) {
-  const raw = Array.isArray(list) ? list : list && Array.isArray(list.accounts) ? list.accounts : [];
-  const out = []; const seen = new Set(); let dropped = 0;
-  for (const item of raw) {
-    const h = (typeof item === 'string' ? item : item && typeof item.handle === 'string' ? item.handle : '').trim().replace(/^@/, '');
-    if (!HANDLE_RE.test(h) || seen.has(h.toLowerCase())) { dropped++; continue; }
-    seen.add(h.toLowerCase()); out.push(h);
-  }
-  const cap = Number.isInteger(max) && max > 0 ? Math.min(max, 40) : 12;
-  return { handles: out.slice(0, cap), dropped: dropped + Math.max(0, out.length - cap) };
-}
-
-/** True when the page URL is a login / challenge wall. */
-export function isAuthWall(url) {
-  try {
-    const u = new URL(url);
-    return /^\/(i\/flow\/(login|signup|consent_flow)|i\/jf\/onboarding|login|account\/access|account\/login_challenge)(\/|$)/.test(u.pathname);
-  } catch { return false; }
-}
 
 function v4Private(ip) {
   const p = ip.split('.').map(Number);
@@ -141,8 +112,8 @@ export async function checkLinkUrl(url, { lookup = dnsLookup } = {}) {
 }
 
 /** Title, meta description and the first ~1500 chars of visible text of an HTML page. All sanitised. */
-export function extractPage(html) {
-  const src = typeof html === 'string' ? html.slice(0, 400000) : '';
+export function extractPage(html, { textMax = 1500 } = {}) {
+  const src = typeof html === 'string' ? html.slice(0, 1500000) : '';
   const t = /<title[^>]*>([\s\S]*?)<\/title\s*>/i.exec(src);
   let description = '';
   for (const tag of src.match(/<meta\b[^>]*>/gi) || []) {
@@ -150,10 +121,12 @@ export function extractPage(html) {
     const c = /\bcontent\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
     if (c && (c[1] ?? c[2]).trim()) { description = c[1] ?? c[2]; break; }
   }
-  const body = src
+  // Asked for a whole article: take the longest <article>, so menus and other headlines stay out.
+  const article = textMax > 1500 ? (src.match(/<article\b[\s\S]*?<\/article\s*>/gi) || []).sort((a, b) => b.length - a.length)[0] : null;
+  const body = (article && article.length > 2000 ? article : src)
     .replace(/<head\b[\s\S]*?<\/head\s*>/gi, ' ')
     .replace(/<(script|style|noscript|template|svg|nav|header|footer|aside|form|iframe|button|select)\b[\s\S]*?<\/\1\s*>/gi, ' ');
-  const out = { title: cleanText(t ? t[1] : '', 200), description: cleanText(description, 400), text: cleanText(body, 1500), flags: [] };
+  const out = { title: cleanText(t ? t[1] : '', 200), description: cleanText(description, 400), text: cleanText(body, textMax), flags: [] };
   const everything = cleanText(src, 60000);
   if (looksLikeInjection(src) || looksLikeInjection(everything) || looksLikeInjection(`${out.title} ${out.description} ${out.text}`)) {
     // Keep the fact that the link exists; drop its words so nothing downstream reads them.
@@ -233,7 +206,7 @@ async function readCapped(res, maxBytes) {
  * and by default through `pinnedFetch`, which re-checks the resolved address at connect time)
  * and summarises it. Never throws.
  */
-export async function expandLink(url, { fetchImpl = pinnedFetch, lookup = dnsLookup, timeoutMs = 8000, maxBytes = 300000 } = {}) {
+export async function expandLink(url, { fetchImpl = pinnedFetch, lookup = dnsLookup, timeoutMs = 8000, maxBytes = 300000, textMax } = {}) {
   const result = { url, canon: canonicalUrl(url), title: '', description: '', text: '', flags: [] };
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
@@ -243,6 +216,7 @@ export async function expandLink(url, { fetchImpl = pinnedFetch, lookup = dnsLoo
       const check = await checkLinkUrl(current, { lookup });
       if (!check.ok) { result.flags.push(`blocked:${check.reason}`); return result; }
       const res = await fetchImpl(current, {
+        maxBytes,
         signal: ctl.signal, redirect: 'manual', credentials: 'omit', referrerPolicy: 'no-referrer',
         headers: { 'user-agent': LINK_UA, accept: 'text/html,application/xhtml+xml;q=0.9,text/plain;q=0.5' },
       });
@@ -255,7 +229,7 @@ export async function expandLink(url, { fetchImpl = pinnedFetch, lookup = dnsLoo
       if (!res.ok) { result.flags.push('http-error'); return result; }
       const type = String((res.headers && res.headers.get && res.headers.get('content-type')) || '').toLowerCase();
       if (type && !/text\/html|application\/xhtml|text\/plain/.test(type)) { result.flags.push('not-html'); return result; }
-      const page = extractPage(await readCapped(res, maxBytes));
+      const page = extractPage(await readCapped(res, maxBytes), { textMax });
       const finalCanon = canonicalUrl(current);
       if (finalCanon && finalCanon !== result.canon) result.finalCanon = finalCanon;
       return { ...result, ...page, flags: [...result.flags, ...page.flags] };
@@ -266,79 +240,6 @@ export async function expandLink(url, { fetchImpl = pinnedFetch, lookup = dnsLoo
     result.flags.push(e && e.name === 'AbortError' ? 'timeout' : 'fetch-error');
     return result;
   } finally { clearTimeout(timer); }
-}
-
-const lower = (s) => String(s || '').toLowerCase();
-const when = (p) => (Number.isFinite(p.retweetedAt) ? p.retweetedAt : p.createdAt);
-
-/** Posts by the account (own posts, replies, quotes) plus its reposts. */
-export function ownPosts(posts, handle) {
-  const me = lower(handle);
-  return posts.filter((p) => (p.retweetedBy != null ? lower(p.retweetedBy) === me : lower(p.author) === me));
-}
-
-export function recentPosts(posts, sinceMs) {
-  return posts.filter((p) => Number.isFinite(when(p)) && when(p) >= sinceMs);
-}
-
-/** Up to `max` status ids worth opening: the account's most substantial recent self-threads and link posts. */
-export function selectDetailTargets(posts, handle, { max = 3 } = {}) {
-  const me = lower(handle);
-  const mine = posts.filter((p) => !p.retweetedBy && lower(p.author) === me && /^\d{1,25}$/.test(p.id));
-  const byConv = new Map();
-  for (const p of mine) {
-    if (p.isReply && lower(p.inReplyToUser) !== me) continue; // replies to others are not thread heads
-    const key = p.conversationId || p.id;
-    if (!byConv.has(key)) byConv.set(key, []);
-    byConv.get(key).push(p);
-  }
-  const scored = [];
-  for (const [conversationId, list] of byConv) {
-    const head = list.find((p) => p.id === conversationId) || list.slice().sort((a, b) => a.id.length - b.id.length || (a.id < b.id ? -1 : 1))[0];
-    const hasLink = list.some((p) => p.urls && p.urls.length);
-    const chars = list.reduce((n, p) => n + (p.text ? p.text.length : 0), 0);
-    const likes = Math.max(...list.map((p) => (p.metrics && p.metrics.likes) || 0));
-    const score = (list.length > 1 ? 3 + Math.min(list.length, 6) : 0) + (hasLink ? 2 : 0) + Math.min(chars / 280, 4) + Math.log10(likes + 1) / 2;
-    if (list.length < 2 && !hasLink && chars < 200) continue; // nothing more to learn by opening it
-    scored.push({ id: head.id, conversationId, score });
-  }
-  scored.sort((a, b) => b.score - a.score || (a.id < b.id ? 1 : -1));
-  return scored.slice(0, Math.max(0, max)).map(({ id, conversationId }) => ({ id, conversationId }));
-}
-
-/** Distinct external https links in the posts (not x.com / twitter.com / t.co), newest posts first. */
-export function pickLinks(posts, cap = LINKS_PER_ACCOUNT) {
-  const out = []; const seen = new Set();
-  const sorted = posts.slice().sort((a, b) => (when(b) || 0) - (when(a) || 0));
-  for (const p of sorted) {
-    for (const u of [...(p.urls || []), ...((p.quoted && p.quoted.urls) || [])]) {
-      const canon = canonicalUrl(u);
-      const host = canon && domainOf(canon);
-      if (!canon || !host || host === 'x.com' || host === 't.co' || host.endsWith('.x.com') || host.endsWith('.twitter.com')) continue;
-      if (seen.has(canon)) continue;
-      seen.add(canon); out.push(canon);
-      if (out.length >= cap) return out;
-    }
-  }
-  return out;
-}
-
-/** Shapes one account's captured posts into the output record. */
-export function assembleAccount(handle, allPosts, { now, sinceHours }) {
-  const own = ownPosts(allPosts, handle);
-  const recent = recentPosts(own, now - sinceHours * 3600000);
-  const recentIds = new Set(recent.map((p) => p.id));
-  const threads = threadsOf(own, handle).filter((t) => t.posts.some((p) => recentIds.has(p.id)));
-  const keep = new Map(recent.map((p) => [p.id, p]));
-  for (const t of threads) for (const p of t.posts) keep.set(p.id, p);
-  const posts = [...keep.values()].sort((a, b) => (when(b) || 0) - (when(a) || 0)).slice(0, 80);
-  const kept = new Set(posts.map((p) => p.id));
-  return {
-    handle, ok: true, posts,
-    threads: threads.map((t) => ({ conversationId: t.conversationId, postIds: t.posts.map((p) => p.id).filter((id) => kept.has(id)) }))
-      .filter((t) => t.postIds.length >= 2),
-    links: [],
-  };
 }
 
 // ───────────────────────────────── browser driving ─────────────────────────────────
@@ -637,12 +538,6 @@ export function readCookies(env) {
     throw new Error('X_AUTH_TOKEN or X_CT0 does not look like a cookie value (expected a long token without spaces or quotes)');
   }
   return { authToken, ct0 };
-}
-
-/** The app's one-line view of a scan: when, how it went, how many accounts were read. No names. */
-export function statusFile(scan) {
-  const accounts = Array.isArray(scan.accounts) ? scan.accounts : [];
-  return { v: 1, docs: { 'reader/x': { at: scan.scannedAt, status: scan.status, read: accounts.filter((a) => a.ok).length, total: accounts.length } } };
 }
 
 async function main() {

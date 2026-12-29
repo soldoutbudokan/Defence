@@ -52,8 +52,8 @@ The feed agent is a scheduled Claude session that reads the web, writes cards in
 store and reads your ratings back.
 
 **Nothing personal is in this repository.** It holds code and generic defaults only.
-Topics, accounts, ratings, statistics and facts live in the private store; X cookies
-live in a private repository's secrets (see `docs/x-reader.md`).
+Topics, accounts, ratings, statistics and facts live in the private store; X
+is read by the extension in your own browser (see `docs/x-reader.md`).
 
 ## The feed agent
 
