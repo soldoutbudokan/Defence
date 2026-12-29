@@ -31,6 +31,17 @@ const SPRING = window.CSS?.supports?.('animation-timing-function', 'linear(0, 1)
 // Where an element is right now, mid-animation or not.
 const placeOf = (el) => { const m = new DOMMatrix(getComputedStyle(el).transform); return { x: m.m41, y: m.m42, s: Math.hypot(m.m11, m.m12) }; };
 
+// Is there selectable text right under this point? The gaps beside a short line do not count.
+function onText(x, y) {
+  const r = document.caretRangeFromPoint?.(x, y) || (() => { const p = document.caretPositionFromPoint?.(x, y); if (!p) return null; const q = document.createRange(); q.setStart(p.offsetNode, p.offset); return q; })();
+  const n = r?.startContainer;
+  if (n?.nodeType !== 3) return false;
+  const st = getComputedStyle(n.parentElement); if ((st.userSelect || st.webkitUserSelect) === 'none') return false;
+  const w = document.createRange(); w.setStart(n, Math.max(0, r.startOffset - 1)); w.setEnd(n, Math.min(n.length, r.startOffset + 1));
+  return [...w.getClientRects()].some((b) => x >= b.left - 3 && x <= b.right + 3 && y >= b.top && y <= b.bottom);
+}
+const selected = () => { const s = window.getSelection(); return s && !s.isCollapsed && s.rangeCount ? s : null; };
+
 export function Deck({ onToast, onStreak, paused, keep, goto }) {
   useStore();
   const stageSeen = useRef(false);
@@ -205,8 +216,18 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
       setMarks((m) => ({ ...m, [slot.key]: 'done' }));
       sfx.skip();
     } else {
-      model.markDrillDone(slot.type, slot.game, !finished);
-      if (!finished) onToast?.({ text: 'Drill skipped', undo: () => { model.unmarkDrill(slot.type); reopen(slot); } });
+      model.markDrillDone(slot.type, slot.game, !finished, !!slot.again);
+      if (!finished) {
+        // It comes back once at the end of this round, and after that in the
+        // next one, so skipping never makes the deck endless.
+        const back = !slot.again && index + 1 < slots.length ? { ...slot, key: slot.key + ':again', again: slot.key } : null;
+        if (back) setQueue((q) => ({ ...q, slots: [...q.slots, back] }));
+        onToast?.({ text: back ? 'Skipped. It’s back at the end' : 'Skipped until the next round', undo: () => {
+          if (!slot.again) model.unmarkDrill(slot.type);
+          if (back) setQueue((q) => ({ ...q, slots: q.slots.filter((s) => s.key !== back.key) }));
+          reopen(slot);
+        } });
+      }
       setMarks((m) => ({ ...m, [slot.key]: finished ? 'done' : 'skip' }));
       sfx.skip();
     }
@@ -232,6 +253,16 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
     if (g.later) { const go = g.later; g.later = null; clearTimeout(go.t); go.run(); return; }
     const t = e.target;
     if (t.closest('input, textarea, select, [data-nodrag]')) return;
+    // A mouse on the words selects them; anywhere else it drags the card.
+    if (e.pointerType === 'mouse' && onText(e.clientX, e.clientY)) { g.active = false; g.tap = null; return; }
+    // On a phone a long press selects. Leave a selection alone while its ends
+    // are being moved; a touch elsewhere lets go of it.
+    const sel = selected();
+    if (sel) {
+      const near = [...sel.getRangeAt(0).getClientRects()].some((b) => e.clientX > b.left - 28 && e.clientX < b.right + 28 && e.clientY > b.top - 28 && e.clientY < b.bottom + 28);
+      if (near && e.pointerType !== 'mouse') { g.active = false; return; }
+      sel.removeAllRanges();
+    }
     // Inside a scrolling region a sideways drag still rates the card; an
     // up-and-down one is left to the browser as a scroll.
     const sc = t.closest('[data-scroll]');
@@ -244,6 +275,7 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
     if (!g.active || e.pointerId !== g.id) return;
     const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
     if (!g.axis) {
+      if (selected()) { g.active = false; return; }
       if (Math.abs(dx) < SLOP_PX && Math.abs(dy) < SLOP_PX) return;
       g.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
       if (g.axis === 'y' && g.scrolls) { g.active = false; g.axis = null; return; }
@@ -347,15 +379,15 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
       <div class="segments" aria-label=${`Card ${Math.min(index + 1, slots.length)} of ${slots.length}`}>
         ${slots.map((s, i) => html`<div key=${s.key} class=${cx('seg', s.type !== 'feed' && s.type !== 'digest' && 'drill', i < index && 'past', i === index && 'now', marks[s.key])}><i></i></div>`)}
       </div>
-      <div class="stage" ref=${stage} onPointerDown=${down} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${cancel}>
+      <div class="stage" ref=${stage} onPointerDown=${down} onMouseDown=${(e) => { if (g.active && !e.target.closest('button, a')) e.preventDefault(); }} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${cancel}>
         ${atEnd
-          ? html`<div class="slot top" key="end"><div class="paper"><${EndCard} trail=${slots.filter((s) => s.type !== 'digest').map((s) => ({ type: s.type, mark: marks[s.key] }))} fresh=${fresh} onReload=${reload} played=${slots.length} held=${queue.held} goto=${goto} /></div></div>`
+          ? html`<div class="slot top" key="end"><div class="paper"><${EndCard} trail=${slots.filter((s) => s.type !== 'digest' && !slots.some((t) => t.again === s.key)).map((s) => ({ type: s.type, mark: marks[s.key] }))} fresh=${fresh} onReload=${reload} played=${slots.length} held=${queue.held} goto=${goto} /></div></div>`
           : [top, under].filter(Boolean).map((s, i) => html`
             <div class=${cx('slot', i === 0 ? 'top' : 'under')} key=${s.key} style=${{ zIndex: 2 - i }}>
               <div class="paper">
                 ${s.type === 'feed'
                   ? html`<${s.card.post ? PostCard : FeedCard} card=${s.card} look=${looks.get(s.card.id)} onRate=${(r) => commit(r)} onOpen=${() => { g.opened = { ...(g.opened || {}), [s.card.id]: 1 }; model.noteOpened(); }} />`
-                  : html`<${DRILLS[s.type]} slot=${s} active=${i === 0 && !paused} next=${() => commit('skip', 0, true)} />`}
+                  : html`<${DRILLS[s.type]} slot=${s} active=${i === 0 && !paused} next=${() => commit('skip', 0, true)} skip=${() => commit('skip')} />`}
               </div>
             </div>`)}
         ${!atEnd && !under && html`<div class="slot under" key="end-peek" style=${{ zIndex: 1 }}><div class="paper blank"><${Shield} still /></div></div>`}

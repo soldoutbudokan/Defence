@@ -1,4 +1,4 @@
-import { html, useLayoutEffect, useRef, useState } from './h.js';
+import { html, useEffect, useLayoutEffect, useRef, useState } from './h.js';
 import { I } from './icons.js';
 import { Art, paletteVars, PALETTES } from './art.js';
 import { topicLabel } from '../data/topics.js';
@@ -63,12 +63,20 @@ export function FeedCard({ card, look, onRate, onOpen }) {
       </div>
      </div>
       ${more ? html`<span class="more-hint" aria-hidden="true">more ↓</span>` : null}
-      ${url ? html`
+      ${url ? html`<div class="src-row">
         <a class="source" href=${url} target="_blank" rel="noopener noreferrer" onClick=${onOpen} data-nodrag>
           <span class="dom"><b>${OPEN[card.sourceType] || 'Open the source'}</b><small>${dom}${card.via ? `, via ${card.via}` : ''}</small></span><${I.ext} />
-        </a>` : html`<div class="source"><span class="dom"><b>No link</b><small>Source link missing</small></span></div>`}
+        </a><${CopyButton} text=${[card.title, card.point, url].join('\n\n')} /></div>` : html`<div class="source"><span class="dom"><b>No link</b><small>Source link missing</small></span></div>`}
     </article>
     <${RateButtons} onRate=${onRate} />`;
+}
+
+// The whole card as text. Selecting by hand works too; this is the quick way on a phone.
+export function CopyButton({ text }) {
+  const [said, setSaid] = useState('');
+  useEffect(() => { if (!said) return undefined; const t = setTimeout(() => setSaid(''), 1600); return () => clearTimeout(t); }, [said]);
+  const copy = async () => { try { await navigator.clipboard.writeText(text); setSaid('Copied'); } catch { setSaid('Couldn’t copy'); } };
+  return html`<button class=${'copy' + (said ? ' said' : '')} onClick=${copy} data-nodrag aria-label="Copy this card">${said ? html`<span role="status">${said}</span>` : html`<${I.copy} />`}</button>`;
 }
 
 export function RateButtons({ onRate }) {

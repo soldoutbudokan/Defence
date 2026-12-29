@@ -13,13 +13,17 @@ import { FrenchDrill } from '../drills/french.js';
 import { CountDrill, STAGE_ICON } from '../drills/count.js';
 import { GameDrill, GAME_ICON } from '../drills/games.js';
 import { Seg } from './controls.js';
+import { FactsView } from './facts.js';
 
 export function TrainView({ paused }) {
   useStore();
   const [session, setSession] = useState(null);
   const [round, setRound] = useState(0);
   const [chartOpen, setChartOpen] = useState(false);
+  const [browse, setBrowse] = useState(false);
   const p = model.profile();
+
+  if (browse) return html`<${FactsView} from="Train" onBack=${() => setBrowse(false)} />`;
 
   if (session) {
     const C = { srs: SrsDrill, french: FrenchDrill, count: CountDrill, game: GameDrill }[session.type];
@@ -53,7 +57,8 @@ export function TrainView({ paused }) {
       <h1>Train</h1>
 
       ${nFacts ? html`<button class="train-tile wide" disabled=${due === 0} onClick=${() => start('srs', { count: 8 })} style=${toneVars('srs')}>
-        <span class="badge"><${I.bulb} /></span><span class="grow"><b>${due ? `${due} ${due === 1 ? 'fact' : 'facts'} due` : 'Facts are up to date'}</b><small>${nFacts} stored. Eight at a time.</small></span>${due ? html`<${I.right} />` : null}</button>`
+        <span class="badge"><${I.bulb} /></span><span class="grow"><b>${due ? `${due} ${due === 1 ? 'fact' : 'facts'} due` : 'Facts are up to date'}</b><small>${nFacts} stored. Eight at a time.</small></span>${due ? html`<${I.right} />` : null}</button>
+        <button class="btn small quiet see-facts" onClick=${() => setBrowse(true)}>See all ${nFacts} facts</button>`
         : html`<div class="train-tile wide" style=${toneVars('srs')}><span class="badge"><${I.bulb} /></span><span class="grow"><b>No facts yet</b><small>Import your RemNote export in Settings.</small></span></div>`}
 
       <section class="unit-box">${head('count', 'Card counting', `Stage ${Math.min(at, model.COUNT_STAGES.length)} of ${model.COUNT_STAGES.length}: ${model.COUNT_STAGES[Math.min(at, model.COUNT_STAGES.length) - 1].name}`)}

@@ -401,13 +401,14 @@ export function unmarkDrill(kind) {
   saveDay(d, { urgent: true });
 }
 
-export function markDrillDone(kind, gameId, skipped = false) {
+// `again`: the second showing of a drill that was skipped, already counted for this window.
+export function markDrillDone(kind, gameId, skipped = false, again = false) {
   const d = today();
   const w = String(windowId(Date.now()));
   // Keep only this window and the previous one.
   const keep = {};
   for (const k of Object.keys(d.drillSlots || {})) if (Number(k) >= Number(w) - 1) keep[k] = d.drillSlots[k];
-  keep[w] = { ...(keep[w] || {}), [kind]: (Number(keep[w]?.[kind]) || 0) + 1 };
+  keep[w] = { ...(keep[w] || {}), [kind]: (Number(keep[w]?.[kind]) || 0) + (again ? 0 : 1) };
   d.drillSlots = keep;
   if (!skipped) d.drillsDone = (d.drillsDone || 0) + 1;
   saveDay(d, { urgent: true });
@@ -443,9 +444,17 @@ export function mixDecks(list, start = 0) {
   return out;
 }
 
-export function dueFacts(now = Date.now()) {
-  const all = facts();
+// Not now: it stays due and comes back in a later round today, unscored.
+export const SKIP_REST_MS = 30 * 60000;
+export function skipFact(fact, now = Date.now()) {
   const d = today(now);
+  d.srsSkips = { ...d.srsSkips, [fact.id]: now };
+  saveDay(d, { silent: true });
+}
+
+export function dueFacts(now = Date.now()) {
+  const d = today(now);
+  const all = facts().filter((f) => !(now - (d.srsSkips?.[f.id] || 0) < SKIP_REST_MS));
   const due = mixDecks(all.filter((f) => f.srs.reps > 0 && fsrs.isDue(f.srs, now)).sort((a, b) => a.srs.due - b.srs.due), d.srs || 0);
   const newLeft = Math.max(0, NEW_PER_DAY - (d.srsNew || 0));
   const fresh = mixDecks(all.filter((f) => !f.srs.reps), d.srs || 0).slice(0, newLeft);

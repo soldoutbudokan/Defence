@@ -7,7 +7,7 @@ import * as model from '../core/model.js';
 import { GAMES, describeLevel } from '../core/games.js';
 import { partSkill } from '../core/adaptive.js';
 import { mulberry32 } from '../core/rng.js';
-import { Shell, Verdict, EndFoot, NumPad, Summary, score, useOptionKeys, useAfter } from './shell.js';
+import { Shell, Verdict, EndFoot, NumPad, Summary, skipper, graded, score, useOptionKeys, useAfter } from './shell.js';
 import { sfx, buzz } from '../ui/fx.js';
 
 const ROUNDS = { math: 4, odds: 3, estimate: 3, memory: 2, logic: 3, reflex: 1, strategy: 2 };
@@ -23,7 +23,7 @@ export function roundFor(game, state, rng) {
   return game.generate(partSkill(state, mode), rng, { mode });
 }
 
-export function GameDrill({ slot, active, next, more, note, game: forced }) {
+export function GameDrill({ slot, active, next, skip, more, note, game: forced }) {
   const id = forced || slot?.game || 'math';
   const game = GAMES[id];
   const rng = useMemo(() => mulberry32((Date.now() ^ (Math.random() * 1e9)) >>> 0), []);
@@ -56,9 +56,9 @@ export function GameDrill({ slot, active, next, more, note, game: forced }) {
   const View = VIEWS[round?.kind];
 
   return html`
-    <${Shell} kind="game" tone=${id} icon=${GAME_ICON[id] || I.brain} name=${game.name} sub=${describeLevel(id, asked.current)} skillId=${skillId} steps=${steps}
+    <${Shell} kind="game" tone=${id} icon=${GAME_ICON[id] || I.brain} name=${game.name} sub=${describeLevel(id, asked.current)} skillId=${skillId} steps=${steps} onSkip=${skipper({ done, marks, i, skip, setMarks, advance })}
       foot=${done ? html`<${EndFoot} ...${{ next, more, note }} />` : null}>
-      ${done ? html`<${Summary} right=${marks.filter((m) => m === 'ok').length} total=${total} xp=${xp} best=${bestNote} skillId=${skillId} />`
+      ${done ? html`<${Summary} right=${marks.filter((m) => m === 'ok').length} total=${graded(marks)} xp=${xp} best=${bestNote} skillId=${skillId} />`
         : html`<${View} key=${i} round=${round} active=${active} onResult=${onResult} advance=${advance} />`}
     <//>`;
 }
