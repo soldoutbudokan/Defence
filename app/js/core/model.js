@@ -332,6 +332,31 @@ export function rateCard(card, r, opened = false) {
   recount();
   return ev;
 }
+// Every card passed, newest first, with its content while that is still kept.
+export function passed() {
+  const get = (id) => { const c = store.get('cards/' + id); if (c) return { id, ...c }; const p = store.get('posts/' + id); if (p) return asCard(id, p, true); const h = store.get('home/' + id); return h ? asCard(id, h, false) : null; };
+  return ratings().sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1)).map((r) => ({ ...r, card: get(r.id) }));
+}
+// A change of mind about a card already passed. It keeps its place and its
+// day, so the list reads the same everywhere and no day is counted twice.
+export function rerate(card, r) {
+  const was = store.get('ratings/' + card.id);
+  if (!was || was.r === r) return null;
+  store.set('ratings/' + card.id, { ...was, r, f: prefs.featuresOf(card) });
+  const from = new Date(was.at).setHours(0, 0, 0, 0);
+  if (from === new Date().setHours(0, 0, 0, 0)) recount();
+  else {
+    const path = 'days/' + dayKey(was.at), d = store.get(path);
+    if (d) { const c = tally(from, new Date(from).setHours(24, 0, 0, 0)); store.set(path, { ...d, ...c }, { silent: true }); }
+  }
+  const p = progress(); const ev = r === 'skip' ? null : touchStreak(p); if (ev) saveProgress(p);
+  return { was: was.r, ev };
+}
+function tally(from, to = Infinity) {
+  const c = { alpha: 0, slop: 0, skip: 0 };
+  for (const [, r] of store.list('ratings')) if (r.at >= from && r.at < to && c[r.r] != null) c[r.r] += 1;
+  return { feedSeen: c.alpha + c.slop + c.skip, alpha: c.alpha, slop: c.slop, skipped: c.skip };
+}
 export function unrate(cardId) {
   const r = store.get('ratings/' + cardId);
   if (!r) return;
@@ -344,9 +369,7 @@ export function unrate(cardId) {
 // counted separately, so an undo cannot be resurrected by a merge.
 export function recount(now = Date.now()) {
   const d = today(now); const from = new Date(now).setHours(0, 0, 0, 0);
-  const c = { alpha: 0, slop: 0, skip: 0 };
-  for (const [, r] of store.list('ratings')) if (r.at >= from && c[r.r] != null) c[r.r] += 1;
-  const next = { feedSeen: c.alpha + c.slop + c.skip, alpha: c.alpha, slop: c.slop, skipped: c.skip };
+  const next = tally(from);
   if (Object.keys(next).every((k) => d[k] === next[k])) return;
   saveDay({ ...d, ...next }, { silent: true });
 }

@@ -26,4 +26,21 @@ the open hand in open misère. `tests/unit/rikken.test.mjs` checks that hidden c
     ./mkwasm.sh                               # after a change to rikken.h, think.h or wasm.cpp
     OLD=/path/to/RikkenGame ./match.sh 20 4 ../../app/rikken/brain.bin 60 750   # against the old "hardest"
 
+    ./regret new.bin 300 4 1 n=0 n=60 n=200    # points lost per choice against a much deeper look
+    node log.mjs 300 1 ../../app/rikken/brain.bin 0 1 > old.log && ./posterior new.bin old.log 9 up=1 up=0   # how well it guesses hidden cards
+
 Every match plays each deal twice with the seats swapped, so card luck largely cancels.
+
+## Results (29 December 2026)
+
+Two self-play runs of two hours each, on four cores.
+
+- Against the old "hardest" (700 new deals, each twice): +0.33 ± 0.08 points a hand per player.
+  The version before the second run scored +0.15 ± 0.09 on 460 other deals. Before the bids leaned on
+  the network and the reading of others' cards was softened, it only tied: +0.04 ± 0.11.
+- Doubling the look-ahead (120 to 240 playouts) made no measurable difference to its choices.
+- The second run was worth +0.06 ± 0.01 without look-ahead, so training is levelling off.
+
+It is not proven optimal, and nothing measures its distance from perfect play: with hidden cards and
+four players that cannot be worked out. Known gaps: it learned only from copies of itself, and rare
+bids (rik 12, solo slim) come up too seldom to be learned well, so those rest on the look-ahead.

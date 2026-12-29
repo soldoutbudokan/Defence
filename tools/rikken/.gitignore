@@ -2,3 +2,6 @@ duel
 train
 *.bin
 *.pack
+regret
+posterior
+*.log

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SHARED } from '../../tools/build-extension.mjs';
-import { absorb, finish, github, guessRepo, isDue, mayRead, nextAllowed, parseRepo, plan, reachesBack, readPage, save, sinceHours } from '../../extension/reader.js';
+import { createReader, absorb, finish, github, guessRepo, isDue, mayRead, nextAllowed, parseRepo, plan, reachesBack, readPage, save, sinceHours } from '../../extension/reader.js';
 import { fillLinks } from '../../pipeline/x/links.mjs';
 import { addPages } from '../../pipeline/pages.mjs';
 import { assembleAccount, missingContext } from '../../pipeline/x/assemble.mjs';
@@ -122,4 +122,22 @@ test('replies: what they answer is found, chained back, or opened when missing',
   let run = { startedAt: NOW, handles: ['alice'], steps: plan(['alice']), i: 2, posts: {}, back: { alice: 30 }, last: {} };
   run = absorb(run, run.steps[2], { posts: all, stop: null, session: true }, NOW);
   assert.deepEqual(run.steps.slice(3).map((s) => [s.kind, s.url]), [['context', 'https://x.com/alice/status/4']]);
+});
+
+test('a computer that sleeps mid-read finishes every account when it wakes, and reads that page again', async () => {
+  let t = 1.8e12, naps = 0; const kv = {}, visited = [], saved = {};
+  const get = async (q) => Object.fromEntries(Object.entries(q).map(([k, d]) => [k, k in kv ? kv[k] : d]));
+  let reader; const sender = { id: 'me', tab: { id: 7 } };
+  const api = { storage: { local: { get, set: async (o) => { Object.assign(kv, structuredClone(o)); } } }, runtime: { id: 'me', getPlatformInfo: async () => ({}) },
+    scripting: { registerContentScripts: async () => {}, unregisterContentScripts: async () => {} }, declarativeNetRequest: { updateSessionRules: async () => {} }, alarms: { create() {}, clear() {} },
+    tabs: { create: async () => ({ id: 7 }), get: async () => ({}), remove: async () => {}, sendMessage: async () => {},
+      update: async (id, { url }) => { visited.push(url.replace('https://x.com/', '')); if (visited.length === 3) naps = 1; reader.onMessage({ type: 'x-page', kind: 'settled', page: url, status: 200, session: true }, sender); } } };
+  const gh = () => ({ check: async () => {}, shas: async () => ({}), text: async (p) => (p === 'app/state.json' ? JSON.stringify({ docs: { 'state/profile': { accounts: [{ handle: 'one' }, { handle: 'two' }, { handle: 'three' }] } } }) : null), put: async (p, x) => { saved[p] = JSON.parse(x); } });
+  // Three hours pass during the third page: longer than a whole read may take awake.
+  const wait = async (ms) => { t += naps ? 3 * 3600e3 : ms; naps = 0; };
+  reader = createReader(api, { now: () => t, random: () => 0, wait, keys: { get: async () => ({ repo: 'a/b', key: 'k' }) }, gh });
+  assert.equal(await reader.start(), 'started');
+  for (let i = 0; i < 5000 && kv.reading !== null; i++) await new Promise((r) => setImmediate(r));
+  assert.deepEqual(visited, ['home', 'one', 'one/with_replies', 'one/with_replies', 'two', 'two/with_replies', 'three', 'three/with_replies']);
+  assert.ok(saved['scans/latest.json'].accounts.every((a) => a.error !== 'not-reached'));
 });

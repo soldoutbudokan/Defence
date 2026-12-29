@@ -27,7 +27,7 @@ EX(worlds) int worlds_(int deals, int samples) { tune.worlds = deals; thinkWorld
 EX(more) int more_(int n) { return thinkMore(n); }
 EX(best) int best_() { // the choice; every option considered goes to io, its worth in points to reals
   io[0] = alive; io[1] = ncand; io[2] = done;
-  for (int i = 0; i < ncand; i++) { io[3 + i] = cand[i]; reals[i] = i < alive ? ((float)tot[i] + mixK * prior[i]) / (done + mixK) : prior[i]; }
+  for (int i = 0; i < ncand; i++) { io[3 + i] = cand[i]; reals[i] = i < alive ? worthOf(i) : prior[i]; }
   int b = thinkBest();
   if (wide && done > 1) { // how far each option trails the best one, and how sure that is
     int j = 0; while (cand[j] != b) j++;

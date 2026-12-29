@@ -2,7 +2,8 @@
 //
 // Gestures on a feed card: up = next, right = alpha, left = slop, two taps =
 // alpha, down = back to the last one. On a drill card only up and down do
-// anything. Up and down page the deck: the next card is attached to the bottom
+// anything. Going back never changes a rating by itself; it opens the cards
+// already passed, on this device or another. Up and down page the deck: the next card is attached to the bottom
 // edge of this one and both follow the finger. Sideways throws the card off,
 // and the next is waiting behind it.
 
@@ -16,6 +17,7 @@ import { FeedCard } from './feedcard.js';
 import { PostCard } from './postcard.js';
 import { DigestCard } from './digest.js';
 import { EndCard } from './endcard.js';
+import { HistoryList, RewoundBar } from './history.js';
 import { SrsDrill } from '../drills/srs.js';
 import { FrenchDrill } from '../drills/french.js';
 import { CountDrill } from '../drills/count.js';
@@ -56,17 +58,25 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
   const g = useRef({}).current;                     // gesture state
   const hist = useRef(keep.current?.hist || []);
   // Another tab takes the deck's place on screen. Coming back finds the same card.
-  keep.current = { queue, index, marks, hist: hist.current };
+  // Rewound: which passed card is up, in a list fixed when the rewind began. Null when live.
+  const [back, setBack] = useState(() => keep.current?.back || null);
+  const [listing, setListing] = useState(false);
+  keep.current = { queue, index, marks, hist: hist.current, back };
 
   const slots = queue.slots;
-  const top = slots[index];
-  const under = slots[index + 1];
+  const pastSlot = (c) => ({ type: 'feed', key: 'past:' + c.id, card: c, past: true });
+  const top = back ? pastSlot(back.list[back.n]) : slots[index];
+  const under = back ? (back.n ? pastSlot(back.list[back.n - 1]) : slots[index]) : slots[index + 1];
   const looks = useMemo(() => dress(slots.filter((s) => s.type === 'feed').map((s) => s.card)), [queue]);
-  const atEnd = index >= slots.length;
+  const pastLooks = useMemo(() => (back ? dress(back.list) : null), [back?.list]);
+  const atEnd = !back && index >= slots.length;
+  // What going back would show: an exercise just skipped, or the last card passed.
+  const before = !back && index > 0 && marks[slots[index - 1].key] === 'skip' && !['feed', 'digest'].includes(slots[index - 1].type) ? slots[index - 1] : null;
+  const older = back ? back.n + 1 < back.list.length : !!before || model.ratings().length > 0;
 
   // On the end card, fresh cards may arrive (or a new window may open).
   const fresh = atEnd ? model.currentDeck() : null;
-  const reload = () => { g.committed = null; setQueue(model.currentDeck()); setIndex(0); setMarks({}); hist.current = []; };
+  const reload = () => { g.committed = null; setQueue(model.currentDeck()); setIndex(0); setMarks({}); hist.current = []; setBack(null); };
 
   // After a card leaves, the next is promoted and carries on from wherever it
   // had got to. It is live from the first frame, so the next swipe never waits
@@ -88,7 +98,7 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
     } else {
       t.animate([{ transform: `scale(${f.s})`, borderRadius: '28px' }, { transform: 'none', borderRadius: '28px' }], { duration: 340, easing: SPRING });
     }
-  }, [index, queue]);
+  }, [index, queue, back]);
 
   const topEl = () => stage.current?.querySelector('.slot.top');
   const underEl = () => stage.current?.querySelector('.slot.under');
@@ -108,11 +118,11 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
       if (u) u.style.transform = `scale(${(0.92 + 0.06 * p).toFixed(4)})`;
       if (isFeed && (p >= 1) !== !!g.armed) { g.armed = p >= 1; if (g.armed) { sfx.arm(); buzz(6); } el.classList.toggle('armed', g.armed); }
     } else if (axis === 'y') {
-      const back = dy > 0;
+      const down = dy > 0;
       // Downwards there is only ever a peek: enough to feel that it gives.
-      y = back ? dy * (index > 0 ? 0.42 : 0.2) : dy;
+      y = down ? dy * (older ? 0.42 : 0.2) : dy;
       p = Math.min(1, Math.abs(dy) / 130);
-      dir = back ? 'back' : 'skip';
+      dir = down ? 'back' : 'skip';
       el.style.setProperty('--lag', (y / h).toFixed(4));
       if (u) { u.style.transform = `translate3d(0, ${h + y}px, 0)`; u.style.setProperty('--lag', ((h + y) / h).toFixed(4)); }
     }
@@ -174,14 +184,16 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
     g.from = quick ? null : page ? { y: h + here.y, ms } : { s: u?.style.transform ? placeOf(u).s : 0.92 };
     el.classList.remove('armed'); g.armed = false;
     advance(dir, finished);
-    setIndex(index + 1);
+    if (back) setBack(back.n && !g.now ? { ...back, n: back.n - 1 } : null); else setIndex(index + 1);
   }
 
-  // Back to the card before. A card that was only passed over is unmarked; one
-  // you rated keeps its rating until you say Undo.
+  // Back one card. An exercise just skipped is taken up again; otherwise the
+  // cards passed before this one, however long ago and on whichever device.
   function goBack() {
-    const s = slots[index - 1];
-    if (!s || s.type !== 'feed' || marks[s.key] !== 'skip') return false;
+    const list = back ? back.list : before ? null : model.passed().filter((p) => p.card).map((p) => p.card);
+    const n = back ? back.n + 1 : 0;
+    if (!before && !list[n]) return false;
+    clearTimeout(g.later?.t); g.later = null;
     const el = topEl(), h = stage.current.offsetHeight, here = placeOf(el).y;
     const ghost = el.cloneNode(true);
     ghost.classList.remove('top'); ghost.classList.add('ghost'); ghost.inert = true; ghost.setAttribute('aria-hidden', 'true');
@@ -189,13 +201,36 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
     const a = ghost.animate([{ transform: `translate3d(0, ${here}px, 0)` }, { transform: `translate3d(0, ${h}px, 0)` }], { duration: 380, easing: PAGE, fill: 'forwards' });
     a.onfinish = a.oncancel = () => ghost.remove();
     g.from = { y: here - h, ms: 380 };
-    hist.current.pop();
-    undo(s, false); sfx.skip();
+    g.committed = null; sfx.skip();
+    if (before) unskip(before); else setBack({ list, n });
     return true;
+  }
+
+  // From the list: straight to that card. And straight back to the present.
+  function openPassed(id) {
+    const list = model.passed().filter((p) => p.card).map((p) => p.card), n = list.findIndex((c) => c.id === id);
+    setListing(false); g.committed = null;
+    if (n >= 0) setBack({ list, n });
+  }
+  function toNow() { g.committed = null; g.now = true; commit('skip'); g.now = false; }
+  function unskip(slot) {
+    if (!slot.again) model.unmarkDrill(slot.type);
+    setQueue((q) => ({ ...q, slots: q.slots.filter((s) => s.again !== slot.key) }));
+    reopen(slot);
   }
 
   function advance(dir, finished) {
     const slot = top;
+    if (slot.past) {
+      const ch = dir === 'alpha' || dir === 'slop' ? model.rerate(slot.card, dir) : null;
+      g.popped = false;
+      if (!ch) { sfx.skip(); return; }
+      const show = (r) => setMarks((m) => (m['feed:' + slot.card.id] ? { ...m, ['feed:' + slot.card.id]: r } : m));
+      show(dir); sfx[dir](); buzz(dir === 'alpha' ? [10, 30, 14] : 8);
+      if (ch.ev) onStreak?.(ch.ev);
+      onToast?.({ text: dir === 'alpha' ? 'Changed to alpha' : 'Changed to slop', kind: dir, undo: () => { model.rerate(slot.card, ch.was); show(ch.was); } });
+      return;
+    }
     if (slot.type === 'feed') {
       const r = dir === 'alpha' ? 'alpha' : dir === 'slop' ? 'slop' : 'skip';
       const at = stage.current.querySelector('.ghosts > :last-child .stamp.alpha i')?.getBoundingClientRect();
@@ -220,13 +255,9 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
       if (!finished) {
         // It comes back once at the end of this round, and after that in the
         // next one, so skipping never makes the deck endless.
-        const back = !slot.again && index + 1 < slots.length ? { ...slot, key: slot.key + ':again', again: slot.key } : null;
-        if (back) setQueue((q) => ({ ...q, slots: [...q.slots, back] }));
-        onToast?.({ text: back ? 'Skipped. It’s back at the end' : 'Skipped until the next round', undo: () => {
-          if (!slot.again) model.unmarkDrill(slot.type);
-          if (back) setQueue((q) => ({ ...q, slots: q.slots.filter((s) => s.key !== back.key) }));
-          reopen(slot);
-        } });
+        const later = !slot.again && index + 1 < slots.length ? { ...slot, key: slot.key + ':again', again: slot.key } : null;
+        if (later) setQueue((q) => ({ ...q, slots: [...q.slots, later] }));
+        onToast?.({ text: later ? 'Skipped. It’s back at the end' : 'Skipped until the next round', undo: () => unskip(slot) });
       }
       setMarks((m) => ({ ...m, [slot.key]: finished ? 'done' : 'skip' }));
       sfx.skip();
@@ -243,6 +274,7 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
   function reopen(slot) {
     setMarks((m) => { const n = { ...m }; delete n[slot.key]; return n; });
     g.committed = null;
+    setBack(null);
     setIndex(slots.indexOf(slot));
   }
 
@@ -355,19 +387,20 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
   // Layout effect: re-bound before the browser handles the next key.
   useLayoutEffect(() => {
     function key(e) {
-      if (paused || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (paused || listing || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.target.closest?.('input, textarea, select')) return;
-      if (atEnd) return;
       const k = e.key;
+      if (k === 'ArrowUp' || k === 'k') { e.preventDefault(); goBack(); return; }
+      if (atEnd) return;
       // Enter and Space belong to whatever button or link has the focus.
       if ((k === 'Enter' || k === ' ') && e.target.closest?.('button, a, [role="button"]')) return;
       if (top.type === 'feed') {
         if (k === 'ArrowRight' || k === 'l' || k === 'a') { e.preventDefault(); commit('alpha'); }
         else if (k === 'ArrowLeft' || k === 'h' || k === 's') { e.preventDefault(); commit('slop'); }
-        else if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'j' || k === ' ') { e.preventDefault(); commit('skip'); }
+        else if (k === 'ArrowDown' || k === 'j' || k === ' ') { e.preventDefault(); commit('skip'); }
         else if (k === 'o' || k === 'Enter') { stage.current?.querySelector('.slot.top a.source')?.click(); }
-      } else if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); commit('skip'); }
-      if (k === 'z' && hist.current.length && index > 0) { const s = hist.current.pop(); if (s === slots[index - 1]) undo(s); }
+      } else if (k === 'ArrowDown') { e.preventDefault(); commit('skip'); }
+      if (k === 'z' && !back && hist.current.length && index > 0) { const s = hist.current.pop(); if (s === slots[index - 1]) undo(s); }
     }
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -375,24 +408,26 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
 
 
   return html`
-    <div class="deck">
+    <div class=${cx('deck', back && 'is-back')}>
+      ${back ? html`<${RewoundBar} card=${top.card} n=${back.n + 1} onList=${() => setListing(true)} onNow=${toNow} />` : null}
       <div class="segments" aria-label=${`Card ${Math.min(index + 1, slots.length)} of ${slots.length}`}>
         ${slots.map((s, i) => html`<div key=${s.key} class=${cx('seg', s.type !== 'feed' && s.type !== 'digest' && 'drill', i < index && 'past', i === index && 'now', marks[s.key])}><i></i></div>`)}
       </div>
       <div class="stage" ref=${stage} onPointerDown=${down} onMouseDown=${(e) => { if (g.active && !e.target.closest('button, a')) e.preventDefault(); }} onPointerMove=${move} onPointerUp=${up} onPointerCancel=${cancel}>
         ${atEnd
-          ? html`<div class="slot top" key="end"><div class="paper"><${EndCard} trail=${slots.filter((s) => s.type !== 'digest' && !slots.some((t) => t.again === s.key)).map((s) => ({ type: s.type, mark: marks[s.key] }))} fresh=${fresh} onReload=${reload} played=${slots.length} held=${queue.held} goto=${goto} /></div></div>`
+          ? html`<div class="slot top" key="end"><div class="paper"><${EndCard} trail=${slots.filter((s) => s.type !== 'digest' && !slots.some((t) => t.again === s.key)).map((s) => ({ type: s.type, mark: marks[s.key] }))} fresh=${fresh} onBack=${older ? goBack : null} onList=${() => setListing(true)} onReload=${reload} played=${slots.length} held=${queue.held} goto=${goto} /></div></div>`
           : [top, under].filter(Boolean).map((s, i) => html`
             <div class=${cx('slot', i === 0 ? 'top' : 'under')} key=${s.key} style=${{ zIndex: 2 - i }}>
               <div class="paper">
                 ${s.type === 'feed'
-                  ? html`<${s.card.post ? PostCard : FeedCard} card=${s.card} look=${looks.get(s.card.id)} onRate=${(r) => commit(r)} onOpen=${() => { g.opened = { ...(g.opened || {}), [s.card.id]: 1 }; model.noteOpened(); }} />`
+                  ? html`<${s.card.post ? PostCard : FeedCard} card=${s.card} look=${(s.past ? pastLooks : looks)?.get(s.card.id)} mark=${s.past ? model.ratings().find((r) => r.id === s.card.id)?.r : null} onBack=${older ? goBack : null} onRate=${(r) => commit(r)} onOpen=${() => { g.opened = { ...(g.opened || {}), [s.card.id]: 1 }; model.noteOpened(); }} />`
                   : html`<${DRILLS[s.type]} slot=${s} active=${i === 0 && !paused} next=${() => commit('skip', 0, true)} skip=${() => commit('skip')} />`}
               </div>
             </div>`)}
         ${!atEnd && !under && html`<div class="slot under" key="end-peek" style=${{ zIndex: 1 }}><div class="paper blank"><${Shield} still /></div></div>`}
         <div class="ghosts" key="ghosts" ref=${ghosts}></div>
       </div>
-      ${!atEnd && html`<div class="pager"><button onClick=${goBack} disabled=${!(index > 0 && marks[slots[index - 1].key] === 'skip')} aria-label="Previous card"><${I.next} /></button><button onClick=${() => commit('skip')} aria-label="Next card"><${I.prev} /></button></div>`}
+      ${!atEnd && html`<div class="pager"><button onClick=${goBack} disabled=${!older} aria-label="Previous card"><${I.next} /></button><button onClick=${() => commit('skip')} aria-label="Next card"><${I.prev} /></button></div>`}
+      ${listing ? html`<${HistoryList} onOpen=${openPassed} onClose=${() => setListing(false)} />` : null}
     </div>`;
 }

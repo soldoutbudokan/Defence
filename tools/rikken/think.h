@@ -16,7 +16,7 @@ struct View {
   int partner;                           // -1 unless I may know
   u64 faceUp;                            // an open misere hand, once shown (what it holds now)
 };
-struct Tune { float tBid = 1.2f, eBid = .08f, tPlay = .35f, ePlay = .06f; int worlds = 160, chain = 10, burn = 120; bool usePlay = true, allBids = true; float cut = 3; };
+struct Tune { float tBid = 1.2f, eBid = .08f, tPlay = 1.f, ePlay = .2f; int worlds = 160, chain = 10, burn = 120; bool usePlay = true, allBids = true; float mix[3] = {600, 200, 30}, z[3] = {5, 5, 3}; };
 static TLS Tune tune;
 #ifdef TLS_PTR
 static TLS const Brain* Wp;
@@ -199,6 +199,10 @@ static int thinkStart(int k) {
   for (int i = 0; i < ncand; i++) { tot[i] = 0; prior[i] = q[i] * PTS; } alive = keep; done = 0; nworld = 0; ndraw = 0;
   return alive;
 }
+// The network's own opinion counts as tune.mix playouts, until the playouts plainly disagree
+// with it: then it is a hand unlike those it learned from, and the playouts win. Bids lean on the
+// network hardest: matches showed that playouts alone bid a little worse than it does.
+static float worthOf(int i) { float n = (float)done, p = prior[i]; if (n < 1) return p; float d = (float)tot[i] / n - p, t = tune.z[kind], z = d * d * n / (64 * t * t), m = tune.mix[kind] / (1 + z * z); return p + d * n / (n + m); }
 static int nplan;
 static void thinkWorlds(int samples) { nplan = samples; imagine(V, tune.worlds); resample(samples); }
 // Plays out up to n more worlds; false once finished.
@@ -206,12 +210,11 @@ static bool thinkMore(int n) {
   while (n-- > 0 && done < ndraw && alive > 1) {
     const u64* d = world[drawn[done]]; for (int i = 0; i < alive; i++) { float x = tryIn(d, cand[i]); tot[i] += x; if (wide) got[i][done] = x; } done++;
     if (!wide && (done == ndraw / 6 || done == ndraw / 3 || done == ndraw * 2 / 3)) { // look harder only at what is still in the running
-      auto v = [](int i) { return tot[i] + tune.cut * prior[i]; };
-      for (int i = 1; i < alive; i++) for (int j = i; j > 0 && v(j) > v(j - 1); j--) { double t = tot[j]; tot[j] = tot[j - 1]; tot[j - 1] = t; int c = cand[j]; cand[j] = cand[j - 1]; cand[j - 1] = c; float p = prior[j]; prior[j] = prior[j - 1]; prior[j - 1] = p; }
+      float w[64]; for (int i = 0; i < alive; i++) w[i] = worthOf(i);
+      for (int i = 1; i < alive; i++) for (int j = i; j > 0 && w[j] > w[j - 1]; j--) { double t = tot[j]; tot[j] = tot[j - 1]; tot[j - 1] = t; int c = cand[j]; cand[j] = cand[j - 1]; cand[j - 1] = c; float p = prior[j]; prior[j] = prior[j - 1]; prior[j - 1] = p; p = w[j]; w[j] = w[j - 1]; w[j - 1] = p; }
       int most = done == ndraw / 6 ? 5 : done == ndraw / 3 ? 3 : 2; if (alive > most) alive = most;
     }
   }
   return done < ndraw && alive > 1;
 }
-static float mixK = 12; // the network's own opinion counts as this many playouts
-static int thinkBest() { int b = 0; float bv = -1e30f; for (int i = 0; i < alive; i++) { float v = ((float)tot[i] + mixK * prior[i]) / (done + mixK); if (v > bv) { bv = v; b = i; } } return cand[b]; }
+static int thinkBest() { int b = 0; float bv = -1e30f; for (int i = 0; i < alive; i++) { float v = worthOf(i); if (v > bv) { bv = v; b = i; } } return cand[b]; }
