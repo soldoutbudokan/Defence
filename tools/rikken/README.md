@@ -26,4 +26,7 @@ the open hand in open misère. `tests/unit/rikken.test.mjs` checks that hidden c
     ./mkwasm.sh                               # after a change to rikken.h, think.h or wasm.cpp
     OLD=/path/to/RikkenGame ./match.sh 20 4 ../../app/rikken/brain.bin 60 750   # against the old "hardest"
 
+    ./regret new.bin 300 4 1 n=0 n=60 n=200    # points lost per choice against a much deeper look
+    node log.mjs 300 1 ../../app/rikken/brain.bin 0 1 > old.log && ./posterior new.bin old.log 9 up=1 up=0   # how well it guesses hidden cards
+
 Every match plays each deal twice with the seats swapped, so card luck largely cancels.
