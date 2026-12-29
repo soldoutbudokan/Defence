@@ -20,4 +20,6 @@ if (document.documentElement.dataset.site && 'serviceWorker' in navigator) {
     else navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {});
   });
   navigator.serviceWorker.register('sw.js').catch(() => {});
+  // The French clips are saved for offline use once the app has settled.
+  navigator.serviceWorker.ready.then((r) => setTimeout(() => { if (!navigator.connection?.saveData) r.active?.postMessage('voice'); }, 8000)).catch(() => {});
 }

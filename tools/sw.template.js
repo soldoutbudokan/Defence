@@ -3,6 +3,10 @@
 // requests to GitHub's API go straight through and are never stored.
 const VERSION = '__VERSION__';
 const FILES = __FILES__;
+// French clips are several megabytes and never change under the same name, so they
+// live in a store of their own that outlasts releases and fills in the background.
+const VOICE = 'voice-1';
+const CLIPS = __VOICE__;
 
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
@@ -17,10 +21,35 @@ self.addEventListener('activate', (e) => {
     await self.clients.claim();
   })());
 });
+let filling = null;
+async function fillVoice() {
+  const c = await caches.open(VOICE);
+  const at = (f) => new URL(f, self.registration.scope).href;
+  const want = new Set(CLIPS.map(at));
+  const have = new Set();
+  for (const r of await c.keys()) if (want.has(r.url)) have.add(r.url); else await c.delete(r);
+  const todo = [...want].filter((u) => !have.has(u));
+  for (let i = 0; i < todo.length; i += 8) {
+    await Promise.all(todo.slice(i, i + 8).map(async (u) => { const r = await fetch(u); if (r.ok) await c.put(u, r); }));
+  }
+}
+self.addEventListener('message', (e) => {
+  if (e.data !== 'voice') return;
+  filling = filling || fillVoice().catch(() => {}).finally(() => { filling = null; });
+  e.waitUntil(filling);
+});
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin || !u.href.startsWith(self.registration.scope)) return;
   e.respondWith((async () => {
+    if (CLIPS.some((f) => u.pathname.endsWith('/' + f))) {
+      const v = await caches.open(VOICE);
+      const had = await v.match(u.href);
+      if (had) return had;
+      const r = await fetch(u.href);
+      if (r.ok) await v.put(u.href, r.clone());
+      return r;
+    }
     const c = await caches.open(VERSION);
     const hit = await c.match(e.request.mode === 'navigate' ? './' : e.request, { ignoreSearch: true });
     return hit || fetch(e.request);

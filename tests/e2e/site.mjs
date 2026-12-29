@@ -2,6 +2,7 @@
 // security policy and offline copy, against an in-memory GitHub. Run: npm run e2e:site
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import { fakeGitHub, TOKEN } from '../lib/fake-github.mjs';
 import * as H from './helpers.mjs';
 
@@ -55,6 +56,39 @@ test('loads under the policy, asks nothing of other sites, and opens offline', a
   await ctx.setOffline(true);
   await page.reload();
   await page.locator('.frame').waitFor();
+  assert.deepEqual(outside, []); assert.deepEqual(errors, []);
+});
+
+test('French is spoken from recordings, online and off, and nothing plays the browser voice', async (b) => {
+  const { ctx, page, errors, outside } = await open(b);
+  const spy = () => {
+    window.__heard = [];
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () { const el = this; if (!el.spied) { el.spied = true; el.addEventListener('ended', () => { if (el.duration > 0.3) window.__heard.push({ secs: el.duration, rate: el.playbackRate }); }); } return play.call(this); };
+    if (window.speechSynthesis) window.speechSynthesis.speak = () => window.__heard.push('browser voice');
+  };
+  await ctx.addInitScript(spy);
+  await page.reload();
+  await page.getByRole('button', { name: 'Use defaults' }).click();
+  await page.locator('.frame').waitFor();
+  const listen = async () => {
+    await page.getByRole('button', { name: 'Train', exact: true }).first().click();
+    await page.locator('.train-tile, .node-row', { hasText: 'Listening' }).first().click();
+    await page.locator('.speak').waitFor();
+    await until(() => page.evaluate(() => window.__heard.length > 0), 'the sentence plays by itself', 15000);
+    await page.getByRole('button', { name: 'Slower' }).click();
+    await until(() => page.evaluate(() => window.__heard.length > 1), 'the slower one plays', 15000);
+    const [a, z] = await page.evaluate(() => window.__heard);
+    assert.ok(a.secs > 0.5 && a.rate === 1 && z.secs === a.secs && z.rate === 0.75, JSON.stringify([a, z]));
+    assert.equal(await page.locator('.board .note').count(), 0);
+  };
+  await listen();
+  const clips = readdirSync('dist/audio/fr').length;
+  await until(() => page.evaluate(async (n) => (await (await caches.open('voice-1')).keys()).length === n, clips), 'all clips are saved', 45000);
+  await ctx.setOffline(true);
+  await page.reload();
+  await page.locator('.frame').waitFor();
+  await listen();
   assert.deepEqual(outside, []); assert.deepEqual(errors, []);
 });
 

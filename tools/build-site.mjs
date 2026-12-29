@@ -12,7 +12,7 @@ const root = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 const out = resolve(process.argv[2] || join(root, 'dist'));
 if (out === resolve(root) || resolve(root).startsWith(out + sep)) throw new Error('refusing to build over the source');
 
-export const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'";
+export const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self' blob:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'";
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
@@ -31,8 +31,9 @@ const files = readdirSync(out, { recursive: true, withFileTypes: true }).filter(
 const hash = createHash('sha256');
 for (const f of files) hash.update(f + '\0').update(readFileSync(join(out, f)));
 const version = 'defence-' + hash.digest('hex').slice(0, 12);
-const list = ['./', ...files.filter((f) => f !== 'index.html' && !f.endsWith('.txt'))];
+const isVoice = (f) => f.startsWith('audio/');
+const list = ['./', ...files.filter((f) => f !== 'index.html' && !f.endsWith('.txt') && !isVoice(f))];
 writeFileSync(join(out, 'sw.js'), readFileSync(join(root, 'tools/sw.template.js'), 'utf8')
-  .replace("'__VERSION__'", JSON.stringify(version)).replace('__FILES__', JSON.stringify(list)));
+  .replace("'__VERSION__'", JSON.stringify(version)).replace('__FILES__', JSON.stringify(list)).replace('__VOICE__', JSON.stringify(files.filter((f) => isVoice(f) && f.endsWith('.mp3')))));
 writeFileSync(join(out, '.nojekyll'), '');
 console.log(`${version}: ${files.length} files in ${relative(process.cwd(), out) || out}`);

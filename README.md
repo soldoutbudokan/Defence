@@ -31,6 +31,7 @@ extension/   browser extension that redirects X's feeds
 pipeline/    scripts the feed agent runs: harvest, validate, schedule; the X reader
 agent/       the feed agent's instructions
 docs/        setup guides
+tools/voice/ makes the French recordings (see its README)
 tests/       unit tests (node --test) and browser tests (Playwright)
 ```
 

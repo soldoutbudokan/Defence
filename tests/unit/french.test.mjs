@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { PRESS, SOURCES } from '../../app/js/data/press.js';
 import { SENTENCES, VOCAB } from '../../app/js/data/french.js';
 import {
   LEVELS, levelFromSkill, normalize, stripAccents, checkTyped, tokenize,
@@ -305,6 +306,7 @@ test('makeExercise is deterministic under a seed', () => {
       assert.deepEqual(a, b, `${kind}@${skill}`);
     }
   }
+  assert.deepEqual(makeExercise('press', 4, mulberry32(42)), makeExercise('press', 4, mulberry32(42)));
   assert.deepEqual(pickBurst(6, mulberry32(7)), pickBurst(6, mulberry32(7)));
   assert.throws(() => makeExercise('nope', 3, mulberry32(1)));
 });
@@ -421,7 +423,7 @@ test('pickBurst shape', () => {
     const burst = pickBurst(skill, rng, { avoid });
     assert.equal(burst.length, 3);
     assert.equal(burst[0].kind, 'listen');
-    assert.ok(['recall', 'vocab'].includes(burst[1].kind));
+    assert.ok(['recall', 'vocab', 'press'].includes(burst[1].kind));
     assert.equal(burst[2].kind, 'build');
     const ids = burst.map((e) => e.item.id);
     assert.equal(new Set(ids).size, 3, 'no repeated item in a burst');
@@ -431,12 +433,12 @@ test('pickBurst shape', () => {
     const top = rank(levelFromSkill(skill));
     assert.equal(rank(burst[2].item.level), top);
     assert.ok(rank(burst[0].item.level) >= top - 1 && rank(burst[0].item.level) <= top);
-    assert.ok(rank(burst[1].item.level) >= top - 1 && rank(burst[1].item.level) <= top);
+    assert.ok(rank(burst[1].item.level) >= top - 1 && rank(burst[1].item.level) <= (burst[1].kind === 'press' ? Math.max(top, 1) : top));
   }
   const kinds = new Set();
   const r2 = mulberry32(3);
   for (let i = 0; i < 50; i++) kinds.add(pickBurst(5, r2)[1].kind);
-  assert.deepEqual([...kinds].sort(), ['recall', 'vocab']);
+  assert.deepEqual([...kinds].sort(), ['press', 'recall', 'vocab']);
 });
 
 // ───────────────── typed answers: correct French is accepted ─────────────────
@@ -796,5 +798,35 @@ test('a burst asks each kind at its own level', () => {
   for (let i = 0; i < 60; i++) {
     const b = pickBurst(5, rng, { skills: { listen: 9, build: 1 } });
     assert.equal(b[0].item.level, 'B2'); assert.equal(b[2].item.level, 'A1');
+  }
+});
+
+// ───────────────── sentences from articles ─────────────────
+test('article sentences: one gap, four different options, a source to open', () => {
+  const ids = new Set();
+  for (const it of PRESS) {
+    assert.ok(!ids.has(it.id)); ids.add(it.id);
+    assert.equal(it.before + it.gap + it.after, it.fr);
+    assert.match(it.fr, /^\p{Lu}.*[.?!]$/u, it.fr);
+    assert.ok(!/[\[\]\u2019]/.test(it.fr), it.fr);
+    assert.ok(it.en && it.focus && ['A2', 'B1', 'B2'].includes(it.level), it.id);
+    assert.equal(it.wrong.length, 3, it.id);
+    assert.equal(new Set([it.gap, ...it.wrong].map(normalize)).size, 4, it.id);
+    // The gap is a whole word.
+    assert.ok(/(^|[ '])$/.test(it.before) && /^[ ,.]/.test(it.after), it.id);
+    const src = SOURCES[it.src];
+    assert.ok(src.title && src.by && /^https:\/\/fr\.globalvoices\.org\/\d{4}\/\d\d\/\d\d\/\d+\/$/.test(src.url), it.src);
+  }
+});
+
+test('article exercise: only the word the article uses is right', () => {
+  const rng = mulberry32(9);
+  const want = (s) => (s < 5 ? 'A2' : s < 7.5 ? 'B1' : 'B2');
+  for (let i = 0; i < 300; i++) {
+    const skill = 1 + (i % 10);
+    const ex = makeExercise('press', skill, rng);
+    assert.equal(ex.item.level, want(skill));
+    assert.deepEqual(ex.options.filter((o) => checkExercise(ex, o).ok), [ex.item.gap]);
+    assert.equal(ex.source, SOURCES[ex.item.src]);
   }
 });
