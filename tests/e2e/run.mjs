@@ -548,6 +548,31 @@ test('article sentence: right and wrong answers are marked, with the source to o
   }
 });
 
+test('French tiles: another right sentence passes, a wrong word is named', async (b) => {
+  const { SENTENCES } = await import('../../app/js/data/french.js');
+  const only = (id) => ({ 'state/progress': { seenFr: SENTENCES.filter((x) => x.level === 'A1' && x.id !== id).map((x) => x.id), weakFr: {}, skills: {}, _u: 1 } });
+  const flat = (x) => x.replace(/\u2019/g, "'");
+  for (const [id, tiles, want, says, not] of [
+    ['a1-025', ["j'aime", 'ce', 'restaurant'], 'ok', /Correct\.\+\d+J'aime ce restaurant\.[^]*Or: J'aime bien ce restaurant\./, /is missing/],
+    ['a1-025', ["j'aime", 'cette', 'restaurant'], 'no', /Correct answer:J'aime ce restaurant\.[^]*“cette” is the feminine form\. Here it's “ce”\./, /aimer bien|also right/],
+    ['a1-025', ['restaurant', "j'aime", 'ce'], 'no', /also right/, /feminine/],
+    ['a1-061', ['le', 'magasin', 'fermé', 'à', 'six', 'heures'], 'no', /“ferme”, not “fermé”/, /Right\./],
+  ]) {
+    const { page, ctx, errors } = await train(b, 'Build', only(id));
+    for (const t of tiles) await page.locator('.pad .tile:not(.ghosted)').filter({ hasText: new RegExp('^' + t.replace("'", '.') + '$') }).first().click();
+    await page.getByRole('button', { name: /^Check/ }).click();
+    assert.equal(await verdict(page), want, tiles.join(' '));
+    const text = flat(await page.locator('.verdict').textContent());
+    assert.match(text, says); assert.doesNotMatch(text, not);
+    await new Promise((r) => setTimeout(r, 450));
+    if (process.env.SHOT) await page.screenshot({ path: `/tmp/w/tiles-${want}-${id}.png` });
+    const box = await page.locator('.verdict').boundingBox();
+    assert.ok(box.y >= 0 && box.y + box.height <= page.viewportSize().height + 1, 'the verdict is on the screen');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('deck countdown: the right count passes inside the time and fails over it', async (b) => {
   for (const [perCard, want] of [[400, 'ok'], [1600, 'no']]) {
     const { page, ctx } = await train(b, 'Deck countdown');

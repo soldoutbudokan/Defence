@@ -5,7 +5,7 @@ import { PRESS, SOURCES } from '../../app/js/data/press.js';
 import { SENTENCES, VOCAB } from '../../app/js/data/french.js';
 import {
   LEVELS, levelFromSkill, normalize, stripAccents, checkTyped, tokenize,
-  checkBuilt, makeExercise, nearSentences, pickBurst, checkExercise, editDistance,
+  checkBuilt, gradeBuilt, explainSlip, DICTATION_FROM, makeExercise, nearSentences, pickBurst, checkExercise, editDistance,
   nearMiss, numberToFrench, vocabOptions, vocabConflict, glossWords,
 } from '../../app/js/core/french.js';
 import { mulberry32 } from '../../app/js/core/rng.js';
@@ -91,7 +91,9 @@ test('no distract tile can be swapped in to make another accepted answer', () =>
       for (let i = 0; i < toks.length; i++) {
         const swapped = toks.slice();
         swapped[i] = d;
-        assert.ok(!checkBuilt(swapped, it), `${it.id}: "${d}" at ${i}`);
+        // Except one that differs only by an accent that does not change the word (a / à).
+        const r = gradeBuilt(swapped, it);
+        if (r.ok) assert.ok(r.accentOnly && stripAccents(normalize(d)) === stripAccents(normalize(toks[i])), `${it.id}: "${d}" at ${i}`);
       }
     }
   }
@@ -318,13 +320,15 @@ test('makeExercise shapes, options and levels', () => {
     const skill = SKILLS[i % SKILLS.length];
     const ex = makeExercise(kind, skill, rng);
     assert.equal(ex.kind, kind);
-    assert.equal(ex.item.level, levelFromSkill(skill), `${kind}@${skill}`);
+    // Typing from sound alone starts over with easier sentences.
+    const dictation = kind === 'listen' && skill >= DICTATION_FROM;
+    assert.equal(ex.item.level, levelFromSkill(dictation ? skill - 3 : skill), `${kind}@${skill}`);
     // Plain data only.
     assert.deepEqual(JSON.parse(JSON.stringify(ex)), ex);
 
     if (kind === 'listen' || kind === 'recall') {
       assert.equal(ex.answer, ex.item.fr);
-      assert.equal(ex.mode, skill < 4 ? 'choose' : 'type');
+      assert.equal(ex.mode, skill < (kind === 'listen' ? DICTATION_FROM : 4) ? 'choose' : 'type');
       if (kind === 'listen') assert.equal(ex.say, ex.item.fr);
       else assert.equal(ex.prompt, ex.item.en);
       if (ex.mode === 'choose') {
@@ -432,7 +436,8 @@ test('pickBurst shape', () => {
     // Recognition a band below or at the skill; production at the skill.
     const top = rank(levelFromSkill(skill));
     assert.equal(rank(burst[2].item.level), top);
-    assert.ok(rank(burst[0].item.level) >= top - 1 && rank(burst[0].item.level) <= top);
+    if (burst[0].mode === 'choose') assert.ok(rank(burst[0].item.level) >= top - 1 && rank(burst[0].item.level) <= top);
+    else assert.ok(rank(burst[0].item.level) < top, 'dictation is easier than the rest');
     assert.ok(rank(burst[1].item.level) >= top - 1 && rank(burst[1].item.level) <= (burst[1].kind === 'press' ? Math.max(top, 1) : top));
   }
   const kinds = new Set();
@@ -796,8 +801,8 @@ test('valid ways of saying it that used to be refused', () => {
 test('a burst asks each kind at its own level', () => {
   const rng = mulberry32(5);
   for (let i = 0; i < 60; i++) {
-    const b = pickBurst(5, rng, { skills: { listen: 9, build: 1 } });
-    assert.equal(b[0].item.level, 'B2'); assert.equal(b[2].item.level, 'A1');
+    const b = pickBurst(5, rng, { skills: { listen: 7, build: 1 } });
+    assert.equal(b[0].item.level, 'B1'); assert.equal(b[2].item.level, 'A1');
   }
 });
 
@@ -828,5 +833,60 @@ test('article exercise: only the word the article uses is right', () => {
     assert.equal(ex.item.level, want(skill));
     assert.deepEqual(ex.options.filter((o) => checkExercise(ex, o).ok), [ex.item.gap]);
     assert.equal(ex.source, SOURCES[ex.item.src]);
+  }
+});
+
+// ───────────────── marking is about the French, not the model sentence ─────────────────
+const lay = (id, text) => gradeBuilt(text.split(' '), byId[id]);
+
+test('tiles: another correct sentence is right, a wrong word is not', () => {
+  for (const [id, text] of [['a1-025', "j'aime ce restaurant"], ['a1-025', "j'aime bien ce restaurant"], ['a2-069', "s'il te plaît tu peux parler plus lentement"],
+    ['a2-008', 'avant midi je dois finir ce rapport'], ['a2-003', 'on a mangé samedi soir au restaurant'], ['b1-003', 'je pense pas que ce soit une bonne idée']]) {
+    assert.ok(lay(id, text).ok, `${id} ${text}`);
+  }
+  for (const [id, text] of [['a1-025', "j'aime cette restaurant"], ['a1-025', "j'aime cet restaurant"], ['a1-053', 'elle est un chat noir'], ['a1-012', "j'habite en Montréal"], ['a1-025', '']]) {
+    assert.equal(lay(id, text).ok, false, `${id} ${text}`);
+  }
+  // The correction is the accepted sentence nearest to theirs, and one the tiles can make.
+  assert.equal(lay('a1-025', "j'aime cette restaurant").best, "J'aime ce restaurant.");
+  assert.equal(lay('a1-025', "j'aime bien cette restaurant").best, "J'aime bien ce restaurant.");
+});
+
+test('accents are forgiven unless they make another word', () => {
+  for (const [id, text] of [['a2-003', 'on à mangé au restaurant samedi soir'], ['a2-051', 'tu sais ou il habite']]) {
+    const r = lay(id, text);
+    assert.ok(r.ok && r.accentOnly, `${id} ${text}`);
+  }
+  // é on the end is a syllable, and another form of the verb.
+  assert.equal(lay('a1-061', 'le magasin fermé à six heures').ok, false);
+  assert.equal(lay('a1-022', "je suis fatigue aujourd'hui").ok, false, 'the tile was picked over fatigué');
+  assert.equal(typed('a1-061', 'Le magasin fermé à six heures').ok, false);
+  // Typed without accents, or with the wrong one: always fine.
+  for (const [id, text] of [['a1-022', "Je suis fatigue aujourd'hui"], ['a2-003', 'On a mange au restaurant samedi soir'], ['a2-014', 'Je me suis reveillè trop tard ce matin'], ['a2-017', 'Je cherche un appartement prés du métro.']]) {
+    assert.ok(typed(id, text).accentOnly, `${id} ${text}`);
+  }
+});
+
+test('explainSlip names the mistake', () => {
+  const e = (a, b) => explainSlip(a, b);
+  assert.equal(e("j'aime cette restaurant", "J'aime ce restaurant."), '“cette” is the feminine form. Here it’s “ce”.');
+  assert.equal(e('elle a une chat noir', 'Elle a un chat noir.'), '“une” is the feminine form. Here it’s “un”.');
+  assert.equal(e("c'est ma amie", "C'est mon amie."), '“mon”, not “ma”.', 'mon before a vowel says nothing about gender');
+  assert.equal(e('je prend le bus', 'Je prends le bus.'), '“prends”, not “prend”.');
+  assert.equal(e('il y a problème', 'Il y a un problème.'), '“un” is missing.');
+  assert.equal(e('je vais au le travail', 'Je vais au travail.'), '“le” doesn’t belong here.');
+  assert.equal(e('chat un a elle noir', 'Elle a un chat noir.'), 'Right words, wrong order.');
+  assert.equal(e('Je ne sais pas', 'Elle a un chat noir.'), null);
+  assert.equal(e('', 'Elle a un chat noir.'), null);
+});
+
+test('typing what you hear waits for the top band', () => {
+  const rng = mulberry32(4);
+  for (let i = 0; i < 300; i++) {
+    const skill = 1 + (i % 91) / 10;
+    const ex = makeExercise('listen', skill, rng);
+    assert.equal(ex.mode, skill < 7.5 ? 'choose' : 'type', skill);
+    if (ex.mode === 'type') assert.notEqual(ex.item.level, 'B2', 'and starts with shorter sentences');
+    else assert.equal(ex.options.length, 4);
   }
 });

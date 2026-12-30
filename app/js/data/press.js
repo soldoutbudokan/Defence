@@ -27,7 +27,7 @@ function p(level, src, marked, wrong, en, focus) {
 
 // APPEND within each source so ids stay stable.
 export const PRESS = [
-  p('A2', 'gabon', "Mais cette réouverture [a] un prix.", "à / as / ont", "But this reopening comes at a price.", "avoir un prix: to come at a cost; a (has) and à (to, at) sound the same"),
+  p('A2', 'gabon', "Mais cette réouverture [a] un prix.", "avons / as / ont", "But this reopening comes at a price.", "avoir un prix: to come at a cost; a (has) and à (to, at) sound the same"),
   p('B1', 'gabon', "Après plus de huit mois de suspension, les réseaux sociaux sont de [nouveau] accessibles au Gabon.", "nouvelle / nouveaux / neuf", "After more than eight months of suspension, social media is accessible again in Gabon.", "de nouveau = again; it never changes form"),
   p('B1', 'gabon', "La réouverture s'appuie [sur] un nouveau cadre légal.", "de / à / en", "The reopening rests on a new legal framework.", "s'appuyer sur: to rest on, rely on"),
   p('B2', 'gabon', "Mais l'accès ne garantit pas à lui [seul] la liberté.", "seule / seulement / seuls", "But access alone does not guarantee freedom.", "à lui seul = by itself; agrees with l'accès, masculine"),

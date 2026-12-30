@@ -279,6 +279,22 @@ function isTypoOf(a, b) {
   return sfx >= 2;
 }
 
+// Accent slips are ignored, with one exception: é at the end of a word is a
+// syllable of its own, so "je mangé" for "je mange" is another tense, not a slip.
+// Leaving the accent off when typing always passes; a word tile was picked over
+// the right one, so there the missing é counts too (`picked`).
+// Both arguments are hyphen keys that are equal once their accents are gone.
+const SOUNDED_E = /é(?:es|e|s)?$/;
+function changesWord(answer, want, picked = false) {
+  const a = answer.split(' '), b = want.split(' ');
+  return a.some((w, i) => {
+    const v = b[i];
+    if (v === undefined || w === v || v.length < 4) return false;
+    const plain = (x) => /(?:ees|ee|es|e)$/.test(x);
+    return (SOUNDED_E.test(w) && plain(v)) || (picked && SOUNDED_E.test(v) && plain(w));
+  });
+}
+
 /**
  * Check a typed answer against the sentence and its accepted renderings.
  *
@@ -289,9 +305,12 @@ function isTypoOf(a, b) {
  * Accepted with a flag: a missing hyphen (`hyphen`), missing or wrong accents
  * (`accentOnly`), one slip inside a long word (`typo`).
  *
+ * `opts.tiles` is the set of word tiles on offer when the answer was built from
+ * them: no typo is possible then, and the correction shown is one they can make.
+ *
  * @returns {{ok:boolean, exact:boolean, accentOnly:boolean, typo:boolean, hyphen:boolean, best:string}}
  */
-export function checkTyped(input, item) {
+export function checkTyped(input, item, { tiles = null } = {}) {
   const res = (ok, exact, accentOnly, typo, best, hyphen = false) => ({ ok, exact, accentOnly, typo, hyphen, best });
   const reads = readings(input);
   // Of renderings that compare equal, show the one spelled as it was typed.
@@ -306,10 +325,10 @@ export function checkTyped(input, item) {
     for (const c of list) if (usable(r, c) && c.h === h) return res(true, false, false, false, c.text, true);
   }
   for (const r of reads) {
-    const l = stripAccents(hyphenKey(r.k));
-    for (const c of list) if (usable(r, c) && c.loose === l) return res(true, false, true, false, c.text);
+    const h = hyphenKey(r.k), l = stripAccents(h);
+    for (const c of list) if (usable(r, c) && c.loose === l && !changesWord(h, c.h, !!tiles)) return res(true, false, true, false, c.text);
   }
-  for (const r of reads) {
+  if (!tiles) for (const r of reads) {
     const l = stripAccents(hyphenKey(r.k));
     for (const c of list) if (usable(r, c) && isTypoOf(l, c.loose)) return res(true, false, false, true, c.text);
   }
@@ -317,6 +336,7 @@ export function checkTyped(input, item) {
   const lk = stripAccents(hyphenKey(reads[0].k));
   let best = item.fr, bestD = Infinity;
   for (const c of list) {
+    if (tiles && !canBuild(c.text, tiles)) continue;
     // The length difference is a floor on the distance: skip hopeless ones.
     if (Math.abs(lk.length - c.loose.length) >= bestD) continue;
     const d = editDistance(lk, c.loose);
@@ -385,11 +405,67 @@ export function wordCount(fr) {
   return tokenize(fr).length;
 }
 
-/** Check an ordered list of tiles against the sentence and its alts. */
+// Can this sentence be laid with these tiles, each used once?
+function canBuild(text, tiles) {
+  const left = tiles.map(normalize);
+  return tokenize(text).every((t) => {
+    const i = left.indexOf(normalize(t));
+    if (i < 0) return false;
+    left.splice(i, 1);
+    return true;
+  });
+}
+
+/**
+ * Mark a sentence laid with tiles, by the same rules as a typed one (any
+ * accepted rendering, accents forgiven). Returns what checkTyped returns.
+ */
+export function gradeBuilt(tiles, item) {
+  return checkTyped((tiles || []).join(' '), item, { tiles: [...tokenize(item.fr), ...(item.distract || [])] });
+}
 export function checkBuilt(tiles, item) {
-  const k = key((tiles || []).join(' '));
-  if (!k) return false;
-  return candidates(item).some((c) => key(c) === k);
+  return gradeBuilt(tiles, item).ok;
+}
+
+// Words that have a masculine and a feminine form and stand before their noun.
+const MASC = ['un', 'le', 'ce', 'mon', 'ton', 'son'];
+const FEM = ['une', 'la', 'cette', 'ma', 'ta', 'sa'];
+
+/**
+ * What is wrong with a rejected answer, in a sentence or null when it is too
+ * far off for that. `best` is the accepted rendering closest to it.
+ * @returns {string|null}
+ */
+export function explainSlip(answer, best) {
+  const a = tokenize(answer), b = tokenize(best);
+  if (!a.length || !b.length) return null;
+  const same = (x, y) => normalize(x) === normalize(y) ||
+    (stripAccents(normalize(x)) === stripAccents(normalize(y)) && !changesWord(normalize(x), normalize(y), true));
+  const q = (w) => `“${w}”`;
+  // Inside a sentence the capital of its first word says nothing.
+  const low = (list, i) => (i === 0 ? lowerFirst(list[i]) : list[i]);
+  if (a.length === b.length) {
+    const off = b.map((w, i) => (same(a[i], w) ? -1 : i)).filter((i) => i >= 0);
+    if (!off.length) return null;
+    const sorted = (list) => list.map(normalize).sort().join(' ');
+    if (sorted(a) === sorted(b)) return 'Right words, wrong order.';
+    if (off.length > 2) return null;
+    if (off.length === 1) {
+      const i = off[0], x = normalize(a[i]), y = normalize(b[i]);
+      const beforeConsonant = b[i + 1] && !/^[aeiouyh]/.test(stripAccents(normalize(b[i + 1])));
+      if (beforeConsonant && FEM.indexOf(x) >= 0 && FEM.indexOf(x) === MASC.indexOf(y)) return `${q(x)} is the feminine form. Here it’s ${q(y)}.`;
+      if (beforeConsonant && MASC.indexOf(x) >= 0 && MASC.indexOf(x) === FEM.indexOf(y)) return `${q(x)} is the masculine form. Here it’s ${q(y)}.`;
+    }
+    return `${off.map((i) => `${q(low(b, i))}, not ${q(low(a, i))}`).join('; ')}.`;
+  }
+  // One word too many or too few.
+  if (Math.abs(a.length - b.length) !== 1) return null;
+  const [long, short] = a.length > b.length ? [a, b] : [b, a];
+  let i = 0;
+  while (i < short.length && same(long[i], short[i])) i++;
+  if (!short.slice(i).every((w, k) => same(long[i + 1 + k], w))) return null;
+  const word = low(long, i);
+  return long === a ? `${q(word)} doesn’t belong here.` : `${q(word)} is missing.`;
 }
 
 // ───────────────────────── item selection ─────────────────────────
@@ -627,6 +703,10 @@ function buildTiles(item, rng) {
 
 export const KINDS = ['listen', 'recall', 'build', 'vocab', 'press'];
 
+/** Listening skill at which "type what you hear" starts; below it, pick from four. */
+export const DICTATION_FROM = 7.5;
+const DICTATION_EASE = 3;
+
 /**
  * Make one exercise as plain data.
  * @param {'listen'|'recall'|'build'|'vocab'|'press'} kind
@@ -652,12 +732,15 @@ export function makeExercise(kind, skill, rng, ctx = {}) {
     return { kind, level: item.level, item, source: SOURCES[item.src], options: shuffle(rng, [item.gap, ...item.wrong]), answer: item.gap };
   }
   if (!KINDS.includes(kind)) throw new Error(`Unknown French exercise kind: ${kind}`);
-  const item = chooseItem(SENT_BY_LEVEL, skill, rng, ctx);
+  // Typing a sentence from its sound alone is the hardest thing here. It waits
+  // for the top band, and then starts over with easier sentences.
+  const mode = skill < (kind === 'listen' ? DICTATION_FROM : 4) ? 'choose' : 'type';
+  const dictation = kind === 'listen' && mode === 'type';
+  const item = chooseItem(SENT_BY_LEVEL, dictation ? skill - DICTATION_EASE : skill, rng, ctx);
   if (kind === 'build') {
     const { tiles, answerTokens } = buildTiles(item, rng);
     return { kind, level: item.level, item, prompt: item.en, tiles, answerTokens, answer: item.fr };
   }
-  const mode = skill < 4 ? 'choose' : 'type';
   const ex = { kind, level: item.level, item, mode, answer: item.fr };
   if (kind === 'listen') ex.say = item.fr;
   else ex.prompt = item.en;
@@ -668,8 +751,7 @@ export function makeExercise(kind, skill, rng, ctx = {}) {
 /** Check any answer against an exercise made by makeExercise. */
 export function checkExercise(ex, response) {
   if (ex.kind === 'build') {
-    const ok = checkBuilt(response, ex.item);
-    return { ok, exact: ok, accentOnly: false, typo: false, hyphen: false, best: ex.item.fr };
+    return gradeBuilt(response, ex.item);
   }
   if (ex.kind === 'vocab' || ex.kind === 'press' || ex.mode === 'choose') {
     const ok = normalize(response) === normalize(ex.answer);
