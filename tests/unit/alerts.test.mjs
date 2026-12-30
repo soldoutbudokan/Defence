@@ -4,7 +4,7 @@ import { createDecipheriv, createECDH, hkdfSync, createPublicKey, verify, genera
 import { fakeD1 } from '../lib/fake-d1.mjs';
 import worker, { check, setSubs } from '../../alerts/src/index.mjs';
 import { SOURCES, dueSources } from '../../alerts/src/sources.mjs';
-import { isFiller, parseItems, saysEvent, tidy } from '../../alerts/src/scan.mjs';
+import { isFiller, parseItems, saysEvent, tidy, unread } from '../../alerts/src/scan.mjs';
 import { readJson, replyText } from '../../alerts/src/judge.mjs';
 import { b64u, encrypt, goodSub, makeKeys, signFor, unb64u } from '../../alerts/src/push.mjs';
 import { fromRepo } from '../../alerts/src/oidc.mjs';
@@ -212,4 +212,10 @@ test('the app opens links to known outlets only', () => {
   const h = (o) => '#alert=' + Buffer.from(JSON.stringify(o)).toString('base64url');
   assert.equal(readAlert(h({ t: 'x', u: 'https://evil.example/' })).url, null);
   assert.equal(readAlert('#alert=%%%'), null); assert.equal(readAlert('#from-x'), null); assert.equal(readAlert(h({ b: 'no title' })), null);
+});
+
+test('a headline is cleaned once, and a rewritten one is read again', () => {
+  const raw = [['old', 'Same headline as before', 5], ['new', 'Rewritten headline', 5], ['late', 'Yesterday news', 600]].map(([, title, m]) => ({ title, source: 'bbc', published: NOW - m * MIN }));
+  assert.deepEqual(unread(raw, { bbc: ['Same headline as before'] }, NOW).map((r) => r.title), ['Rewritten headline']);
+  assert.equal(unread(raw, {}, NOW).length, 2);
 });

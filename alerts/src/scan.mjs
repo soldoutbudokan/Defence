@@ -37,7 +37,8 @@ const field = (block, name) => {
   return t.startsWith('<![CDATA[') ? t.slice(9, t.lastIndexOf(']]>')) : t;
 };
 
-/** The first few items of an RSS document, which may be cut off at the end. */
+/** The first few items of an RSS document, which may be cut off at the end. The summary stays raw
+ *  until someone wants it: most items were read a minute ago. */
 export function parseItems(xml, max = PER_FEED) {
   const out = [];
   let at = 0;
@@ -48,7 +49,7 @@ export function parseItems(xml, max = PER_FEED) {
     if (b < 0) break;
     const block = xml.slice(a, b);
     at = b + 7;
-    out.push({ title: field(block, 'title'), url: field(block, 'link').replace(/&amp;/g, '&'), summary: field(block, 'description').slice(0, 1500), published: Date.parse(field(block, 'pubDate')) || 0 });
+    out.push({ title: field(block, 'title'), url: field(block, 'link').replace(/&amp;/g, '&'), get summary() { return field(block, 'description').slice(0, 1500); }, published: Date.parse(field(block, 'pubDate')) || 0 });
   }
   return out;
 }
@@ -65,7 +66,7 @@ export async function readSource(src, fetchFn = fetch) {
   if (!res.ok) { await res.body?.cancel().catch(() => {}); throw new Error('http ' + res.status); }
   const items = src.json ? parseEspn(await readStart(res, MAX_JSON)) : parseItems(await readStart(res, MAX_BYTES));
   return items.filter((i) => typeof i.title === 'string' && i.title && typeof i.url === 'string')
-    .map((i) => ({ ...i, source: src.name, kind: src.kind }));
+    .map((i) => Object.assign(i, { source: src.name, kind: src.kind }));
 }
 
 // Kinds of article that are never the news itself.
@@ -83,6 +84,13 @@ const EVENT = /\b(trad(e|es|ed|ing)|acquir\w+|land(s|ed)?|deal|blockbuster|sign(
 export const saysEvent = (t) => EVENT.test(t);
 
 const idOf = (outlet, words) => outlet + ':' + words;
+
+/** The items this feed did not carry last time, minus the ones too old to matter. Cleaning text is
+ *  the slow part of a run and Cloudflare's free plan allows little work, so only these are cleaned. */
+export function unread(raw, last, now) {
+  const had = {};
+  return raw.filter((r) => !(r.published && now - r.published > FRESH_MS) && !(had[r.source] ||= new Set(last[r.source])).has(r.title));
+}
 
 /** Cleans raw items and drops the unusable ones. */
 export function tidy(raw, now) {
@@ -108,11 +116,19 @@ export function tidy(raw, now) {
   return out;
 }
 
-/** How many outlets have run the same story, this one included. */
-export function outletsWith(item, recent) {
-  const mine = new Set(item.words.split(' '));
-  const names = new Set([item.outlet]);
-  for (const r of recent) if (!names.has(r.outlet) && sameStorySets(mine, new Set(r.words.split(' ')))) names.add(r.outlet);
-  return names.size;
+/** Counts the outlets that have run the same story, the item's own included. */
+export function outletCounter(recent) {
+  const rows = recent.map((r) => ({ outlet: r.outlet, words: new Set(r.words.split(' ')) }));
+  return (item) => {
+    const mine = new Set(item.words.split(' '));
+    const names = new Set([item.outlet]);
+    for (const r of rows) {
+      if (names.has(r.outlet)) continue;
+      let shared = false;                 // a cheap look first: nearly every pair has no word in common
+      for (const w of mine) if (r.words.has(w)) { shared = true; break; }
+      if (shared && sameStorySets(mine, r.words)) names.add(r.outlet);
+    }
+    return names.size;
+  };
 }
 export const sameWords = (a, b) => sameStorySets(new Set(a.split(' ')), new Set(b.split(' ')));
