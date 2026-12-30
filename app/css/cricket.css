@@ -510,7 +510,7 @@
 .ck-decl { display: flex; align-items: baseline; gap: 10px; font-size: 13px; font-weight: 600; color: var(--ink-3); padding: 0 2px; line-height: 1.35; }
 .ck-decl span { flex: 1; min-width: 0; }
 .ck-decl b { color: var(--ink-2); font-weight: 800; }
-.ck-go { display: flex; gap: 8px; align-items: center; }
+.ck-go { display: flex; gap: 8px; align-items: center; position: relative; }   /* the Skip menu opens from this row, over the dock */
 .ck-go .btn { height: 50px; flex: 1 1 0; padding: 0 10px; font-size: 16px; min-width: 0; }
 .ck-go .btn { --face: var(--ink); --lip: color-mix(in srgb, var(--ink) 62%, var(--desk)); --on: var(--desk); }
 .ck-go .btn.quiet { --face: var(--card); --on: var(--ink); --lip: var(--line-2); }
@@ -521,8 +521,10 @@
 .ck-speed { display: inline-flex; background: var(--card-2); border-radius: 14px; padding: 3px; gap: 1px; flex: none; margin-bottom: 4px; }
 .ck-speed button { height: 44px; min-width: 40px; padding: 0 6px; border-radius: 11px; font-weight: 800; font-size: 12.5px; color: var(--ink-3); transition: background .15s, color .15s; }
 .ck-speed button[aria-pressed="true"] { background: var(--ink); color: var(--card); }
-.ck-menu { position: absolute; right: 12px; bottom: calc(100% + 4px); background: var(--card); border-radius: 16px; box-shadow: var(--shadow); padding: 6px; display: flex; flex-direction: column; min-width: 244px; max-width: calc(100% - 24px); z-index: 8; border: 1px solid var(--line); animation: ck-rise .16s var(--ease-out); }
-.ck-menu.top { bottom: auto; top: calc(100% - 2px); right: 8px; width: 300px; }
+.ck-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); background: var(--card); border-radius: 16px; box-shadow: var(--shadow); padding: 6px; display: flex; flex-direction: column; min-width: 244px; z-index: 8; border: 1px solid var(--line); animation: ck-rise .16s var(--ease-out); }
+.ck-menu.top { bottom: auto; top: calc(100% - 2px); left: auto; right: 8px; width: 300px; max-width: calc(100% - 24px); }
+/* on a phone the Skip menu is as wide as the row it opens from; with room to spare it is a menu's width, over the button */
+@media (min-width: 560px) { .ck-menu:not(.top) { left: auto; max-width: 344px; } }
 .ck-menu button { text-align: left; padding: 11px 12px; border-radius: 10px; font-weight: 700; font-size: 14.5px; }
 .ck-menu .sep { height: 1px; background: var(--line); margin: 4px 6px; }
 .ck-menu .nt { font-size: 12px; font-weight: 500; color: var(--ink-3); line-height: 1.4; padding: 6px 12px 8px; }

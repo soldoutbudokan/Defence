@@ -1117,6 +1117,14 @@ const ckStart = async (page, mode, { captain = 0, first = 1 } = {}) => {
 };
 const ckSkip = async (page, label) => {
   await page.locator('.ck-go .btn', { hasText: 'Skip' }).click();
+  // the menu opens from its own row: just above it, over the button that opened it, and whole on the screen
+  const at = await page.evaluate(async () => {
+    await Promise.all(document.querySelector('.ck-go .ck-menu').getAnimations().map((a) => a.finished));   // it rises into place
+    const r = (q) => { const b = document.querySelector(q).getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; };
+    const skip = [...document.querySelectorAll('.ck-go .btn')].find((el) => el.textContent.trim().startsWith('Skip')).getBoundingClientRect();
+    return { menu: r('.ck-go .ck-menu'), row: r('.ck-go'), skip: { l: skip.left, r: skip.right }, w: document.documentElement.clientWidth };
+  });
+  assert.ok(at.row.t - at.menu.b >= 0 && at.row.t - at.menu.b <= 14 && at.menu.l <= at.skip.l + 1 && at.menu.r >= at.skip.r - 1 && at.menu.l >= 0 && at.menu.r <= at.w && at.menu.t >= 0, `the Skip menu: ${JSON.stringify(at)}`);
   await page.locator('.ck-menu [role="menuitem"]', { hasText: label }).click();
   await page.waitForFunction(() => !document.querySelector('.ck-go .btn.stop'), null, { timeout: 120000 });
 };
