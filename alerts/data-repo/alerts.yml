@@ -38,3 +38,5 @@ jobs:
           curl -sS --fail-with-body --retry 3 -X POST -H "Authorization: Bearer $token" -H 'Content-Type: application/json' --data-binary @app/push.json "$CHECKER/devices"
       - name: Is the checker running?
         run: curl -sS --fail-with-body --retry 3 "$CHECKER/health" | jq '{ok, mode, error, alertsToday}'
+      - name: The key for app/js/data/push.js, which is public
+        run: curl -sS --fail-with-body --retry 3 "$CHECKER/key"

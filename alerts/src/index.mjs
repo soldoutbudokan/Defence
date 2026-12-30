@@ -2,7 +2,7 @@
 // feeds, asks a model which new headlines are big, and sends those to the phones that asked.
 // It knows nothing personal but the push addresses, which come from the private data repository.
 import { dueSources } from './sources.mjs';
-import { outletsWith, readSource, sameWords, saysEvent, tidy } from './scan.mjs';
+import { outletCounter, readSource, sameWords, saysEvent, tidy, unread } from './scan.mjs';
 import { SCREEN_MIN, confirm, plainRule, screen } from './judge.mjs';
 import { goodSub, makeKeys, message, send } from './push.mjs';
 import { fromRepo } from './oidc.mjs';
@@ -20,7 +20,7 @@ const SCHEMA = [
 const ready = new WeakSet();
 async function prepare(db) { if (!ready.has(db)) { await db.batch(SCHEMA.map((s) => db.prepare(s))); ready.add(db); } }
 const getKv = async (db, k) => JSON.parse((await db.prepare('SELECT v FROM kv WHERE k = ?').bind(k).first())?.v ?? 'null');
-const setKv = (db, k, v) => db.prepare('INSERT INTO kv (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = ?2').bind(k, JSON.stringify(v)).run();
+const putKv = (db, k, v) => db.prepare('INSERT INTO kv (k, v) VALUES (?1, ?2) ON CONFLICT (k) DO UPDATE SET v = ?2').bind(k, JSON.stringify(v));
 
 export async function keysOf(db) {
   if (!await getKv(db, 'vapid')) await db.prepare('INSERT OR IGNORE INTO kv (k, v) VALUES (?, ?)').bind('vapid', JSON.stringify(await makeKeys())).run();
@@ -36,45 +36,54 @@ async function deliver(env, sub, msg) {
 
 export async function check(env, now = Date.now()) {
   const db = env.DB;
-  await prepare(db);
-  const first = !await getKv(db, 'health');
+  // Every trip to the database costs some of the little time the free plan allows, so they are few.
+  const kept = () => db.prepare("SELECT k, v FROM kv WHERE k IN ('health', 'last')").all();
+  const kv = Object.fromEntries((await kept().catch(async () => { await prepare(db); return kept(); })).results.map((r) => [r.k, JSON.parse(r.v)]));
+  const old = kv.health || {};
+  const last = kv.last || {};                       // each feed's titles as of its last read
+  const first = !old.at;
   const minute = Math.floor(now / 60000);
   const report = {};
   const raw = (await Promise.all((first ? dueSources(0).concat(dueSources(1), dueSources(2)) : dueSources(minute)).map(async (s) => {
     try { const items = await readSource(s, env.fetchFn); report[s.name] = items.length; return items; } catch (e) { report[s.name] = String(e.message || e).slice(0, 60); return []; }
   }))).flat();
-  const items = tidy(raw, now);
+  const items = tidy(unread(raw, last, now), now);
 
   // Only what no run has stored before comes back, so two runs that overlap never share a story.
   // On the very first run everything is old news.
-  let fresh = [];
+  // `last` is written along with the stories, so a run cut short before that reads them again.
+  const jobs = [db.prepare('SELECT * FROM seen WHERE todo = 1 AND at < ? AND at > ? LIMIT 10').bind(now - 150000, now - 20 * 60000)];   // left over from a run that was cut short
   if (items.length) {
     const rows = JSON.stringify(items.map((i) => ({ ...i, todo: first || i.stale ? 0 : 1 })));
-    fresh = (await db.prepare(`INSERT INTO seen (id, title, summary, url, outlet, kind, words, published, at, todo)
+    jobs.push(db.prepare(`INSERT INTO seen (id, title, summary, url, outlet, kind, words, published, at, todo)
       SELECT j.value->>'id', j.value->>'title', j.value->>'summary', j.value->>'url', j.value->>'outlet', j.value->>'kind', j.value->>'words', j.value->>'published', ?2, j.value->>'todo' FROM json_each(?1) j WHERE true
-      ON CONFLICT (id) DO NOTHING RETURNING *`).bind(rows, now).all()).results.filter((r) => r.todo);
+      ON CONFLICT (id) DO NOTHING RETURNING *`).bind(rows, now));
   }
-  // Left over from a run that was cut short.
-  const left = (await db.prepare('SELECT * FROM seen WHERE todo = 1 AND at < ? AND at > ? LIMIT 10').bind(now - 150000, now - 20 * 60000).all()).results;
-  const queue = [...fresh, ...left];
+  const titles = {};
+  for (const r of raw) (titles[r.source] ||= []).push(r.title);
+  if (Object.entries(titles).some(([k, t]) => t.join('\n') !== last[k]?.join('\n'))) jobs.push(putKv(db, 'last', { ...last, ...titles }));
+  const [left, stored] = await db.batch(jobs);
+  const queue = [...(items.length ? stored.results.filter((r) => r.todo) : []), ...left.results];
   let mode = 'idle';
   if (queue.length) mode = await decide(env, queue, now);
 
-  const old = await getKv(db, 'health') || {};
-  await setKv(db, 'health', { at: now, mode: mode === 'idle' ? old.mode : mode, error: mode === 'rules' ? env.lastError : '', sources: { ...old.sources, ...report } });
+  await putKv(db, 'health', { at: now, mode: mode === 'idle' ? old.mode : mode, error: mode === 'rules' ? env.lastError : '', sources: { ...old.sources, ...report } }).run();
   if (minute % 720 === 7) await db.batch([db.prepare('DELETE FROM seen WHERE at < ?').bind(now - 72 * HOUR), db.prepare('DELETE FROM alerts WHERE at < ?').bind(now - 90 * 24 * HOUR)]);
 }
 
 async function decide(env, queue, now) {
   const db = env.DB;
-  const recent = (await db.prepare('SELECT outlet, words FROM seen WHERE at > ? ORDER BY at DESC LIMIT 400').bind(now - 2 * HOUR).all()).results;
-  const past = (await db.prepare('SELECT title, words, at FROM alerts WHERE at > ? ORDER BY at DESC LIMIT 25').bind(now - 48 * HOUR).all()).results;
+  const [recent, past] = (await db.batch([
+    db.prepare('SELECT outlet, words FROM seen WHERE at > ? ORDER BY at DESC LIMIT 250').bind(now - 2 * HOUR),
+    db.prepare('SELECT title, words, at FROM alerts WHERE at > ? ORDER BY at DESC LIMIT 25').bind(now - 48 * HOUR),
+  ])).map((r) => r.results);
   const sent = past.map((a) => a.title);
   let room = DAY_CAP - past.filter((a) => a.at > now - 24 * HOUR).length;
+  const outlets = outletCounter(recent);
   const done = [];
   const cands = [];
   for (const q of queue) {
-    q.outlets = outletsWith(q, recent);
+    q.outlets = outlets(q);
     if (past.some((a) => sameWords(a.words, q.words)) || (q.kind === 'sports' && q.outlets < 2 && !saysEvent(q.title))) done.push([q, 0]);
     else cands.push(q);
   }
