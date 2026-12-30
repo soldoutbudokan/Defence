@@ -49,7 +49,7 @@ export function parseItems(xml, max = PER_FEED) {
     if (b < 0) break;
     const block = xml.slice(a, b);
     at = b + 7;
-    out.push({ title: field(block, 'title'), url: field(block, 'link').replace(/&amp;/g, '&'), get summary() { return field(block, 'description').slice(0, 1500); }, published: Date.parse(field(block, 'pubDate')) || 0 });
+    out.push({ title: field(block, 'title'), url: field(block, 'link').replace(/&amp;/g, '&'), get summary() { return field(block, 'description').slice(0, 600); }, published: Date.parse(field(block, 'pubDate')) || 0 });
   }
   return out;
 }
@@ -118,15 +118,14 @@ export function tidy(raw, now) {
 
 /** Counts the outlets that have run the same story, the item's own included. */
 export function outletCounter(recent) {
-  const rows = recent.map((r) => ({ outlet: r.outlet, words: new Set(r.words.split(' ')) }));
+  const rows = recent.map((r) => [r.outlet, r.words.split(' ')]);
   return (item) => {
     const mine = new Set(item.words.split(' '));
     const names = new Set([item.outlet]);
-    for (const r of rows) {
-      if (names.has(r.outlet)) continue;
-      let shared = false;                 // a cheap look first: nearly every pair has no word in common
-      for (const w of mine) if (r.words.has(w)) { shared = true; break; }
-      if (shared && sameStorySets(mine, r.words)) names.add(r.outlet);
+    for (const [outlet, words] of rows) {
+      let shared = 0;                     // a cheap look first: few pairs have two words in common
+      for (const w of words) if (mine.has(w)) shared++;
+      if (shared > 1 && !names.has(outlet) && sameStorySets(mine, new Set(words))) names.add(outlet);
     }
     return names.size;
   };

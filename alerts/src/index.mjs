@@ -36,9 +36,11 @@ async function deliver(env, sub, msg) {
 
 export async function check(env, now = Date.now()) {
   const db = env.DB;
-  await prepare(db);
-  const old = await getKv(db, 'health') || {};
-  const last = await getKv(db, 'last') || {};       // each feed's titles as of its last read
+  // Every trip to the database costs some of the little time the free plan allows, so they are few.
+  const kept = () => db.prepare("SELECT k, v FROM kv WHERE k IN ('health', 'last')").all();
+  const kv = Object.fromEntries((await kept().catch(async () => { await prepare(db); return kept(); })).results.map((r) => [r.k, JSON.parse(r.v)]));
+  const old = kv.health || {};
+  const last = kv.last || {};                       // each feed's titles as of its last read
   const first = !old.at;
   const minute = Math.floor(now / 60000);
   const report = {};
@@ -49,20 +51,19 @@ export async function check(env, now = Date.now()) {
 
   // Only what no run has stored before comes back, so two runs that overlap never share a story.
   // On the very first run everything is old news.
-  let fresh = [];
+  // `last` is written along with the stories, so a run cut short before that reads them again.
+  const jobs = [db.prepare('SELECT * FROM seen WHERE todo = 1 AND at < ? AND at > ? LIMIT 10').bind(now - 150000, now - 20 * 60000)];   // left over from a run that was cut short
   if (items.length) {
     const rows = JSON.stringify(items.map((i) => ({ ...i, todo: first || i.stale ? 0 : 1 })));
-    fresh = (await db.prepare(`INSERT INTO seen (id, title, summary, url, outlet, kind, words, published, at, todo)
+    jobs.push(db.prepare(`INSERT INTO seen (id, title, summary, url, outlet, kind, words, published, at, todo)
       SELECT j.value->>'id', j.value->>'title', j.value->>'summary', j.value->>'url', j.value->>'outlet', j.value->>'kind', j.value->>'words', j.value->>'published', ?2, j.value->>'todo' FROM json_each(?1) j WHERE true
-      ON CONFLICT (id) DO NOTHING RETURNING *`).bind(rows, now).all()).results.filter((r) => r.todo);
+      ON CONFLICT (id) DO NOTHING RETURNING *`).bind(rows, now));
   }
-  // Written after the stories are stored, so a run cut short before that reads them again.
   const titles = {};
   for (const r of raw) (titles[r.source] ||= []).push(r.title);
-  if (Object.entries(titles).some(([k, t]) => t.join('\n') !== last[k]?.join('\n'))) await putKv(db, 'last', { ...last, ...titles }).run();
-  // Left over from a run that was cut short.
-  const left = (await db.prepare('SELECT * FROM seen WHERE todo = 1 AND at < ? AND at > ? LIMIT 10').bind(now - 150000, now - 20 * 60000).all()).results;
-  const queue = [...fresh, ...left];
+  if (Object.entries(titles).some(([k, t]) => t.join('\n') !== last[k]?.join('\n'))) jobs.push(putKv(db, 'last', { ...last, ...titles }));
+  const [left, stored] = await db.batch(jobs);
+  const queue = [...(items.length ? stored.results.filter((r) => r.todo) : []), ...left.results];
   let mode = 'idle';
   if (queue.length) mode = await decide(env, queue, now);
 
@@ -72,8 +73,10 @@ export async function check(env, now = Date.now()) {
 
 async function decide(env, queue, now) {
   const db = env.DB;
-  const recent = (await db.prepare('SELECT outlet, words FROM seen WHERE at > ? ORDER BY at DESC LIMIT 400').bind(now - 2 * HOUR).all()).results;
-  const past = (await db.prepare('SELECT title, words, at FROM alerts WHERE at > ? ORDER BY at DESC LIMIT 25').bind(now - 48 * HOUR).all()).results;
+  const [recent, past] = (await db.batch([
+    db.prepare('SELECT outlet, words FROM seen WHERE at > ? ORDER BY at DESC LIMIT 250').bind(now - 2 * HOUR),
+    db.prepare('SELECT title, words, at FROM alerts WHERE at > ? ORDER BY at DESC LIMIT 25').bind(now - 48 * HOUR),
+  ])).map((r) => r.results);
   const sent = past.map((a) => a.title);
   let room = DAY_CAP - past.filter((a) => a.at > now - 24 * HOUR).length;
   const outlets = outletCounter(recent);
