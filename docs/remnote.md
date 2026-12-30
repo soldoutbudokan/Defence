@@ -44,6 +44,12 @@ examples, not against your actual file, because that file is private. If the cou
 reports looks wrong, nothing has been saved yet at that point; cancel and send the
 import summary line (it contains no card text).
 
+## Pausing a subject
+
+A subject is the first part of a deck name, before the first ` › `. **Pause** beside it in
+the list of facts keeps its facts out of every round on every device, with their schedule
+kept for **Resume**. The paused names are in the profile, as `srs.paused`.
+
 ## Equations
 
 A fact is `{f, b, k, c}`: front, back, kind and deck, all plain text. A fact with equations

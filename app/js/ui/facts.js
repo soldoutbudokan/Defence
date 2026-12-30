@@ -11,6 +11,7 @@ const plain = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g
 
 // Where a fact stands: [group order, words].
 export function standing(f, now = Date.now()) {
+  if (f.paused) return [3, 'Paused'];
   if (!f.srs.reps) return [2, 'New'];
   if (f.srs.due <= now) return [0, 'Due now'];
   return [1, 'Next ' + monthDay(dayKey(f.srs.due))];
@@ -43,20 +44,26 @@ function List({ facts, deck }) {
 export function FactsView({ onBack, from }) {
   const [q, setQ] = useState('');
   const [deck, setDeck] = useState(null);
-  const all = model.facts();
+  const p = model.profile();
+  const all = model.facts().map((f) => ({ ...f, paused: model.isPaused(f, p) }));
   const decks = decksOf(all);
   const now = Date.now();
   const hits = q.trim() ? searchFacts(all, q) : null;
-  const due = all.filter((f) => f.srs.reps && f.srs.due <= now).length, fresh = all.filter((f) => !f.srs.reps).length;
+  const live = all.filter((f) => !f.paused);
+  const due = live.filter((f) => f.srs.reps && f.srs.due <= now).length, fresh = live.filter((f) => !f.srs.reps).length;
+  const subjects = [...new Set(decks.map((d) => model.subjectOf(d.name)))];
   return html`
     <div class="view" key="facts"><div class="col">
       <div class="facts-top"><button class="icon-btn" onClick=${onBack} aria-label=${'Back to ' + from}><${I.left} /></button><h1>Your facts</h1></div>
-      <p class="sub">${all.length} stored: ${due} due for review, ${fresh} not seen yet, ${all.length - due - fresh} scheduled.</p>
+      <p class="sub">${all.length} stored: ${due} due for review, ${fresh} not seen yet, ${live.length - due - fresh} scheduled${all.length > live.length ? `, ${all.length - live.length} paused` : ''}.</p>
       <input class="input facts-find" type="search" value=${q} onInput=${(e) => setQ(e.target.value)} placeholder="Search questions and answers" aria-label="Search your facts" autocomplete="off" />
       ${hits ? html`<p class="note" role="status">${hits.length ? `${hits.length} ${hits.length === 1 ? 'match' : 'matches'}` : 'No fact has all of those words.'}</p>${hits.length ? html`<div class="panel tight"><${List} key=${q} facts=${hits} deck /></div>` : null}`
-        : decks.map((d) => { const on = deck === d.name;
+        : subjects.map((s) => { const mine = decks.filter((d) => model.subjectOf(d.name) === s), off = mine[0].facts[0].paused;
+          return html`<div class=${cx('subject', off && 'off')} key=${s}><div class="subject-head"><h3>${s}</h3><button class="btn small quiet" aria-label=${`${off ? 'Resume' : 'Pause'} ${s}`} onClick=${() => model.pauseSubject(s, !off)}>${off ? 'Resume' : 'Pause'}</button></div>
+          ${off ? html`<p class="note">Paused. These don’t come up, and your progress is kept.</p>` : null}
+          ${mine.map((d) => { const on = deck === d.name;
           return html`<div class="panel tight" key=${d.name}><button class="deck-head" aria-expanded=${on} onClick=${() => setDeck(on ? null : d.name)}>
             <span class="grow"><b>${d.name}</b><small>${d.facts.length} ${d.facts.length === 1 ? 'fact' : 'facts'}, ${d.facts.filter((f) => f.srs.reps).length} seen</small></span><i class=${cx('chev', on && 'on')}><${I.next} /></i></button>
-            ${on ? html`<${List} facts=${d.facts} />` : null}</div>`; })}
+            ${on ? html`<${List} facts=${d.facts} />` : null}</div>`; })}</div>`; })}
     </div></div>`;
 }

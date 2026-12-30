@@ -344,3 +344,20 @@ test('facts: decks take turns, new ones come among the reviews, thirty new a day
   assert.deepEqual(Object.values(model.today().drillSlots).map((w) => w.srs), [1], 'undoing one skipped set leaves the finished one');
   model.deleteAllFacts();
 });
+
+test('a paused subject stops coming up, keeps its schedule, and returns when resumed', () => {
+  reset();
+  for (const [id] of store.list('srsFacts')) store.remove('srsFacts/' + id);
+  const srs = { reps: 2, lapses: 0, due: Date.now() - 1000, s: 3, d: 5, last: Date.now() - 1e8 };
+  store.set('srsFacts/p0', { facts: { r: { f: 'a', b: 'b', k: 'basic', c: 'History › Rome' }, n: { f: 'c', b: 'd', k: 'basic', c: 'History › Greece' }, o: { f: 'e', b: 'f', k: 'basic', c: 'History of art' } } });
+  store.set('srsState/p0', { st: { r: srs } });
+  const ids = () => model.dueFacts().map((f) => f.id).sort();
+  assert.deepEqual(ids(), ['n', 'o', 'r']);
+  model.pauseSubject('History', true); model.pauseSubject('History', true);
+  assert.deepEqual(ids(), ['o'], 'both decks stop, new and due; a subject that only starts alike does not');
+  assert.deepEqual(model.profile().srs.paused, ['History']);
+  assert.deepEqual(store.get('srsState/p0').st.r, srs);
+  assert.equal(model.factCount(), 3);
+  model.pauseSubject('History', false);
+  assert.deepEqual(ids(), ['n', 'o', 'r']);
+});

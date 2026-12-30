@@ -723,6 +723,21 @@ test('every stored fact can be browsed by deck and searched', async (b) => {
   assert.deepEqual(errors, []);
 });
 
+test('pausing a subject takes its facts out of the rounds, survives the deck switch and a reload, and can be undone', async (b) => {
+  const { page, errors } = await H.open(b, { seed: { 'state/profile': { ...plain, srs: { on: true } }, ...twoFacts }, clock: T0 });
+  const list = async () => { await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.getByRole('button', { name: 'See all 2 facts' }).click(); };
+  await list(); await page.getByRole('button', { name: 'Pause Deck one' }).click();
+  assert.match(await page.locator('.view .sub').textContent(), /1 not seen yet, 0 scheduled, 1 paused/);
+  await page.locator('.tab:visible', { hasText: 'Settings' }).click();
+  const sw = page.getByRole('switch', { name: 'Facts in the deck' }); await sw.click(); await sw.click();
+  await page.waitForTimeout(100); await page.reload();
+  await page.locator('.tab:visible', { hasText: 'Train' }).click();
+  assert.match(await page.locator('.train-tile.wide').textContent(), /1 fact due/);
+  await page.getByRole('button', { name: 'See all 2 facts' }).click(); await page.getByRole('button', { name: 'Resume Deck one' }).click();
+  assert.match(await page.locator('.view .sub').textContent(), /2 not seen yet, 0 scheduled\./);
+  assert.deepEqual(errors, []);
+});
+
 const mathFact = { 'srsFacts/c000': { facts: { a: { f: 'State the area rule: A = πr²', b: 'A = πr², if r > 0.\n\nCosts $5, not $10.', fx: 'State the area rule: \\(A=\\pi r^2\\)', bx: '\\[A=\\pi r^2,\\]if \\(r>0\\).\n\nCosts $5, not $10.', k: 'basic', c: 'Shapes' } }, _u: 1 }, 'srsState/c000': { st: {}, _u: 1 } };
 
 test('equations are typeset in the round and in the list, found by their plain text, and copied as LaTeX', async (b) => {
