@@ -468,6 +468,16 @@ export function facts() {
 }
 export function factCount() { let n = 0; for (const [, doc] of store.list('srsFacts')) n += Object.keys(doc.facts || {}).length; return n; }
 
+// A subject is the first part of a deck name: 'History › Rome' is in History.
+// A paused one stops coming up; its facts and their schedule stay as they are.
+export const subjectOf = (deck) => String(deck || '').split(' › ')[0] || 'No deck';
+export const isPaused = (fact, p = profile()) => (p.srs.paused || []).includes(subjectOf(fact.c));
+export function pauseSubject(subject, on) {
+  const p = profile();
+  const rest = (p.srs.paused || []).filter((s) => s !== subject);
+  saveProfile({ srs: { ...p.srs, paused: on ? [...rest, subject] : rest } });
+}
+
 export const NEW_PER_DAY = 30;
 const NEW_EVERY = 3; // one new fact after every so many reviews
 
@@ -492,7 +502,8 @@ export function skipFact(fact, now = Date.now()) {
 
 export function dueFacts(now = Date.now()) {
   const d = today(now);
-  const all = facts().filter((f) => !(now - (d.srsSkips?.[f.id] || 0) < SKIP_REST_MS));
+  const p = profile();
+  const all = facts().filter((f) => !isPaused(f, p) && !(now - (d.srsSkips?.[f.id] || 0) < SKIP_REST_MS));
   const due = mixDecks(all.filter((f) => f.srs.reps > 0 && fsrs.isDue(f.srs, now)).sort((a, b) => a.srs.due - b.srs.due), d.srs || 0);
   const newLeft = Math.max(0, NEW_PER_DAY - (d.srsNew || 0));
   const fresh = mixDecks(all.filter((f) => !f.srs.reps), d.srs || 0).slice(0, newLeft);
