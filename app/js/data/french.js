@@ -8,7 +8,8 @@
 // - `alt` lists other fully correct renderings of the same English (accepted
 //   when the learner types or builds); `distract` lists wrong tiles for the
 //   sentence-building exercise. More renderings are merged in from MORE_ALT
-//   (after the sentence list), which is the place to add new ones.
+//   (after the sentence list), which is the place to add new ones, and from
+//   ANY_ORDER for the same words in another order.
 // - Ids are assigned by position within each level (a1-001, a1-002, …).
 //   APPEND new items at the end of their level block so ids stay stable.
 
@@ -71,7 +72,7 @@ export const SENTENCES = [
     "bonne soirée when leaving; bonsoir when arriving", "greeting", "bon soir au",
     [], ["See you tomorrow, have a nice evening!"]),
   s('A1', "Merci beaucoup, c'est gentil.", "Thanks a lot, that's kind of you.",
-    "c'est gentil: fixed phrase, always masculine", "greeting polite", "très gentille bon",
+    "c'est gentil: fixed phrase, always masculine", "greeting polite", "sont gentille bon",
     [], ["Thank you very much, that's kind.", "Thank you very much, that's kind of you.", "Thanks a lot, that's nice of you."]),
   s('A1', "Excusez-moi, je cherche la gare.", "Excuse me, I'm looking for the train station.",
     "chercher takes no preposition (not 'chercher pour')", "directions polite", "regarde le pour",
@@ -286,7 +287,7 @@ export const SENTENCES = [
     "direct object pronoun le → l' before the auxiliary", "past pronoun", "lui voir suis",
     ["Je l'ai vu au supermarché hier.", "Hier, je l'ai vu au supermarché."], ["I saw him at the supermarket yesterday."]),
   s('A2', "Tu en veux encore un peu ?", "Do you want a little more?",
-    "en replaces de + noun (some of it)", "food pronoun question", "le moins petit",
+    "en replaces de + noun (some of it)", "food pronoun question", "le moins veut",
     ["En veux-tu encore un peu ?", "Est-ce que tu en veux encore un peu ?", "Vous en voulez encore un peu ?", "En voulez-vous encore un peu ?"], ["Would you like a little more?", "Do you want a bit more?"]),
   s('A2', "On y va à pied ou en voiture ?", "Are we walking or driving there?",
     "y = there; à pied but en voiture", "transport pronoun question", "par au pieds",
@@ -431,7 +432,7 @@ export const SENTENCES = [
     "il fait nuit = it's dark out; en hiver", "weather time", "est à tard",
     ["Il fait nuit très tôt l'hiver.", "En hiver, il fait nuit très tôt.", "L'hiver, il fait nuit très tôt."], ["It gets dark very early in the winter."]),
   s('A2', "Tu peux baisser un peu le volume ?", "Can you turn the volume down a bit?",
-    "baisser = to lower", "question informal", "bas peut petit",
+    "baisser = to lower", "question informal", "bas peut basse",
     ["Tu peux baisser le volume un peu ?", "Peux-tu baisser un peu le volume ?", "Est-ce que tu peux baisser un peu le volume ?", "Tu peux baisser un peu le son ?", "Vous pouvez baisser un peu le volume ?", "Pouvez-vous baisser un peu le volume ?"], ["Can you turn down the volume a bit?", "Can you turn it down a bit?"]),
   s('A2', "J'ai rendez-vous chez le dentiste jeudi.", "I have a dentist appointment on Thursday.",
     "chez + a person or professional; no preposition before the day", "health time", "à suis jeudis",
@@ -448,7 +449,7 @@ export const SENTENCES = [
     "vouloir que + subjunctive: que tu viennes", "subjunctive plans", "viens venir à",
     ["J'aimerais que tu viennes avec nous.", "Je voudrais que vous veniez avec nous.", "J'aimerais que vous veniez avec nous."], ["I would like you to come with us."]),
   s('B1', "Je ne pense pas que ce soit une bonne idée.", "I don't think it's a good idea.",
-    "negative penser que triggers the subjunctive: que ce soit", "subjunctive opinion negation", "est sera bon",
+    "negative penser que triggers the subjunctive: que ce soit", "subjunctive opinion negation", "est soient bon",
     ["Je pense pas que ce soit une bonne idée.", "Je ne crois pas que ce soit une bonne idée."], ["I don't think that's a good idea."]),
   s('B1', "Même s'il pleut, on va sortir quand même.", "Even if it rains, we're still going out.",
     "même si + indicative (never subjunctive); quand même = anyway", "weather plans connector", "pleuve aussi pleure",
@@ -457,7 +458,7 @@ export const SENTENCES = [
     "si + imparfait, then conditional", "conditional hypothesis", "j'aurais j'apprendrai j'ai",
     ["J'apprendrais l'espagnol si j'avais plus de temps."], ["If I had more time, I would learn Spanish."]),
   s('B1', "Si tu veux, on peut y aller ensemble.", "If you want, we can go together.",
-    "si + present, then present; y = there", "plans pronoun", "voulais le en",
+    "si + present, then present; y = there", "plans pronoun", "voulais veut en",
     ["On peut y aller ensemble si tu veux.", "Si vous voulez, on peut y aller ensemble."], ["If you want, we can go there together.", "If you like, we can go together."]),
   s('B1', "Dès que j'aurai fini, je te rappellerai.", "As soon as I'm done, I'll call you back.",
     "futur antérieur after dès que: j'aurai fini", "future time", "j'avais rappellerais depuis",
@@ -583,7 +584,7 @@ export const SENTENCES = [
     "ça te dérangerait de + infinitive: a polite request", "conditional question polite", "dérangerais fermé le",
     ["Est-ce que ça te dérangerait de fermer la fenêtre ?", "Ça vous dérangerait de fermer la fenêtre ?", "Est-ce que ça vous dérangerait de fermer la fenêtre ?"], ["Would it bother you to close the window?"]),
   s('B1', "Je n'ai ni le temps ni l'envie d'y aller.", "I have neither the time nor the desire to go.",
-    "ne … ni … ni; no pas", "negation", "pas ou et",
+    "ne … ni … ni; no pas", "negation", "non ou et",
     ["J'ai ni le temps ni l'envie d'y aller."], ["I have neither the time nor the inclination to go.", "I don't have the time or the desire to go."]),
   s('B1', "Je n'ai vu personne que je connaissais.", "I didn't see anyone I knew.",
     "personne goes after the past participle (unlike rien)", "negation past relative", "rien pas savais",
@@ -658,7 +659,7 @@ export const SENTENCES = [
     "ça me fait plaisir de + infinitive", "feelings polite", "plaît à faire",
     ["Ça me fait plaisir de te revoir."], ["I'm happy to see you again.", "It's nice to see you again.", "It's good to see you again."]),
   s('B1', "Je me suis inscrit à un cours de natation.", "I signed up for a swimming class.",
-    "s'inscrire à; inscrit / inscrite", "past reflexive leisure", "ai pour une",
+    "s'inscrire à; inscrit / inscrite", "past reflexive leisure", "ai au une",
     ["Je me suis inscrite à un cours de natation."], ["I signed up for swimming lessons.", "I enrolled in a swimming class.", "I registered for a swimming class."]),
   s('B1', "On s'est bien amusés à la fête de Julien.", "We had a great time at Julien's party.",
     "s'amuser = to have fun; amusés agrees with plural on", "past reflexive leisure", "a bon amuser",
@@ -669,7 +670,7 @@ export const SENTENCES = [
 
   // ───────────────────────────── B2 ─────────────────────────────
   s('B2', "J'ai beau lui expliquer calmement, il ne veut rien entendre.", "No matter how calmly I explain it to him, he won't listen.",
-    "avoir beau + infinitive = to do something in vain", "idiom negation", "bien plus écouter",
+    "avoir beau + infinitive = to do something in vain", "idiom negation", "bien plus attendre",
     ["J'ai beau lui expliquer calmement, il veut rien entendre."], ["However calmly I explain it to him, he won't listen.", "No matter how calmly I explain it to him, he refuses to listen."]),
   s('B2', "Il a beau faire froid, elle sort courir tous les matins.", "However cold it is, she goes out running every morning.",
     "il a beau faire froid = even though it's cold", "idiom weather routine", "bien chaque est",
@@ -717,7 +718,7 @@ export const SENTENCES = [
     "pourvu que + subjunctive = let's hope that", "subjunctive weather travel", "neigera dans pourtant",
     ["Pourvu qu'il neige pas trop pendant qu'on est sur la route.", "Pourvu qu'il ne neige pas trop pendant qu'on sera sur la route."], ["Hopefully it won't snow too much while we're on the road.", "I just hope it doesn't snow too much while we're on the road."]),
   s('B2', "Honnêtement, je doute qu'on puisse tout finir d'ici vendredi soir.", "Honestly, I doubt we can finish everything by Friday evening.",
-    "douter que + subjunctive; d'ici = between now and", "subjunctive opinion work", "peut pour toute",
+    "douter que + subjunctive; d'ici = between now and", "subjunctive opinion work", "peut puissent toute",
     [], ["Honestly, I doubt we'll be able to finish everything by Friday evening.", "Honestly, I doubt that we can finish everything by Friday night."]),
   s('B2', "À moins qu'il y ait un imprévu, je devrais arriver vers midi.", "Unless something unexpected comes up, I should get there around noon.",
     "à moins que + subjunctive (an optional 'ne' is common in writing)", "connector subjunctive plans", "a aura devrai",
@@ -729,7 +730,7 @@ export const SENTENCES = [
     "ce qui …, c'est que; surprise triggers the subjunctive", "subjunctive relative opinion work", "que pour dire",
     [], ["What surprises me is that he said nothing during the meeting.", "What amazes me is that he didn't say anything during the meeting."]),
   s('B2', "Ce dont j'ai le plus besoin en ce moment, c'est de repos.", "What I need most right now is rest.",
-    "ce dont with avoir besoin de; the de is repeated after c'est", "relative emphasis", "que qui du",
+    "ce dont with avoir besoin de; the de is repeated after c'est", "relative emphasis", "quoi qui du",
     [], ["What I need the most right now is rest.", "What I need most at the moment is rest."]),
   s('B2', "C'est une question à laquelle je n'ai jamais vraiment réfléchi.", "It's a question I've never really thought about.",
     "réfléchir à → à laquelle (feminine, agrees with question)", "relative negation", "lequel que dont",
@@ -1227,6 +1228,116 @@ const MORE_ALT = {
   'b2-064': ["Avec {le trafic|la circulation|les bouchons|les embouteillages} qu'il y avait, {ça m'a pris une heure pour me rendre au bureau|ça m'a pris une heure pour aller au bureau|ça m'a pris une heure pour arriver au bureau|j'ai mis une heure pour me rendre au bureau|j'ai mis une heure pour aller au bureau|j'ai mis une heure à me rendre au bureau|j'ai mis une heure pour arriver au bureau|j'ai mis une heure à arriver au bureau|il m'a fallu une heure pour me rendre au bureau|il m'a fallu une heure pour aller au bureau|il m'a fallu une heure pour arriver au bureau}."],
 };
 
+// The same words in another order: French lets a time, a place, a courtesy or a
+// whole clause move, and someone laying tiles will move them. All of these mean
+// what the English says, and nothing here is a different emphasis or tense.
+const ANY_ORDER = {
+  'a1-003': ["Ce soir, tu viens ?"],
+  'a1-005': ["S'il te plaît, tu peux répéter ?"],
+  'a1-009': ["S'il vous plaît, un café."],
+  'a1-015': ["Demain, on se voit ?"],
+  'a1-016': ["Bonne soirée, à demain !"],
+  'a1-017': ["C'est gentil, merci beaucoup.", "{Merci beaucoup|Merci}, c'est très gentil."],
+  'a1-028': ["Ce midi, on mange ensemble ?", "On mange ce midi ensemble ?"],
+  'a1-030': ["À huit heures, le train part."],
+  'a1-038': ["Merci, pas de problème !"],
+  'a1-040': ["Je suis en retard, désolé."],
+  'a1-046': ["Dans cinq minutes, j'arrive."],
+  'a1-047': ["S'il te plaît, attends-moi."],
+  'a1-051': ["À bientôt, bonne journée !"],
+  'a1-056': ["S'il vous plaît, l'addition."],
+  'a1-058': ["Ce soir, tu fais quoi ?"],
+  'a1-060': ["Le dimanche, c'est ouvert ?"],
+  'a1-061': ["À six heures, le magasin ferme."],
+  'a1-064': ["À sept heures, je me lève."],
+  'a1-066': ["À six heures, on soupe."],
+  'a2-001': ["Hier soir, qu'est-ce que tu as fait ?"],
+  'a2-002': ["Je suis allé avec des amis au cinéma."],
+  'a2-003': ["On a mangé samedi soir au restaurant."],
+  'a2-005': ["Je vais appeler demain matin le médecin."],
+  'a2-006': ["Pour ce soir, il faut réserver une table."],
+  'a2-008': ["Avant midi, je dois finir ce rapport.", "Je dois finir avant midi ce rapport."],
+  'a2-011': ["Il n'y a personne aujourd'hui au bureau.", "Il n'y a aujourd'hui personne au bureau."],
+  'a2-018': ["Pour moi, le loyer est trop cher."],
+  'a2-021': ["Je lui ai envoyé ce matin un courriel."],
+  'a2-023': ["Tu en veux encore un petit peu ?"],
+  'a2-026': ["Vers midi, il a commencé à neiger."],
+  'a2-028': ["Tu devrais un peu te reposer."],
+  'a2-032': ["À cinq heures, je finis de travailler."],
+  'a2-034': ["J'habite ici, ça fait deux ans."],
+  'a2-036': ["Dans le frigo, il reste du gâteau."],
+  'a2-044': ["En fin de semaine, mes parents viennent nous voir."],
+  'a2-045': ["Cette nuit, tu as bien dormi ?"],
+  'a2-053': ["On déjeune le matin vers sept heures."],
+  'a2-054': ["Au marché, il y avait beaucoup de monde."],
+  'a2-056': ["Avant, je prenais tous les jours le train."],
+  'a2-058': ["Vers huit heures, je passe te chercher."],
+  'a2-060': ["Il y a dix minutes, il est parti."],
+  'a2-061': ["Elle revient la semaine prochaine de vacances."],
+  'a2-062': ["J'ai envie ce soir d'une pizza."],
+  'a2-065': ["Il y a ici trop de bruit."],
+  'a2-066': ["C'est une bonne idée, tu as raison."],
+  'a2-069': ["S'il te plaît, tu peux parler plus lentement ?"],
+  'a2-071': ["Il fait nuit en hiver très tôt."],
+  'a2-072': ["Tu peux baisser un petit peu le volume ?", "Tu peux baisser le volume un petit peu ?"],
+  'a2-073': ["J'ai rendez-vous jeudi chez le dentiste."],
+  'a2-074': ["Je m'en occupe, ne t'inquiète pas."],
+  'b1-001': ["Avant six heures, il faut que je parte."],
+  'b1-004': ["On va {sortir quand même|quand même sortir}, même s'il pleut."],
+  'b1-012': ["C'est un quartier où {j'aimerais vivre un jour|un jour j'aimerais bien vivre|j'aimerais bien un jour vivre}."],
+  'b1-013': ["Hier, le film que j'ai vu était vraiment bien."],
+  'b1-014': ["Je le lui ai dit déjà deux fois."],
+  'b1-015': ["Demain matin au bureau, je vais lui en parler."],
+  'b1-016': ["Je m'en occupe dès demain matin, ne t'inquiète pas."],
+  'b1-030': ["Depuis presque trois ans, je travaille pour cette entreprise.", "Je travaille depuis presque trois ans pour cette entreprise."],
+  'b1-031': ["Depuis qu'on est tout petits, on se connaît."],
+  'b1-032': ["J'aimerais savoir ce qu'il en pense."],
+  'b1-035': ["Pour demain, dis-moi ce dont tu as besoin."],
+  'b1-041': ["Avant que je parte au travail, appelle-moi."],
+  'b1-046': ["Tu pourrais me prêter une minute ton chargeur ?"],
+  'b1-048': ["Je n'ai ni l'envie ni le temps d'y aller.", "Je n'ai pas le temps ni l'envie d'y aller."],
+  'b1-052': ["Depuis la dernière fois, rien n'a changé ici.", "Rien n'a changé depuis la dernière fois ici."],
+  'b1-055': ["Quand je serai arrivé, je t'enverrai un message."],
+  'b1-059': ["Elle m'a demandé si vendredi je pouvais la remplacer."],
+  'b1-063': ["Je te réponds demain sans faute, laisse-moi y réfléchir."],
+  'b1-066': ["Ça m'a pris deux heures à cause de la neige pour rentrer."],
+  'b1-068': ["On devrait attendre encore un peu, d'après moi.", "D'après moi, on devrait encore attendre un peu."],
+  'b1-070': ["Franchement, de sa part, je m'attendais à mieux.", "Je m'attendais à mieux de sa part, franchement."],
+  'b1-074': ["À la fête de Julien, on s'est bien amusés."],
+  'b1-075': ["En faisant du ski, elle s'est cassé la jambe."],
+  'b2-001': ["J'ai beau calmement lui expliquer, il ne veut rien entendre.", "Il ne veut rien entendre, j'ai beau lui expliquer calmement.",
+    "J'ai beau lui expliquer calmement, il ne veut rien écouter."],
+  'b2-002': ["Il a beau faire froid, tous les matins elle sort courir."],
+  'b2-004': ["J'ai fini par retenir toutes les conjugaisons à force de les répéter."],
+  'b2-006': ["Je lui ai écrit trois fois, pourtant il n'a pas répondu."],
+  'b2-007': ["Je ne suis pas sûr qu'elle soit au courant, d'ailleurs."],
+  'b2-009': ["Il s'agit de trouver avant tout une solution qui convienne à tout le monde."],
+  'b2-017': ["Honnêtement, je doute qu'on puisse tout finir pour vendredi soir."],
+  'b2-019': ["Sans que personne s'en aperçoive, il est parti avant la fin."],
+  'b2-021': ["C'est de repos que j'ai le plus besoin en ce moment."],
+  'b2-022': ["C'est une question à laquelle je n'ai vraiment jamais réfléchi."],
+  'b2-027': ["La réunion a été reportée à la semaine prochaine, pour autant que je sache."],
+  'b2-028': ["On a décidé de rester à la maison, en fin de compte.", "On a, en fin de compte, décidé de rester à la maison."],
+  'b2-029': ["Je ne suis pas certain que ce soit moins cher, par contre.", "Je ne suis par contre pas certain que ce soit moins cher."],
+  'b2-030': ["Avant de prendre une décision définitive, il faudrait qu'on en reparle."],
+  'b2-031': ["Ça ne changera rien, ça ne sert à rien de s'énerver."],
+  'b2-032': ["Je n'en reviens pas qu'il ait réussi en une semaine à tout faire."],
+  'b2-037': ["Elle a tenu à finir ce qu'elle avait commencé malgré la fatigue."],
+  'b2-040': ["Ne m'attendez pas pour commencer, il se peut que je sois en retard."],
+  'b2-041': ["Demain, quoi qu'il arrive, tu sais que tu peux compter sur moi.", "Tu sais que tu peux compter sur moi, quoi qu'il arrive demain."],
+  'b2-043': ["J'ai une réunion à trois heures, ça m'arrange que tu viennes plus tôt."],
+  'b2-047': ["Je préfère qu'on remette ça à la semaine prochaine, tout compte fait."],
+  'b2-051': ["Il serait temps de passer à l'action, ça fait des mois qu'on en parle."],
+  'b2-052': ["Sans le dire clairement, il m'a fait comprendre qu'il n'était pas d'accord.", "Il m'a fait comprendre qu'il n'était pas d'accord, sans le dire clairement."],
+  'b2-054': ["Non seulement il est arrivé en retard, mais il n'avait rien préparé en plus."],
+  'b2-055': ["Les discussions deviennent tout de suite plus compliquées dès qu'il s'agit d'argent."],
+  'b2-058': ["Vu comment la semaine a commencé, ça ne m'étonne qu'à moitié."],
+  'b2-059': ["Je reste convaincu qu'on se trompe, même si je comprends ton point de vue."],
+  'b2-062': ["Avec le recul, si c'était à refaire, je m'y prendrais autrement.", "Si c'était à refaire, je m'y prendrais autrement, avec le recul."],
+  'b2-063': ["C'est à toi de décider, peu importe ce qu'ils en pensent."],
+  'b2-064': ["Ça m'a pris une heure pour me rendre au bureau avec le trafic qu'il y avait."],
+};
+
 // "{a|b} c {d|e}" → ["a c d", "a c e", "b c d", "b c e"]
 function expandChoices(pattern) {
   const m = /\{([^{}]*)\}/.exec(pattern);
@@ -1240,9 +1351,9 @@ function expandChoices(pattern) {
 
 {
   const byId = new Map(SENTENCES.map((it) => [it.id, it]));
-  for (const [id, patterns] of Object.entries(MORE_ALT)) {
+  for (const [id, patterns] of [...Object.entries(MORE_ALT), ...Object.entries(ANY_ORDER)]) {
     const it = byId.get(id);
-    if (!it) throw new Error(`MORE_ALT: no sentence ${id}`);
+    if (!it) throw new Error(`Renderings: no sentence ${id}`);
     const have = new Set([it.fr, ...it.alt]);
     for (const pattern of patterns) {
       for (const text of expandChoices(pattern)) {

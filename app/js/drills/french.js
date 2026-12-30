@@ -94,7 +94,7 @@ function Exercise({ ex, active, onResult, onOverrule, advance }) {
   const finish = (ok, c) => { setCheck(c || null); setResult({ ok, ...onResult(ok) }); if (!listen && (ok || press)) speakFrench(item.fr); };
   const choose = (o, k) => { if (result) return; setPicked(k); finish(o === ex.answer); };
   const submitTyped = (e) => { e?.preventDefault(); if (result || !typed.trim()) return; const c = F.checkTyped(typed, item); finish(c.ok, c); };
-  const submitBuilt = () => { if (result || !placed.length) return; const c = F.checkBuilt(placed.map((k) => ex.tiles[k]), item); finish(typeof c === 'object' ? c.ok : !!c); };
+  const submitBuilt = () => { if (result || !placed.length) return; const c = F.gradeBuilt(placed.map((k) => ex.tiles[k]), item); finish(c.ok, c); };
   useOptionKeys(ex.options?.length || 0, (k) => choose(ex.options[k], k), active && !result && !typing);
 
   const mind = !!(check && (check.accentOnly || check.typo));
@@ -106,6 +106,18 @@ function Exercise({ ex, active, onResult, onOverrule, advance }) {
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   });
+
+  // What to show as the right answer: the accepted sentence closest to theirs,
+  // except in dictation, where it is the one that was said.
+  const given = ex.kind === 'build' ? placed.map((k) => ex.tiles[k]).join(' ') : typed;
+  const shown = check && !listen ? check.best : item.fr;
+  const slip = result && !result.ok && check ? F.explainSlip(given, shown) : null;
+  // The note is about the wording of the model sentence: leave it out when
+  // theirs was another sentence.
+  const noteFits = shown === item.fr;
+
+  // With tiles, only an order or a left-out word is open to argument: the extra tiles are wrong on purpose.
+  const mayArgue = typing || (ex.kind === 'build' && !placed.some((k) => (item.distract || []).includes(ex.tiles[k])));
 
   const addAccent = (ch) => { setTyped((t) => t + ch); input.current?.focus(); };
   const frOpts = press || ex.kind === 'listen' || ex.kind === 'recall' || (ex.kind === 'vocab' && /^[a-zà-ÿœ' -]+$/i.test(String(ex.answer)) && ex.answer !== item.en);
@@ -144,10 +156,12 @@ function Exercise({ ex, active, onResult, onOverrule, advance }) {
         ${/* With options on screen the right one is already marked; say only what is new. */''}
         ${ex.kind === 'vocab' ? html`<span class="more fr">${ty(item.fr)} = ${ty(item.en)}</span>`
           : ex.options ? (listen || press ? html`<span class="more">${ty(item.en)}</span>` : null)
-            : html`<span class="more fr">${ty(item.fr)}</span><span class="more">${ty(item.en)}</span>`}
+            : html`<span class="more fr">${ty(shown)}</span><span class="more">${ty(item.en)}</span>`}
+        ${result.ok && !ex.options && shown !== item.fr ? html`<span class="more">Or: <span lang="fr">${ty(item.fr)}</span></span>` : null}
+        ${slip && !overruled ? html`<span class="more slip" style="margin-top:4px">${ty(slip)}</span>` : null}
         ${press ? html`<a class="more from" href=${ex.source.url} target="_blank" rel="noopener noreferrer" data-nodrag>${ty(ex.source.title)}</a><span class="more" style="font-size:12px">${ex.source.by}, Global Voices, CC BY 3.0</span>` : null}
-        ${item.focus && !result.ok && !overruled ? html`<span class="more" style="margin-top:4px">${ty(item.focus)}</span>` : null}
+        ${item.focus && noteFits && !result.ok && !overruled ? html`<span class="more" style="margin-top:4px">${ty(item.focus)}</span>` : null}
         ${overruled ? html`<span class="more" style="margin-top:4px">Counted as right.</span>` : null}
-        ${typing && !listen && !result.ok && !overruled && F.nearMiss(typed, item) ? html`<button class="linkish" data-nodrag onClick=${() => { setOverruled(true); onOverrule(result); }}>My answer was also right</button>` : null}
+        ${mayArgue && !listen && !result.ok && !overruled && F.nearMiss(given, item) ? html`<button class="linkish" data-nodrag onClick=${() => { setOverruled(true); onOverrule(result); }}>My answer was also right</button>` : null}
       <//>` : null}`;
 }
