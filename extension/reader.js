@@ -16,6 +16,9 @@ const HOUR = 3600000;
 export const SINCE_HOURS = 30;
 export const MAX_BACK_HOURS = 30 * 24;
 export const HOME_POSTS = 250;
+// One visit to the home page seldom shows that many, and each visit shows others: come back between accounts.
+const HOME_VISITS = 8;
+const WORTH_ANOTHER = 8;
 // A page is asked for older posts until it reaches the last read or stops giving any; these only guard against a loop.
 const MAX_ASKS = { home: 40, posts: 60, replies: 80 };
 export const EVERY_MS = 11 * HOUR;
@@ -147,6 +150,14 @@ export function absorb(run, step, page, now) {
   for (const p of page.posts) if (!have.has(p.id)) have.set(p.id, p);
   next.posts[key] = [...have.values()];
   if (page.stop) { next.stop = page.stop; return next; }
+  if (step.kind === 'home') {
+    next.homeVisits = (run.homeVisits || 0) + 1;
+    const fresh = have.size - (run.posts[key] || []).length;
+    if (have.size < HOME_POSTS && next.homeVisits < HOME_VISITS && fresh >= WORTH_ANOTHER) {
+      const at = Math.min(run.steps.length, run.i + 3);
+      next.steps = [...run.steps.slice(0, at), { ...step }, ...run.steps.slice(at)];
+    }
+  }
   if (step.kind === 'replies') {
     next.done = [...(run.done || []), step.handle];
     const all = linkConversations(next.posts[key]); const from = now - (run.back?.[step.handle] || SINCE_HOURS) * HOUR;

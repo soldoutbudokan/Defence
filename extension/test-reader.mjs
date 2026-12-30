@@ -5,15 +5,19 @@
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import https from 'node:https';
 
 let chromium;
 try { ({ chromium } = createRequire(import.meta.url)('playwright')); } catch { ({ chromium } = createRequire('/opt/node-tools/')('playwright')); }
-const EXT = path.dirname(fileURLToPath(import.meta.url));
 const tmp = mkdtempSync(path.join(tmpdir(), 'defence-read-'));
+// Playwright keeps every tab "visible", but a person's browser never draws a background tab. This copy
+// of the extension starts each page the way such a tab is: hidden, and no frame ever arrives.
+const EXT = path.join(tmp, 'ext');
+cpSync(path.dirname(fileURLToPath(import.meta.url)), EXT, { recursive: true });
+writeFileSync(path.join(EXT, 'reader-hook.js'), `if (!window.__defenceHook) { Object.defineProperty(document, 'hidden', { get: () => true }); window.requestAnimationFrame = () => 1; }\n${readFileSync(path.join(EXT, 'reader-hook.js'), 'utf8')}`);
 let failed = 0;
 const check = (name, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${!ok && detail ? '  [' + detail + ']' : ''}`); };
 const NOW = Date.now();
@@ -27,19 +31,19 @@ const PAGES = {
   '/alice_a': [root], '/alice_a/with_replies': [root, second], '/alice_a/status/2071001': [root, second, post('2071003', 'alice_a', 'And the last part.', reply('2071003', '2071002'))],
   '/bob_b/with_replies': [post('2072005', 'zed', 'What bob answers.'), post('2072006', 'bob_b', 'My answer to zed.', { reply_to_results: { result: { rest_id: '2072005', core: { user_results: { result: { core: { screen_name: 'zed', name: 'z' } } } } } } })],
 };
-let refuse = false; let older = 0; let homeAsks = 0; const visits = [];
+let refuse = false; let older = 0; let homeAsks = 0; let hidden = null; const visits = [];
 // Written into the page by a script that removes itself, as X's streamed pages do.
 const embedded = (tweets) => `<script>window.$R=[{next(){}}];$R[0].next({kind:"n",value:${JSON.stringify(JSON.stringify(body(tweets))).replace(/</g, '\\x3C')}});document.currentScript.remove()</script>`;
 function x(req, res) {
   const p = new URL(req.url, 'https://x.com').pathname;
-  if (p.includes('/HomeTimelineOlder')) { homeAsks++; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body(Array.from({ length: 90 }, (_, i) => post(`2060${homeAsks}${100 + i}`, 'stranger', `Home post ${homeAsks} ${i} that is long enough to be kept.`))))); return; }
+  if (p.includes('/HomeTimelineOlder')) { homeAsks++; hidden = req.url.includes('hidden=true'); res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body(Array.from({ length: 90 }, (_, i) => post(`2060${homeAsks}${100 + i}`, 'stranger', `Home post ${homeAsks} ${i} that is long enough to be kept.`))))); return; }
   if (p.includes('/UserTweetsOlder')) { older++; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body(older > 2 ? [] : [post(`205000${older}`, 'alice_a', `An older post, page ${older}, from while the computer was off.`, { details: { full_text: `An older post, page ${older}, from while the computer was off.`, created_at_ms: NOW - older * 40 * 3600000 } })]))); return; }
   if (p.startsWith('/i/api/graphql/')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body([post('2072001', 'bob_b', 'Loaded after the page, by fetch.')]))); return; }
   if (p === '/favicon.ico') { res.writeHead(404); res.end(); return; }
   if (req.headers.host === 'me.github.io') { res.writeHead(200); res.end('app'); return; }
   visits.push(p);
   res.writeHead(refuse ? 403 : 200, { 'content-type': 'text/html' });
-  res.end(`<!doctype html><title>stub</title><body><nav><a aria-label="Profile" href="/me">me</a></nav>${PAGES[p]?.length ? embedded(PAGES[p]) : ''}${p === '/home' ? '<script>addEventListener("scroll", () => fetch("/i/api/graphql/abc/HomeTimelineOlder?v=1"))</script>' : ''}${p === '/alice_a' ? '<script>addEventListener("scroll", () => fetch("/i/api/graphql/abc/UserTweetsOlder?v=1"))</script>' : ''}${p === '/bob_b' ? '<script>fetch("/i/api/graphql/abc/UserTweets?v=1")</script>' : ''}</body>`);
+  res.end(`<!doctype html><title>stub</title><body><nav><a aria-label="Profile" href="/me">me</a></nav>${PAGES[p]?.length ? embedded(PAGES[p]) : ''}${p === '/home' ? '<script>{ let due = false; addEventListener("scroll", () => { if (due) return; due = true; requestAnimationFrame(() => { due = false; fetch("/i/api/graphql/abc/HomeTimelineOlder?v=1&hidden=" + document.hidden); }); }); }</script>' : ''}${p === '/alice_a' ? '<script>addEventListener("scroll", () => fetch("/i/api/graphql/abc/UserTweetsOlder?v=1"))</script>' : ''}${p === '/bob_b' ? '<script>fetch("/i/api/graphql/abc/UserTweets?v=1")</script>' : ''}</body>`);
 }
 const files = { 'app/state.json': JSON.stringify({ v: 1, docs: { 'state/profile': { accounts: [{ handle: 'alice_a' }, { handle: 'bob_b' }, { handle: 'muted_m', muted: true }] } } }), 'scans/latest.json': '{"old":true}' };
 let isPrivate = true; const badKeys = [];
@@ -110,7 +114,8 @@ try {
   check('after four days off it goes back past the first screen', !!posts['posts/x2050001'] && !!posts['posts/x2050002'] && scan.accounts[0].gap === true, `${older} asks`);
   check('a post X loaded by fetch is there too', posts['posts/x2072001']?.text === 'Loaded after the page, by fetch.');
   check('a reply comes with the post it answers', posts['posts/x2072006']?.kind === 'reply' && posts['posts/x2072006'].context?.[0]?.text === 'What bob answers.', JSON.stringify(posts['posts/x2072006']));
-  check('250 home page posts are kept for choosing, not shown unasked', scan.home.posts.length === 250 && !posts['posts/x2070001'] && homeAsks >= 3 && homeAsks < 6);
+  check('250 home page posts are kept for choosing, not shown unasked', scan.home.posts.length === 250 && !posts['posts/x2070001'] && homeAsks >= 3 && homeAsks < 6, `${scan.home.posts.length} posts, ${homeAsks} asks, hidden ${hidden}`);
+  check('and that was in a hidden tab, where nothing is drawn', hidden === true, String(hidden));
   check('the earlier scan became previous.json', files['scans/previous.json'] === '{"old":true}');
   check('the app’s status file says so', JSON.parse(files['scans/status.json']).docs['reader/x'].by === 'browser' && JSON.parse(files['scans/status.json']).docs['reader/x'].read === 2);
   check('the reader’s tab is closed and its rules are gone', ctx.pages().every((p) => p === op || p === own || !p.url().includes('x.com')) && await sw.evaluate(async () => !(await chrome.scripting.getRegisteredContentScripts()).length && !(await chrome.declarativeNetRequest.getSessionRules()).length));

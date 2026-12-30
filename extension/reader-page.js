@@ -35,6 +35,6 @@
   if (document.readyState === 'complete') settled(); else window.addEventListener('load', settled);
   api.runtime.sendMessage({ type: 'x-reader-tab?' }).then((yes) => {
     mine = yes === true;
-    if (mine) waiting.splice(0).forEach(post); else { waiting.length = 0; watch.disconnect(); window.removeEventListener('message', heard); }
+    if (mine) { waiting.splice(0).forEach(post); window.postMessage({ defenceReader: 'mine' }, location.origin); } else { waiting.length = 0; watch.disconnect(); window.removeEventListener('message', heard); }
   }, () => { mine = false; });
 })();

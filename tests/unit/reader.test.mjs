@@ -141,3 +141,14 @@ test('a computer that sleeps mid-read finishes every account when it wakes, and 
   assert.deepEqual(visited, ['home', 'one', 'one/with_replies', 'one/with_replies', 'two', 'two/with_replies', 'three', 'three/with_replies']);
   assert.ok(saved['scans/latest.json'].accounts.every((a) => a.error !== 'not-reached'));
 });
+
+test('the home page is visited again between accounts until there are enough posts or nothing new', () => {
+  const P = (from, n) => Array.from({ length: n }, (_, i) => ({ id: String(from + i), author: 'x', createdAt: 1.8e12, text: 'A post', urls: [] }));
+  const go = (per) => {
+    let run = { handles: ['a', 'b', 'c', 'd', 'e'], back: {}, steps: plan(['a', 'b', 'c', 'd', 'e']), i: 0, posts: {} }; const kinds = []; let n = 0;
+    while (run.i < run.steps.length) { const s = run.steps[run.i]; kinds.push(s.kind[0]); run = absorb(run, s, { posts: s.kind === 'home' ? P(per === 0 ? 1 : 1000 * n++, 55) : [], session: true }, 1.8e12); }
+    return [kinds.join(''), run.posts[''].length];
+  };
+  assert.deepEqual(go(55), ['hprhprhprhprhpr', 275], 'one account in between each time');
+  assert.deepEqual(go(0), ['hprhprprprpr', 55], 'the same posts again: no third visit');
+});
