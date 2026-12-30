@@ -1,7 +1,7 @@
-Bricolage Grotesque and Figtree (Latin subsets), unmodified, under the SIL Open Font License 1.1.
+Barlow and Barlow Condensed (Latin subsets, unmodified) and card-ranks.woff2 (thirteen glyphs of Golos Text at weight 800), under the SIL Open Font License 1.1.
 
-Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)
-Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow)
+Copyright 2019 The Golos Text Project Authors (https://github.com/googlefonts/golos-text)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

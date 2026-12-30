@@ -144,7 +144,7 @@ function TrueCount({ level, rng, active, onResult, advance }) {
         <i style=${{ height: `${Math.min(100, (dealt / d.totalDecks) * 100)}%` }}></i></div>discard tray</div>
       <div style="text-align:left">
         <div style="font-size:14px;font-weight:700;color:#d5f5e6">Running count</div>
-        <div style="font-family:var(--font-display);font-size:54px;font-weight:800;line-height:1.05">${signed(d.running)}</div>
+        <div style="font-family:var(--font-display);font-size:63px;font-weight:800;line-height:1.05">${signed(d.running)}</div>
         <div style="font-size:14px;font-weight:700;opacity:.85;margin-top:6px">${showLeft ? `${frac(d.decksRemaining)} ${d.decksRemaining === 1 ? 'deck' : 'decks'} left` : `${frac(d.totalDecks - d.decksRemaining)} dealt`}</div>
       </div>
     </div>

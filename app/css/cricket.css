@@ -67,10 +67,10 @@
 
 /* ------------------------------------------------------------- the way in */
 .ck-topline { display: flex; align-items: center; gap: 8px; padding: 2px 0; min-height: 44px; }
-.ck-topline h1, .view .ck-topline h1 { font-size: 28px; font-weight: 800; letter-spacing: -.03em; flex: 1; min-width: 0; padding: 0 4px; }
-.view .ck-home .ck-topline h1 { font-size: 36px; font-stretch: 90%; line-height: 1.02; padding: 6px 2px 0; }
+.ck-topline h1, .view .ck-topline h1 { font-size: 33px; font-weight: 800; letter-spacing: -.009em; flex: 1; min-width: 0; padding: 0 4px; }
+.view .ck-home .ck-topline h1 { font-size: 42px; line-height: 1.02; padding: 6px 2px 0; }
 .ck-topline .ck-icon-btn { margin-left: -6px; }
-.ck-topline .ck-icon-btn + h1 { padding-left: 0; font-size: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-topline .ck-icon-btn + h1 { padding-left: 0; font-size: 28px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* no last word left alone on a line: running text wraps to avoid it, short labels wrap evenly */
 .ck-home p, .ck-home li, .ck-home small, .ck-resume .st, .ck-result-row .t, .ck-result-row .d, .ck-field .hint, .hint, .ck-foot, .ck-opt .d, .ck-toss p, .ck-sheet-body p,
 .ck-rc p, .ck-rc li, .ck-note, .ck-prov, .ck-why p, .ck-fc p { text-wrap: pretty; }
@@ -81,7 +81,7 @@
   --edge: var(--line); box-shadow: inset 0 0 0 2px var(--edge), 0 4px 0 var(--edge); margin-bottom: 4px; transition: transform .07s linear, box-shadow .07s linear, opacity .15s;
 }
 .ck-mode:active:not(:disabled) { transform: translateY(4px); box-shadow: inset 0 0 0 2px var(--edge), 0 0 0 var(--edge); }
-.ck-mode b { font-family: var(--font-display); font-size: 22px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+.ck-mode b { font-family: var(--font-display); font-size: 26px; font-weight: 800; letter-spacing: -.006em; line-height: 1.1; }
 .ck-mode .long { font-size: 12.5px; font-weight: 700; color: var(--ink-3); }
 .ck-mode small { font-size: 13.5px; color: var(--ink-2); font-weight: 500; line-height: 1.3; margin-top: 4px; }
 .ck-mode .facts { margin-top: auto; padding-top: 8px; font-size: 12px; font-weight: 700; color: var(--ink-3); }
@@ -187,7 +187,7 @@
 .ck-sheet { background: var(--card); border-radius: 22px 22px 0 0; width: min(100%, 560px); max-height: min(88%, 720px); padding-bottom: env(safe-area-inset-bottom); display: flex; flex-direction: column; box-shadow: var(--shadow); animation: ck-rise .26s var(--ease-out); }
 .ck-sheet.wide { width: min(100%, 640px); }
 .ck-sheet-h { display: flex; align-items: center; gap: 8px; padding: 12px 10px 6px 18px; flex: none; }
-.ck-sheet-h h3 { font-size: 18px; font-weight: 800; letter-spacing: -.01em; flex: 1; min-width: 0; }
+.ck-sheet-h h3 { font-size: 21px; font-weight: 800; letter-spacing: -.003em; flex: 1; min-width: 0; }
 .ck-sheet-body { overflow-y: auto; padding: 2px 16px 16px; display: flex; flex-direction: column; gap: 2px; overscroll-behavior: contain; min-height: 0; }
 .ck-sheet .input { flex: none; margin: 0 16px 8px; width: auto; }
 .ck-sheet-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 16px 14px; flex: none; border-top: 1px solid var(--line); }
@@ -206,7 +206,7 @@
 .ck-coin { width: 78px; height: 78px; border-radius: 50%; display: grid; place-items: center; background: var(--card-2); color: var(--ink); font-weight: 800; font-size: 16px; letter-spacing: .04em; box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--ink) 12%, transparent); transition: background .25s, color .25s; }
 .ck-coin.spin { animation: ck-flip .95s cubic-bezier(.3, 0, .2, 1) both; }
 @keyframes ck-flip { 0% { transform: translateY(0) rotateX(0); } 45% { transform: translateY(-40px) rotateX(900deg); } 100% { transform: translateY(0) rotateX(1800deg); } }
-.ck-toss h2 { font-size: 24px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+.ck-toss h2 { font-size: 28px; font-weight: 800; letter-spacing: -.006em; line-height: 1.15; }
 .ck-toss p { font-size: 14.5px; color: var(--ink-2); font-weight: 500; line-height: 1.45; max-width: 440px; }
 .ck-toss p b { color: var(--ink); font-weight: 800; }
 .ck-toss .ck-foot { font-size: 12.5px; color: var(--ink-3); }
@@ -288,7 +288,7 @@
 .ck-sit b { font-weight: 800; color: var(--ck-board-ink); font-size: 14.5px; }
 .ck-sit .sp { flex: 1; }
 .ck-board .ck-final { border-top: 1px solid var(--ck-board-line); padding-top: 10px; }
-.ck-board .ck-final h2 { font-size: 21px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+.ck-board .ck-final h2 { font-size: 25px; font-weight: 800; letter-spacing: -.006em; line-height: 1.15; }
 /* the forecast in one line */
 .ck-win { display: flex; flex-direction: column; gap: 5px; transition: opacity .2s; }
 .ck-win.stale { opacity: .5; }
@@ -534,7 +534,7 @@
 .ck-menu .rowsw .switch { padding: 0; }
 .ck-prompt { background: var(--card); border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; border: 2px solid var(--line); }
 .ck-prompt p b { font-size: inherit; color: var(--ink); }
-.ck-prompt > b { font-family: var(--font-display); font-size: 17px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
+.ck-prompt > b { font-family: var(--font-display); font-size: 20px; font-weight: 800; letter-spacing: -.003em; line-height: 1.2; }
 .ck-prompt p { font-size: 13px; color: var(--ink-2); font-weight: 500; line-height: 1.4; }
 .ck-prompt .acts { display: flex; gap: 8px; }
 .ck-prompt .btn { height: 46px; font-size: 15px; --face: var(--ink); --lip: color-mix(in srgb, var(--ink) 62%, var(--desk)); --on: var(--desk); }
@@ -549,8 +549,8 @@
 .ck-panel.held { opacity: .55; }
 .ck-card { background: var(--card); border-radius: 20px; padding: 14px; display: flex; flex-direction: column; gap: 10px; border: 2px solid var(--line); min-width: 0; }
 .ck-h4 { font-family: var(--font-ui); font-size: 11.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-3); margin: 6px 0 -2px; }
-.ck-card h3 { font-size: 16px; font-weight: 800; letter-spacing: -.01em; }
-.ck-card h3 small { font-size: 12.5px; font-weight: 600; color: var(--ink-3); margin-left: 6px; letter-spacing: 0; display: inline-block; }      /* a note too long for the line goes down whole */
+.ck-card h3 { font-size: 19px; font-weight: 800; letter-spacing: -.003em; }
+.ck-card h3 small { font-size: 15px; font-weight: 600; color: var(--ink-3); margin-left: 6px; letter-spacing: 0; display: inline-block; }      /* a note too long for the line goes down whole */
 .ck-card .lede { font-size: 13.5px; color: var(--ink-2); font-weight: 500; line-height: 1.45; }
 .ck-card .lede b { color: var(--ink); font-weight: 700; }
 .ck-card .row { min-height: 0; }
@@ -620,7 +620,7 @@
 /* charts */
 .ck-chart { position: relative; width: 100%; touch-action: pan-y; }
 .ck-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
-.ck-chart text { font-family: var(--font-display); font-size: 11px; font-weight: 600; fill: var(--ink-3); font-variant-numeric: tabular-nums; }
+.ck-chart text { font-family: var(--font-display); font-size: 13px; font-weight: 600; fill: var(--ink-3); font-variant-numeric: tabular-nums; }
 .ck-chart text.strong { fill: var(--ink); font-weight: 800; font-size: 12px; }
 .ck-chart .gl { stroke: var(--ck-grid); stroke-width: 1; }
 .ck-chart .axis { stroke: var(--ck-axis); stroke-width: 1; }
@@ -670,7 +670,7 @@
 .ck-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .ck-facts.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ck-fact { background: var(--card-2); border-radius: 13px; padding: 9px 11px; min-width: 0; }
-.ck-fact .v { font-family: var(--font-display); font-weight: 800; font-size: 20px; letter-spacing: -.02em; line-height: 1.15; white-space: nowrap; }
+.ck-fact .v { font-family: var(--font-display); font-weight: 800; font-size: 23px; letter-spacing: -.006em; line-height: 1.15; white-space: nowrap; }
 .ck-fact .k { font-size: 11.5px; font-weight: 700; color: var(--ink-3); line-height: 1.3; margin-top: 1px; }
 .ck-proj { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 5px 14px; font-size: 13.5px; align-items: baseline; }
 .ck-proj .h { font-size: 11px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); text-align: right; white-space: nowrap; }
@@ -933,7 +933,7 @@
   .ckm.dz4 .ck-pin .stem { height: 29px; }
 }
 @media (max-width: 380px) {
-  .ck-topline .ck-icon-btn + h1 { font-size: 21px; }
+  .ck-topline .ck-icon-btn + h1 { font-size: 25px; }
   .ck-table th, .ck-table td { padding-left: 3px; padding-right: 3px; }
   .ck-table.bat th:not(:first-child), .ck-table.bat td:not(:first-child) { width: 27px; }
   .ck-table.bat th:last-child, .ck-table.bat td:last-child { width: 41px; }
@@ -956,7 +956,7 @@
   .ck-team { column-gap: 7px; }
   .ck-team .ck-badge { min-width: 0; width: 10px; height: 10px; padding: 0; border-radius: 50%; font-size: 0; align-self: start; margin-top: 4px; }
   .ck-team .nm { font-size: 14px; -webkit-line-clamp: 3; }
-  .ck-topline .ck-icon-btn + h1 { font-size: 19px; }
+  .ck-topline .ck-icon-btn + h1 { font-size: 22px; }
   .ck-whatif { grid-template-columns: 1fr; }
   .ck-proj .n { white-space: normal; }
   .ck-stand .n { white-space: normal; }
