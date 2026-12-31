@@ -573,12 +573,14 @@ export function accountRows() {
 export const cleanHandle = (h) => String(h).trim().replace(/^(https?:\/\/)?((www|mobile|m)\.)?(x|twitter)\.com\//i, '').replace(/^@/, '').replace(/[/?#].*$/, '');
 const NOT_HANDLES = new Set(['i', 'home', 'explore', 'search', 'notifications', 'messages', 'settings', 'hashtag', 'intent', 'share', 'compose', 'login', 'logout', 'signup', 'tos', 'privacy', 'jobs', 'about', 'download']);
 export const validHandle = (h) => /^[A-Za-z0-9_]{1,15}$/.test(h) && !NOT_HANDLES.has(h.toLowerCase());
+/** As many as the X reader gets through in one read (MAX_ACCOUNTS in pipeline/x/assemble.mjs). */
+export const MAX_ACCOUNTS = 40;
 export function addAccount(raw) {
   const handle = cleanHandle(raw);
   if (!validHandle(handle)) return { error: 'That doesn\u2019t look like an X handle.' };
   const p = profile();
   if (p.accounts.some((a) => a.handle.toLowerCase() === handle.toLowerCase())) return { error: 'Already on your list.' };
-  if (p.accounts.length >= 12) return { error: 'Twelve is the cap. Remove one first.' };
+  if (p.accounts.length >= MAX_ACCOUNTS) return { error: `${MAX_ACCOUNTS} is the most one read can get through. Remove one first.` };
   saveProfile({ accounts: [...p.accounts, { handle, muted: false }] });
   return { ok: true };
 }

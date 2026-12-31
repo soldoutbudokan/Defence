@@ -361,3 +361,13 @@ test('a paused subject stops coming up, keeps its schedule, and returns when res
   model.pauseSubject('History', false);
   assert.deepEqual(ids(), ['n', 'o', 'r']);
 });
+
+test('the account list takes as many as one read gets through, and the two agree', async () => {
+  const { MAX_ACCOUNTS, validHandles } = await import('../../pipeline/x/assemble.mjs');
+  assert.equal(model.MAX_ACCOUNTS, MAX_ACCOUNTS);
+  model.saveProfile({ accounts: Array.from({ length: MAX_ACCOUNTS - 1 }, (_, i) => ({ handle: `acc_${i}`, muted: false })) });
+  assert.deepEqual(model.addAccount('@dragonflyjonez'), { ok: true });
+  assert.match(model.addAccount('one_more').error, /40 is the most/);
+  const list = model.profile().accounts;
+  assert.equal(validHandles(list).handles.at(-1), 'dragonflyjonez', 'the last one is read too');
+});

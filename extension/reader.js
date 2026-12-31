@@ -119,6 +119,9 @@ export function plan(handles) {
   return steps;
 }
 
+/** New accounts first, then those read longest ago, so a read cut short never misses the same ones twice. */
+export const longestUnread = (handles, last) => [...handles].sort((a, b) => (last[a] || 0) - (last[b] || 0));
+
 /** What one page showed: its posts, and the reason to stop if there is one. */
 export function readPage(messages, kind) { return collector(kind).add(messages); }
 /** The same for a page that is still loading: each message is read once. */
@@ -190,7 +193,7 @@ export function finish(run, now) {
   const read = accounts.filter((a) => a.ok).length;
   const status = run.stop && run.stop !== 'closed' ? run.stop : read === accounts.length ? 'ok' : read ? 'partial' : 'error';
   const home = recentPosts(run.posts[''] || [], now - SINCE_HOURS * HOUR).filter((p) => !mine.has(lower(p.author))).slice(0, HOME_POSTS);
-  return { v: 2, scannedAt: run.startedAt, status, auth: status === 'auth' ? 'logged-out' : run.session ? 'ok' : 'unknown', source: 'browser', home: { ok: home.length > 0, posts: home }, accounts };
+  return { v: 2, scannedAt: run.startedAt, status, auth: status === 'auth' ? 'logged-out' : run.session ? 'ok' : 'unknown', source: 'browser', ...(run.about ? { reader: { ...run.about, homeVisits: run.homeVisits || 0 } } : {}), home: { ok: home.length > 0, posts: home }, accounts };
 }
 
 // ───────────── the key, kept where X's pages cannot reach ─────────────
@@ -209,7 +212,7 @@ export const keyStore = { get: () => db('readonly', (s) => s.get('conf')), set: 
 // ───────────── the browser ─────────────
 
 export function createReader(api, { now = Date.now, random = Math.random, wait = (ms) => new Promise((r) => setTimeout(r, ms)), keys = keyStore, gh = github, pace = 1 } = {}) {
-  let running = false; let inbox = []; let tab = null; let napped = 0;
+  const homeSeen = []; let running = false; let inbox = []; let tab = null; let napped = 0;
   const get = async (k, d) => (await api.storage.local.get({ [k]: d }))[k];
   const set = (o) => api.storage.local.set(o);
   const say = (text, state) => set({ readerNote: { text, state, at: now() } });
@@ -245,7 +248,7 @@ export function createReader(api, { now = Date.now, random = Math.random, wait =
     const enough = () => (step.kind === 'home' ? page.posts.length >= HOME_POSTS : reachesBack(page.posts, step.handle, since));
     for (let k = 0, dry = 0; MAX_ASKS[step.kind] && !page.stop && page.posts.length && k < MAX_ASKS[step.kind] && dry < 3 && !enough(); k++) {
       const n = page.posts.length;
-      try { await api.tabs.sendMessage(id, { type: 'older' }); } catch { break; }
+      try { const seen = await api.tabs.sendMessage(id, { type: 'older' }); if (step.kind === 'home') homeSeen.push({ ...seen, posts: n }); } catch { break; }
       await pause(3000 + random() * 2000);
       page = read();
       dry = page.posts.length === n ? dry + 1 : 0;
@@ -273,6 +276,7 @@ export function createReader(api, { now = Date.now, random = Math.random, wait =
         // The computer slept through this page, so what it holds is not to be trusted: once more.
         if (napped && !page.stop && run.again !== run.i) { run = { ...run, spent, again: run.i }; await set({ reading: run }); await pause(8000); continue; }
         run = { ...absorb(run, step, page, now()), spent };
+        if (homeSeen.length) run.about = { ...run.about, home: [...(run.about?.home || []), ...homeSeen.splice(0)].slice(-60) };
         await set({ reading: run });
         if (!run.stop && run.i < run.steps.length) await pause(6000 + random() * 8000);
       }
@@ -310,7 +314,7 @@ export function createReader(api, { now = Date.now, random = Math.random, wait =
       const client = gh(conf);
       await client.check();
       const list = accountsFromApp(JSON.parse(await client.text('app/state.json') || 'null'));
-      handles = validHandles(list || [], 12).handles;
+      handles = validHandles(list || []).handles;
     } catch (e) { await say(String((e && e.message) || e), 'warn'); return 'error'; }
     if (!handles.length) { await say('Your account list in Defence is empty, so there is nothing to read.', 'warn'); return 'error'; }
     await set({ reads: [...reads.filter((t) => now() - t < DAY_MS), now()] });
@@ -318,7 +322,7 @@ export function createReader(api, { now = Date.now, random = Math.random, wait =
     const lastRead = await get('lastRead', {});
     const last = Object.fromEntries(handles.filter((h) => lastRead[lower(h)]).map((h) => [h, lastRead[lower(h)]]));
     const back = Object.fromEntries(handles.map((h) => [h, sinceHours(last[h], now())]));
-    await set({ reading: { startedAt: now(), tabId, handles, last, back, steps: plan(handles), i: 0, posts: {}, session: false, stop: null } });
+    await set({ reading: { startedAt: now(), tabId, handles, last, back, steps: plan(longestUnread(handles, last)), i: 0, posts: {}, session: false, stop: null, about: { version: api.runtime.getManifest?.().version || '' } } });
     api.alarms.create('defence-read-on', { periodInMinutes: 1 }); // picks the read up again if the worker is stopped
     drive();
     return 'started';

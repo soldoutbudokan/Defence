@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SHARED } from '../../tools/build-extension.mjs';
-import { createReader, absorb, finish, github, guessRepo, isDue, mayRead, nextAllowed, parseRepo, plan, reachesBack, readPage, save, sinceHours } from '../../extension/reader.js';
+import { createReader, absorb, finish, github, guessRepo, isDue, longestUnread, mayRead, nextAllowed, parseRepo, plan, reachesBack, readPage, save, sinceHours } from '../../extension/reader.js';
 import { fillLinks } from '../../pipeline/x/links.mjs';
 import { addPages } from '../../pipeline/pages.mjs';
 import { assembleAccount, missingContext } from '../../pipeline/x/assemble.mjs';
@@ -151,4 +151,8 @@ test('the home page is visited again between accounts until there are enough pos
   };
   assert.deepEqual(go(55), ['hprhprhprhprhpr', 275], 'one account in between each time');
   assert.deepEqual(go(0), ['hprhprprprpr', 55], 'the same posts again: no third visit');
+});
+
+test('accounts read longest ago come first, and new ones before them', () => {
+  assert.deepEqual(longestUnread(['a', 'b', 'c', 'new'], { a: 30, b: 10, c: 20 }), ['new', 'b', 'c', 'a']);
 });

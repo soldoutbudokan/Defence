@@ -20,8 +20,10 @@
   window.addEventListener('message', heard);
   const q = (s) => document.querySelector(s);
   // Asked for older posts: move down the page. In a background tab the browser sends no scroll event, so say it happened.
-  api.runtime.onMessage.addListener((m) => {
+  api.runtime.onMessage.addListener((m, sender, reply) => {
     if (!mine || m?.type !== 'older') return;
+    // How the page looked when asked, so a read that stops early shows why. No post or name is in it.
+    reply({ hidden: document.hidden, height: document.documentElement.scrollHeight, y: Math.round(window.scrollY), shown: document.querySelectorAll('article').length });
     window.scrollTo(0, document.documentElement.scrollHeight);
     for (const t of [document, window]) t.dispatchEvent(new Event('scroll'));
   });

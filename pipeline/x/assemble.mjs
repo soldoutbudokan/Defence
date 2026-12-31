@@ -16,8 +16,11 @@ export function accountsFromApp(state) {
   return Array.isArray(a) ? a.filter((x) => x && !x.muted) : null;
 }
 
+/** The most accounts one read takes on: at about a minute each, 40 still fit in one sitting. */
+export const MAX_ACCOUNTS = 40;
+
 /** Valid, de-duplicated handles (no @), at most `max`. Also returns how many entries were dropped. */
-export function validHandles(list, max = 12) {
+export function validHandles(list, max = MAX_ACCOUNTS) {
   const raw = Array.isArray(list) ? list : list && Array.isArray(list.accounts) ? list.accounts : [];
   const out = []; const seen = new Set(); let dropped = 0;
   for (const item of raw) {
@@ -25,7 +28,7 @@ export function validHandles(list, max = 12) {
     if (!HANDLE_RE.test(h) || seen.has(h.toLowerCase())) { dropped++; continue; }
     seen.add(h.toLowerCase()); out.push(h);
   }
-  const cap = Number.isInteger(max) && max > 0 ? Math.min(max, 40) : 12;
+  const cap = Number.isInteger(max) && max > 0 ? Math.min(max, MAX_ACCOUNTS) : MAX_ACCOUNTS;
   return { handles: out.slice(0, cap), dropped: dropped + Math.max(0, out.length - cap) };
 }
 
