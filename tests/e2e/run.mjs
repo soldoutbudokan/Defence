@@ -1675,6 +1675,22 @@ test('cricket: each model\'s report card is on the way in, and one tap from any 
   assert.deepEqual(errors, []);
 });
 
+test('a browser translating the page leaves the app alone, so no text shows twice', async (b) => {
+  const { page, errors } = await H.open(b, { device: H.DESKTOP, seed: feedOnly(3), clock: T0 });
+  await page.waitForSelector('.slot.top .feed');
+  // What Chrome's translator does: each text node it may touch is swapped for a <font> copy.
+  await page.evaluate(() => {
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walk.nextNode()) if (walk.currentNode.data.trim() && walk.currentNode.parentElement.translate) nodes.push(walk.currentNode);
+    for (const n of nodes) { const f = document.createElement('font'); f.textContent = n.data; n.replaceWith(f); }
+  });
+  await settle(page, 2500);                                    // the app redraws every second
+  assert.equal((await page.locator('.rail .tab').first().innerText()).trim(), 'Feed');
+  assert.equal(await page.locator('meta[name="google"]').getAttribute('content'), 'notranslate');
+  assert.deepEqual(errors, []);
+});
+
 // ------------------------------------------------------------------ runner
 const filter = process.argv[2];
 // E2E_SHARD=2/4 runs every fourth test from the second, so shards can run side by side
