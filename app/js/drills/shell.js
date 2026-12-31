@@ -195,7 +195,7 @@ export function useEnter(fn, active) {
 
 // A drill that ended: how it went, what it earned, and the level bar moving
 // from where it was to where it is now.
-export function Summary({ right, total, xp, best, skillId, children }) {
+export function Summary({ right, total, xp, best, skillId, none, children }) {
   const s = skillId ? model.skill(skillId) : null;
   const perfect = right === total && total > 0;
   const good = right >= total * 0.6;
@@ -209,12 +209,12 @@ export function Summary({ right, total, xp, best, skillId, children }) {
   return html`
     <div class="center sum">
       <${Shield} mood=${perfect ? 'happy' : good ? 'calm' : 'side'} />
-      <div class="big">${!total ? 'Skipped for now' : perfect ? 'Clean round' : good ? 'Solid round' : 'That one bit back'}</div>
+      <div class="big">${none ? none[0] : !total ? 'Skipped for now' : perfect ? 'Clean round' : good ? 'Solid round' : 'That one bit back'}</div>
       ${total ? html`<div class="sum-row">
         <div class="stat"><div class="v">${right}<small> of ${total}</small></div><div class="k">right</div></div>
         ${xp ? html`<div class="stat gold"><div class="v">+${n}</div><div class="k">xp</div></div>` : null}
         ${s ? html`<div class="stat"><div class="v">${levelOf(s)}</div><div class="k">level</div></div>` : null}
-      </div>` : html`<div class="prompt">Nothing was scored. It will come round again.</div>`}
+      </div>` : html`<div class="prompt">${none ? none[1] : 'Nothing was scored. It will come round again.'}</div>`}
       ${s && total ? html`<div class="lvbar"><div class="meter tone"><i style=${{ width: Math.max(4, levelProgress(s) * 100) + '%' }}></i></div><span>${Math.round(levelProgress(s) * 100)}% of the way to level ${levelOf(s) + 1}</span></div>` : null}
       ${total && !good && !perfect ? html`<div class="prompt">The next one will be a little easier.</div>` : null}
       ${best ? html`<div class="pill hot"><${I.bolt} />${best}</div>` : null}

@@ -457,16 +457,31 @@ export function markDrillDone(kind, gameId, skipped = false, again = false) {
 
 const CHUNK = 120;
 
-export function facts() {
+function everyFact() {
   const out = [];
-  const st = {};
-  for (const [, doc] of store.list('srsState')) Object.assign(st, doc.st || {});
+  const st = {}, cut = {};
+  for (const [, doc] of store.list('srsState')) { Object.assign(st, doc.st || {}); Object.assign(cut, doc.cut || {}); }
   for (const [chunk, doc] of store.list('srsFacts')) {
-    for (const [id, f] of Object.entries(doc.facts || {})) out.push({ id, chunk, ...f, srs: st[id] || fsrs.newCard() });
+    for (const [id, f] of Object.entries(doc.facts || {})) out.push({ id, chunk, ...f, srs: st[id] || fsrs.newCard(), cut: cut[id] > 0 ? cut[id] : 0 });
   }
   return out;
 }
-export function factCount() { let n = 0; for (const [, doc] of store.list('srsFacts')) n += Object.keys(doc.facts || {}).length; return n; }
+export const facts = () => everyFact().filter((f) => !f.cut);
+export const factCount = () => facts().length;
+
+// A deleted fact is marked, not erased: it can be put back, and importing the
+// same export again does not bring it back. The mark is when it was deleted, or
+// minus when it was put back, so two devices agree on the later of the two.
+export const deletedFacts = () => everyFact().filter((f) => f.cut).sort((a, b) => b.cut - a.cut);
+function markCut(fact, on) {
+  const path = 'srsState/' + fact.chunk;
+  const doc = store.get(path) || { st: {} };
+  // Always later than the mark it replaces, even within a millisecond.
+  const at = Math.max(Date.now(), Math.abs(doc.cut?.[fact.id] || 0) + 1);
+  store.set(path, { ...doc, cut: { ...doc.cut, [fact.id]: on ? at : -at } });
+}
+export const deleteFact = (fact) => markCut(fact, true);
+export const restoreFact = (fact) => markCut(fact, false);
 
 // A subject is the first part of a deck name: 'History › Rome' is in History.
 // A paused one stops coming up; its facts and their schedule stay as they are.
@@ -516,7 +531,7 @@ export function reviewFact(fact, rating, now = Date.now()) {
   const next = fsrs.review(fact.srs, rating, now);
   const path = 'srsState/' + fact.chunk;
   const doc = store.get(path) || { st: {} };
-  store.set(path, { st: { ...doc.st, [fact.id]: next } });
+  store.set(path, { ...doc, st: { ...doc.st, [fact.id]: next } });
   if (!fact.srs.reps) bumpDay({ srsNew: 1 });
   const p = progress();
   const before = skill('srs');
@@ -532,9 +547,10 @@ export function reviewFact(fact, rating, now = Date.now()) {
 // Imports facts (from RemNote or pasted text). Existing ids keep their
 // schedule, so importing the same export twice changes nothing.
 export function importFacts(cards) {
-  const have = new Set(facts().map((f) => f.id));
+  const known = everyFact();
+  const have = new Set(known.map((f) => f.id));
   const text = (c) => `${String(c.f ?? c.front ?? '').trim().toLowerCase()}\u0001${String(c.b ?? c.back ?? '').trim().toLowerCase()}`;
-  const haveText = new Set(facts().map(text));
+  const haveText = new Set(known.map(text));
   const fresh = cards.filter((c) => { const t = text(c); if (have.has(c.id) || haveText.has(t)) return false; have.add(c.id); haveText.add(t); return true; });
   let chunks = store.list('srsFacts').map(([id, doc]) => ({ id, n: Object.keys(doc.facts || {}).length }));
   let i = 0;
@@ -550,7 +566,7 @@ export function importFacts(cards) {
       if (c.srs && c.srs.reps) s2[c.id] = c.srs;
     }
     store.set('srsFacts/' + target.id, { facts: f2 });
-    store.set('srsState/' + target.id, { st: s2 });
+    store.set('srsState/' + target.id, { ...sdoc, st: s2 });
     target.n += take.length;
     i += take.length;
   }

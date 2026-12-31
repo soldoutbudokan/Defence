@@ -421,7 +421,7 @@ export function Deck({ onToast, onStreak, paused, keep, goto }) {
               <div class="paper">
                 ${s.type === 'feed'
                   ? html`<${s.card.post ? PostCard : FeedCard} card=${s.card} look=${(s.past ? pastLooks : looks)?.get(s.card.id)} mark=${s.past ? model.ratings().find((r) => r.id === s.card.id)?.r : null} onBack=${older ? goBack : null} onRate=${(r) => commit(r)} onOpen=${() => { g.opened = { ...(g.opened || {}), [s.card.id]: 1 }; model.noteOpened(); }} />`
-                  : html`<${DRILLS[s.type]} slot=${s} active=${i === 0 && !paused} next=${() => commit('skip', 0, true)} skip=${() => commit('skip')} />`}
+                  : html`<${DRILLS[s.type]} slot=${s} active=${i === 0 && !paused} next=${() => commit('skip', 0, true)} skip=${() => commit('skip')} onToast=${onToast} />`}
               </div>
             </div>`)}
         ${!atEnd && !under && html`<div class="slot under" key="end-peek" style=${{ zIndex: 1 }}><div class="paper blank"><${Shield} still /></div></div>`}

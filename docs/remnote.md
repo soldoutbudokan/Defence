@@ -50,6 +50,13 @@ A subject is the first part of a deck name, before the first ` › `. **Pause** 
 the list of facts keeps its facts out of every round on every device, with their schedule
 kept for **Resume**. The paused names are in the profile, as `srs.paused`.
 
+## Deleting a fact
+
+**Delete** is on the fact itself, in a round and in the list of facts. A deleted fact never comes
+up again on any device, and importing the same export again does not bring it back. It is
+marked, not erased: `cut` in `app/srsState.json` holds the time for each deleted id (minus the
+time once restored), and **Deleted** at the end of the list of facts puts one back.
+
 ## Equations
 
 A fact is `{f, b, k, c}`: front, back, kind and deck, all plain text. A fact with equations

@@ -763,6 +763,43 @@ test('pausing a subject takes its facts out of the rounds, survives the deck swi
   assert.deepEqual(errors, []);
 });
 
+test('a fact deleted in a round makes way for the next, undo puts it back, and it stays gone after a reload', async (b) => {
+  const { page, errors } = await H.open(b, { seed: { 'state/profile': { ...plain, srs: { on: true } }, ...twoFacts }, clock: T0 });
+  const q = () => page.locator('.fact .q').textContent();
+  await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.locator('.train-tile.wide').click();
+  assert.match(await q(), /Alpha/);
+  await page.getByRole('button', { name: /Show answer/ }).click();
+  await page.getByRole('button', { name: 'Delete this fact' }).click();
+  assert.match(await q(), /Zeta/); assert.equal(await page.locator('.grades').count(), 0, 'the next answer is not given away');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  assert.match(await q(), /Alpha/); assert.equal(await page.locator('.steps i').count(), 2);
+  await page.getByRole('button', { name: 'Delete this fact' }).click(); await page.getByRole('button', { name: 'Delete this fact' }).click();
+  assert.match(await page.locator('.sum').textContent(), /Nothing left here/);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  assert.match(await q(), /Zeta/, 'even the last one comes back');
+  await page.waitForTimeout(700); await page.reload();
+  await page.locator('.tab:visible', { hasText: 'Train' }).click();
+  assert.match(await page.locator('.train-tile.wide').textContent(), /1 fact due.*1 stored/);
+  assert.deepEqual(errors, []);
+});
+
+test('a fact can be deleted from the list, with undo, and restored later', async (b) => {
+  const { page, errors } = await H.open(b, { seed: { 'state/profile': { ...plain, srs: { on: true } }, ...twoFacts }, clock: T0 });
+  await page.locator('.tab:visible', { hasText: 'Train' }).click(); await page.getByRole('button', { name: 'See all 2 facts' }).click();
+  await page.locator('.facts-find').fill('alpha'); await page.locator('.fact-row button').first().click();
+  const del = page.getByRole('button', { name: 'Delete: Alpha question' });
+  await del.click(); assert.equal(await page.locator('.fact-row').count(), 0);
+  await page.getByRole('button', { name: 'Undo' }).click(); assert.equal(await page.locator('.fact-row').count(), 1);
+  if (!(await del.count())) await page.locator('.fact-row button').first().click();
+  await del.click(); await page.locator('.facts-find').fill('');
+  assert.match(await page.locator('.view .sub').textContent(), /^1 stored/);
+  await page.locator('.deck-head', { hasText: 'Deleted' }).click();
+  await page.getByRole('button', { name: 'Restore: Alpha question' }).click();
+  assert.match(await page.locator('.view .sub').textContent(), /^2 stored/);
+  assert.equal(await page.locator('.deck-head', { hasText: 'Deleted' }).count(), 0);
+  assert.deepEqual(errors, []);
+});
+
 const mathFact = { 'srsFacts/c000': { facts: { a: { f: 'State the area rule: A = πr²', b: 'A = πr², if r > 0.\n\nCosts $5, not $10.', fx: 'State the area rule: \\(A=\\pi r^2\\)', bx: '\\[A=\\pi r^2,\\]if \\(r>0\\).\n\nCosts $5, not $10.', k: 'basic', c: 'Shapes' } }, _u: 1 }, 'srsState/c000': { st: {}, _u: 1 } };
 
 test('equations are typeset in the round and in the list, found by their plain text, and copied as LaTeX', async (b) => {
