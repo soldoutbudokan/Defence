@@ -16,7 +16,7 @@ import { Seg } from './controls.js';
 import { RikkenTable } from './rikken.js';
 import { FactsView } from './facts.js';
 
-export function TrainView({ paused }) {
+export function TrainView({ paused, onToast }) {
   useStore();
   const [session, setSession] = useState(null);
   const [round, setRound] = useState(0);
@@ -24,7 +24,7 @@ export function TrainView({ paused }) {
   const [browse, setBrowse] = useState(false);
   const p = model.profile();
 
-  if (browse) return html`<${FactsView} from="Train" onBack=${() => setBrowse(false)} />`;
+  if (browse) return html`<${FactsView} from="Train" onToast=${onToast} onBack=${() => setBrowse(false)} />`;
 
   if (session?.type === 'rikken') return html`
     <div class="session" key="rikken">
@@ -38,7 +38,7 @@ export function TrainView({ paused }) {
     return html`
       <div class="session" key="session">
         <div class="bar"><button class="icon-btn" aria-label="Done" onClick=${() => setSession(null)}><${I.x} /></button><span style="flex:1"></span><span class="note">Round ${round + 1} of 3</span></div>
-        <div class="paper"><${C} key=${round} active=${!paused} next=${() => setSession(null)} more=${last ? null : () => setRound(round + 1)}
+        <div class="paper"><${C} key=${round} active=${!paused} onToast=${onToast} next=${() => setSession(null)} more=${last ? null : () => setRound(round + 1)}
           note=${last ? 'That’s three in a row. Spaced practice beats a long sitting, so come back later.' : ''} ...${session.props} /></div>
       </div>`;
   }

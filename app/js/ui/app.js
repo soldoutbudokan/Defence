@@ -213,10 +213,10 @@ export function App() {
       <main class="main">
         ${tab !== 'settings' && html`<${ConnectStrip} goto=${setTab} />`}
         ${tab === 'deck' && html`<${Deck} key=${deckKey} keep=${deckKeep} onToast=${showToast} onStreak=${onStreak} paused=${locked} goto=${setTab} />`}
-        ${tab === 'train' && html`<${TrainView} paused=${locked} />`}
+        ${tab === 'train' && html`<${TrainView} paused=${locked} onToast=${showToast} />`}
         ${tab === 'cricket' && html`<${CricketView} paused=${locked} lock=${lock} day=${d} limits=${p.limits} />`}
         ${tab === 'score' && html`<${ScoreView} />`}
-        ${tab === 'settings' && html`<${SettingsView} />`}
+        ${tab === 'settings' && html`<${SettingsView} onToast=${showToast} />`}
       </main>
       <aside class="aside"><${Aside} lock=${lock} day=${d} st=${st} due=${due} /></aside>
       <nav class="tabs" aria-label="Sections">${nav()}</nav>

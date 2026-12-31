@@ -204,12 +204,14 @@ export function mergeProgress(a, b) {
   const streak = (s1.last || '') > (s2.last || '') || ((s1.last || '') === (s2.last || '') && (s1.n || 0) > (s2.n || 0)) ? s1 : s2;
   return { ...old, ...cur, skills, streak: { ...streak, best: Math.max(s1.best || 0, s2.best || 0) }, xp: Math.max(old.xp || 0, cur.xp || 0) };
 }
-// Review schedules: per fact, the later review wins.
+// Review schedules: per fact, the later review wins, and the later of deleting it and putting it back.
 export function mergeSrs(a, b) {
   const [old, cur] = (a._u || 0) >= (b._u || 0) ? [b, a] : [a, b];
   const st = { ...(old.st || {}) };
   for (const [k, v] of Object.entries(cur.st || {})) if (!st[k] || (v.last || 0) >= (st[k].last || 0)) st[k] = v;
-  return { ...old, ...cur, st };
+  const cut = { ...(old.cut || {}) };
+  for (const [k, v] of Object.entries(cur.cut || {})) if (Math.abs(v) >= Math.abs(cut[k] || 0)) cut[k] = v;
+  return { ...old, ...cur, st, ...(old.cut || cur.cut ? { cut } : {}) };
 }
 
 // Key order must not matter: a copy that has been through another device is

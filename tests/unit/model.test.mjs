@@ -362,6 +362,33 @@ test('a paused subject stops coming up, keeps its schedule, and returns when res
   assert.deepEqual(ids(), ['n', 'o', 'r']);
 });
 
+test('a deleted fact is gone everywhere, stays gone through a re-import, and can be put back with its schedule', () => {
+  reset(); model.deleteAllFacts();
+  const cards = [{ id: 'x1', front: 'a', back: 'b', kind: 'basic' }, { id: 'x2', front: 'c', back: 'd', kind: 'basic' }];
+  model.importFacts(cards);
+  const get = (id) => model.facts().find((f) => f.id === id);
+  model.reviewFact(get('x1'), 3);
+  const srs = get('x1').srs;
+  model.deleteFact(get('x1'));
+  assert.deepEqual(model.facts().map((f) => f.id), ['x2']);
+  assert.equal(model.factCount(), 1);
+  assert.deepEqual(model.deletedFacts().map((f) => f.id), ['x1']);
+  model.reviewFact(get('x2'), 3);
+  assert.equal(model.importFacts([...cards, { id: 'other', front: 'A', back: 'B', kind: 'basic' }, { id: 'x3', front: 'e', back: 'f', kind: 'basic' }]).added, 1, 'only the one never seen');
+  assert.equal(get('x1'), undefined, 'neither a review nor an import undoes it');
+  model.restoreFact(model.deletedFacts()[0]);
+  assert.deepEqual(get('x1').srs, srs);
+  assert.equal(model.deletedFacts().length, 0);
+  model.deleteAllFacts();
+});
+
+test('deleting on one device and reviewing on another both hold; the later of delete and restore wins', () => {
+  const s = { last: 5, reps: 1 };
+  const phone = { st: {}, cut: { a: 100, b: 100 }, _u: 1 }, laptop = { st: { a: s }, cut: { b: -200 }, _u: 2 };
+  for (const m of [store.mergeSrs(phone, laptop), store.mergeSrs(laptop, phone)]) { assert.deepEqual(m.cut, { a: 100, b: -200 }); assert.deepEqual(m.st, { a: s }); }
+  assert.equal('cut' in store.mergeSrs({ st: {}, _u: 1 }, { st: {}, _u: 2 }), false);
+});
+
 test('the account list takes as many as one read gets through, and the two agree', async () => {
   const { MAX_ACCOUNTS, validHandles } = await import('../../pipeline/x/assemble.mjs');
   assert.equal(model.MAX_ACCOUNTS, MAX_ACCOUNTS);

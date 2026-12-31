@@ -7,7 +7,7 @@ import { FactsView } from './facts.js';
 import { ReaderStatus } from './digest.js';
 import { AccountEditor, TopicPicker, LimitsEditor, FrenchLevel, CountLevel, ImportFacts, Switch, Seg } from './controls.js';
 
-export function SettingsView() {
+export function SettingsView({ onToast }) {
   useStore();
   const p = model.profile();
   const [confirm, setConfirm] = useState('');
@@ -17,7 +17,7 @@ export function SettingsView() {
     : sync.mode === 'claude-offline' ? 'Not connected to your private store, so nothing syncs and the feed can’t refresh. Open this from claude.ai while signed in.'
       : sync.mode === 'github' ? (sync.sync === 'ok' ? 'Saved to your private repository and synced across your devices.' : sync.sync === 'error' ? `Not syncing: ${sync.error} Changes are kept on this device.` : sync.sync === 'offline' ? 'Offline. Changes are kept on this device and sent when it is back.' : 'Checking your private repository…')
       : 'Everything is saved in this browser only, and there is no feed until you connect it.';
-  if (browse) return html`<${FactsView} from="Settings" onBack=${() => setBrowse(false)} />`;
+  if (browse) return html`<${FactsView} from="Settings" onToast=${onToast} onBack=${() => setBrowse(false)} />`;
   return html`
     <div class="view" key="settings"><div class="col">
       <h1>Settings</h1>
