@@ -8,7 +8,7 @@ this part. Everything else in Defence keeps running in the cloud.
 ## What it does
 
 - At most twice in 22 hours, whenever the browser happens to be open, it opens one tab
-  in the background, reads about 250 posts of X's home page, then every post and
+  in the background, reads about 250 posts of X's home page (half from For you, half from Following), then every post and
   reply of each account back to its last read (30 hours the first time), opens its threads
   and what its replies answer, and closes the tab. Allow twenty to forty minutes for nine
   accounts. You can keep using the browser, and closing the tab stops the read.

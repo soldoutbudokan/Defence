@@ -1,6 +1,6 @@
 // Runs on X pages, only while a read is under way, and does nothing unless this is the tab the
 // reader opened. Passes on what the page loaded: the posts written into the HTML and the posts
-// fetched afterwards. Clicks nothing, types nothing.
+// fetched afterwards. The one thing it clicks is a home page tab, For you or Following. Types nothing.
 (() => {
   const api = globalThis.browser || globalThis.chrome;
   if (window.top !== window || !api?.runtime?.id) return;
@@ -26,6 +26,19 @@
     reply({ hidden: document.hidden, height: document.documentElement.scrollHeight, y: Math.round(window.scrollY), shown: document.querySelectorAll('article').length });
     window.scrollTo(0, document.documentElement.scrollHeight);
     for (const t of [document, window]) t.dispatchEvent(new Event('scroll'));
+  });
+  // The home page's own two tabs, by name where X is in English and by place otherwise. A tab that is
+  // already open is left alone: clicking Following again opens a menu.
+  const NAMES = { foryou: /^for you\b/i, following: /^following\b/i };
+  api.runtime.onMessage.addListener((m, sender, reply) => {
+    if (!mine || m?.type !== 'home-tab' || !NAMES[m.tab]) return;
+    const list = [...document.querySelectorAll('[role="tablist"]')].map((l) => [...l.querySelectorAll('[role="tab"]')]).find((l) => l.length >= 2) || [];
+    const at = (tab) => { const k = list.findIndex((t) => NAMES[tab].test(t.textContent.trim())); return k >= 0 ? k : tab === 'foryou' ? 0 : 1; };
+    const open = (t) => t && (t.getAttribute('aria-selected') === 'true' || t.dataset.state === 'active');
+    const was = Object.keys(NAMES).find((tab) => open(list[at(tab)])) || null;
+    const el = list[at(m.tab)];
+    if (el && !open(el)) (el.querySelector('a, button') || el).click();
+    reply({ found: !!el, was, tabs: list.length });
   });
   const settled = () => setTimeout(() => {
     document.querySelectorAll('script').forEach(script);

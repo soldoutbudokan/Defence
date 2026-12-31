@@ -17,7 +17,10 @@ export const SINCE_HOURS = 30;
 export const MAX_BACK_HOURS = 30 * 24;
 export const HOME_POSTS = 250;
 // One visit to the home page seldom shows that many, and each visit shows others: come back between accounts.
-const HOME_VISITS = 8;
+const HOME_VISITS = 4; // for each tab
+/** The two tabs of X's home page. Every read takes an equal share from each. */
+export const TABS = ['foryou', 'following'];
+const PER_TAB = HOME_POSTS / TABS.length;
 const WORTH_ANOTHER = 8;
 // A page is asked for older posts until it reaches the last read or stops giving any; these only guard against a loop.
 const MAX_ASKS = { home: 40, posts: 60, replies: 80 };
@@ -114,7 +117,7 @@ export async function save(gh, scan, now = Date.now()) {
 
 /** The pages of a read, before any thread is chosen. */
 export function plan(handles) {
-  const steps = [{ kind: 'home', url: 'https://x.com/home' }];
+  const steps = TABS.map((tab) => ({ kind: 'home', tab, url: 'https://x.com/home' }));
   for (const handle of handles) steps.push({ kind: 'posts', handle, url: `https://x.com/${handle}` }, { kind: 'replies', handle, url: `https://x.com/${handle}/with_replies` });
   return steps;
 }
@@ -122,12 +125,16 @@ export function plan(handles) {
 /** New accounts first, then those read longest ago, so a read cut short never misses the same ones twice. */
 export const longestUnread = (handles, last) => [...handles].sort((a, b) => (last[a] || 0) - (last[b] || 0));
 
+const GRAPHQL_NAME = /\/graphql\/[^/]+\/(\w+)/;
+
 /** What one page showed: its posts, and the reason to stop if there is one. */
 export function readPage(messages, kind) { return collector(kind).add(messages); }
 /** The same for a page that is still loading: each message is read once. */
 export function collector(kind) {
   const byId = new Map(); let stop = null; let session = false; let settled = false;
-  const take = (json) => { for (const p of parseTimeline(json)) if (!byId.has(p.id)) byId.set(p.id, p); };
+  // Which home tab a response belongs to is read from the response, not assumed from what was clicked.
+  const feedOf = (json, url) => (kind !== 'home' ? null : /Latest|Following/.test(url) || json?.data?.home?.home_latest_timeline ? 'following' : url ? 'foryou' : null);
+  const take = (json, url = '') => { const feed = feedOf(json, url); for (const p of parseTimeline(json)) { const id = kind === 'home' ? `${feed}/${p.id}` : p.id; if (!byId.has(id)) byId.set(id, feed ? { ...p, feed } : p); } };
   const answer = (status) => { if (status === 429) stop = stop || 'rate-limited'; else if (status === 403) stop = stop || 'blocked'; else if (status === 401) stop = stop || 'auth'; };
   const add = (messages) => { for (const m of messages) {
     if (isAuthWall(m.page)) stop = stop || 'auth';
@@ -135,7 +142,7 @@ export function collector(kind) {
     else if (m.kind === 'fetched') {
       if (!(kind === 'home' ? HOME_RE : GRAPHQL_RE).test(m.url)) continue;
       if (m.status !== 200) { answer(m.status); continue; }
-      try { take(JSON.parse(m.text)); } catch { /* not a whole response */ }
+      try { take(JSON.parse(m.text), GRAPHQL_NAME.exec(m.url)?.[1] || 'Home'); } catch { /* not a whole response */ }
     } else if (m.kind === 'settled') {
       settled = true; session = session || m.session === true; answer(m.status);
       if (m.prompt === true) stop = stop || 'auth';
@@ -145,19 +152,35 @@ export function collector(kind) {
   return { add };
 }
 
+const homeKey = (tab) => `home:${tab}`;
+/** Both tabs' posts, an equal share each; what one tab lacks the other may fill. A post in both counts once, as Following. */
+export function bothTabs(posts, max = HOME_POSTS) {
+  const [forYou, following] = TABS.map((tab) => (posts[homeKey(tab)] || []).map((p) => ({ ...p, feed: tab })));
+  const theirs = new Set(following.map((p) => p.id)); const rest = forYou.filter((p) => !theirs.has(p.id));
+  const half = Math.ceil(max / 2); const a = Math.min(following.length, Math.max(half, max - rest.length));
+  return [...following.slice(0, a), ...rest.slice(0, max - a)];
+}
+
 /** Adds one page's result to the read, and the account's threads worth opening once both its pages are in. */
 export function absorb(run, step, page, now) {
   const next = { ...run, i: run.i + 1, session: run.session || page.session, posts: { ...run.posts } };
-  const key = step.kind === 'home' ? '' : step.handle;
-  const have = new Map((next.posts[key] || []).map((p) => [p.id, p]));
-  for (const p of page.posts) if (!have.has(p.id)) have.set(p.id, p);
-  next.posts[key] = [...have.values()];
+  const home = step.kind === 'home';
+  const key = home ? homeKey(step.tab) : step.handle;
+  // A page opens on whichever tab was used last, so a home page can bring posts from both.
+  for (const k of home ? TABS.map(homeKey) : [key]) {
+    const had = new Map((next.posts[k] || []).map((p) => [p.id, p]));
+    for (const p of page.posts) if ((!home || homeKey(p.feed || page.opened || 'foryou') === k) && !had.has(p.id)) had.set(p.id, p);
+    next.posts[k] = [...had.values()];
+  }
+  const have = next.posts[key];
   if (page.stop) { next.stop = page.stop; return next; }
   if (step.kind === 'home') {
-    next.homeVisits = (run.homeVisits || 0) + 1;
-    const fresh = have.size - (run.posts[key] || []).length;
-    if (have.size < HOME_POSTS && next.homeVisits < HOME_VISITS && fresh >= WORTH_ANOTHER) {
-      const at = Math.min(run.steps.length, run.i + 3);
+    const visits = ((run.homeVisits || {})[step.tab] || 0) + 1;
+    next.homeVisits = { ...run.homeVisits, [step.tab]: visits };
+    const fresh = have.length - (run.posts[key] || []).length;
+    if (have.length < PER_TAB && visits < HOME_VISITS && fresh >= WORTH_ANOTHER) {
+      const then = run.steps.findIndex((s, k) => k > run.i && s.kind === 'replies');
+      const at = then < 0 ? run.steps.length : then + 1;
       next.steps = [...run.steps.slice(0, at), { ...step }, ...run.steps.slice(at)];
     }
   }
@@ -192,8 +215,9 @@ export function finish(run, now) {
   });
   const read = accounts.filter((a) => a.ok).length;
   const status = run.stop && run.stop !== 'closed' ? run.stop : read === accounts.length ? 'ok' : read ? 'partial' : 'error';
-  const home = recentPosts(run.posts[''] || [], now - SINCE_HOURS * HOUR).filter((p) => !mine.has(lower(p.author))).slice(0, HOME_POSTS);
-  return { v: 2, scannedAt: run.startedAt, status, auth: status === 'auth' ? 'logged-out' : run.session ? 'ok' : 'unknown', source: 'browser', ...(run.about ? { reader: { ...run.about, homeVisits: run.homeVisits || 0 } } : {}), home: { ok: home.length > 0, posts: home }, accounts };
+  const fresh = Object.fromEntries(TABS.map((tab) => [homeKey(tab), recentPosts(run.posts[homeKey(tab)] || [], now - SINCE_HOURS * HOUR).filter((p) => !mine.has(lower(p.author)))]));
+  const home = bothTabs(fresh); const tabs = Object.fromEntries(TABS.map((tab) => [tab, (run.posts[homeKey(tab)] || []).length]));
+  return { v: 2, scannedAt: run.startedAt, status, auth: status === 'auth' ? 'logged-out' : run.session ? 'ok' : 'unknown', source: 'browser', ...(run.about ? { reader: { ...run.about, homeVisits: run.homeVisits || {} } } : {}), home: { ok: home.length > 0, tabs, posts: home }, accounts };
 }
 
 // ───────────── the key, kept where X's pages cannot reach ─────────────
@@ -244,17 +268,28 @@ export function createReader(api, { now = Date.now, random = Math.random, wait =
       page = read();
       if (page.stop || (page.settled && page.posts.length)) break;
     } while (now() - t0 < (page.settled ? 20000 : 35000) * pace);
+    // The home page opens on the tab used last. Turn to the one wanted, and wait for its posts.
+    let opened = null; const ofTab = () => page.posts.filter((p) => (p.feed || opened || 'foryou') === step.tab).length;
+    if (step.kind === 'home' && !page.stop) {
+      let r = null;
+      for (let k = 0; k < 8 && !r?.found; k++) { if (k) await pause(1000); try { r = await api.tabs.sendMessage(id, { type: 'home-tab', tab: step.tab }); } catch { break; } }
+      opened = r?.was || null;
+      homeSeen.push({ tab: step.tab, ...r });
+      for (const t1 = now(); r?.found && !page.stop && !ofTab() && now() - t1 < 20000 * pace;) { await pause(1000); page = read(); }
+      // Without the tab there is nothing more to ask for here: scrolling would only bring the other tab's posts.
+      if (!ofTab()) { await pause(1500); return { ...read(), opened }; }
+    }
     // One screen of posts is not always enough to get back to the last read: ask for more, unhurriedly.
-    const enough = () => (step.kind === 'home' ? page.posts.length >= HOME_POSTS : reachesBack(page.posts, step.handle, since));
+    const enough = () => (step.kind === 'home' ? ofTab() >= PER_TAB : reachesBack(page.posts, step.handle, since));
     for (let k = 0, dry = 0; MAX_ASKS[step.kind] && !page.stop && page.posts.length && k < MAX_ASKS[step.kind] && dry < 3 && !enough(); k++) {
-      const n = page.posts.length;
-      try { const seen = await api.tabs.sendMessage(id, { type: 'older' }); if (step.kind === 'home') homeSeen.push({ ...seen, posts: n }); } catch { break; }
+      const n = step.kind === 'home' ? ofTab() : page.posts.length;
+      try { const seen = await api.tabs.sendMessage(id, { type: 'older' }); if (step.kind === 'home') homeSeen.push({ tab: step.tab, ...seen, posts: n }); } catch { break; }
       await pause(3000 + random() * 2000);
       page = read();
-      dry = page.posts.length === n ? dry + 1 : 0;
+      dry = (step.kind === 'home' ? ofTab() : page.posts.length) === n ? dry + 1 : 0;
     }
     await pause(1500);
-    return read();
+    return { ...read(), opened };
   }
 
   async function drive() {
@@ -290,7 +325,7 @@ export function createReader(api, { now = Date.now, random = Math.random, wait =
       const gaps = scan.accounts.filter((a) => a.gap).length;
       const read = scan.accounts.filter((a) => a.ok).length;
       const posts = scan.accounts.reduce((n, a) => n + a.posts.length, 0);
-      const count = `Read ${read} of ${scan.accounts.length} accounts: ${posts} new or recent posts, and ${scan.home.posts.length} from your X home page.${gaps ? ` ${gaps} posted so much that some older posts may be missing.` : ''}`;
+      const count = `Read ${read} of ${scan.accounts.length} accounts: ${posts} new or recent posts, and ${scan.home.posts.length} from your X home page (${TABS.map((t) => `${scan.home.posts.filter((p) => p.feed === t).length} ${t === 'following' ? 'Following' : 'For you'}`).join(', ')}).${gaps ? ` ${gaps} posted so much that some older posts may be missing.` : ''}`;
       const why = { auth: 'X asked for a login. Sign in to X in this browser, then try again.', blocked: 'X refused a page (403), so the reader stopped.', 'rate-limited': 'X asked it to slow down, so the reader stopped early.', closed: 'The reader’s tab was closed, so it stopped early.' }[run.stop];
       await say([why, read || !why ? count : ''].filter(Boolean).join(' '), why || !read ? 'warn' : 'ok');
     } catch (e) {

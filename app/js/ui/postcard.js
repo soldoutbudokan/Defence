@@ -31,7 +31,7 @@ export function PostCard({ card, look, onRate, onOpen, onBack, mark }) {
         <div class="pic"><${Art} kind=${d.art} seed=${d.seed} /></div>
         <div class="by">
           <span class="who"><i>${(card.author[0] || '?').toUpperCase()}</i><span><b>${card.authorName || card.author}</b><small>@${card.author} · ${ago(card.publishedAt, Date.now())}</small></span></span>
-          <span class="topic">${card.account ? (card.parts ? `Thread of ${card.parts}` : KIND[card.kind] || 'Post') : 'From your X home'}</span>
+          <span class="topic">${card.account ? (card.parts ? `Thread of ${card.parts}` : KIND[card.kind] || 'Post') : card.feed === 'following' ? 'X, Following' : card.feed === 'foryou' ? 'X, For you' : 'From your X home'}</span>
         </div>
       </div>
       <div class="feed-scroll" data-scroll ref=${sc}>

@@ -42,7 +42,7 @@ export function applyPicks(picks, scan, accounts = [], limits = START) {
     const doc = why ? null : entry([p], { capturedAt: scan.scannedAt, kind: p.retweetedBy ? 'post' : undefined });
     if (!doc) { dropped.push({ id: id.slice(0, 25), why: why || 'empty' }); continue; }
     have.add(id);
-    ops.push({ op: 'set', path: `home/x${id}`, data: { ...doc, score: Math.min(1, Number(x.score)), about: ABOUT.includes(x.about) ? x.about : 'other', tone: TONES.includes(x.tone) ? x.tone : 'other' } });
+    ops.push({ op: 'set', path: `home/x${id}`, data: { ...doc, ...(p.feed ? { feed: p.feed === 'following' ? 'following' : 'foryou' } : {}), score: Math.min(1, Number(x.score)), about: ABOUT.includes(x.about) ? x.about : 'other', tone: TONES.includes(x.tone) ? x.tone : 'other' } });
   }
   return { ops, dropped };
 }
@@ -54,7 +54,7 @@ export function main(argv = process.argv.slice(2)) {
     if (!['list', 'apply'].includes(cmd) || !a.scan || !a.brief) throw new Error('usage: home.mjs list|apply --scan latest.json --brief brief.json [--picks picks.json]');
     const scan = readJson(a.scan, 'scan'); const brief = readJson(a.brief, 'brief'); const accounts = brief.accounts || []; const limits = brief.openness?.home || START;
     if (cmd === 'list') {
-      const posts = homePosts(scan, accounts, limits).map((p) => ({ id: p.id, author: p.author, name: p.authorName, text: p.text, ...(p.quoted ? { quotes: { author: p.quoted.author, text: p.quoted.text } } : {}), links: p.urls || [], pictures: p.media || 0, likes: p.metrics?.likes || 0 }));
+      const posts = homePosts(scan, accounts, limits).map((p) => ({ id: p.id, tab: p.feed === 'following' ? 'Following' : 'For you', author: p.author, name: p.authorName, text: p.text, ...(p.quoted ? { quotes: { author: p.quoted.author, text: p.quoted.text } } : {}), links: p.urls || [], pictures: p.media || 0, likes: p.metrics?.likes || 0 }));
       process.stdout.write(JSON.stringify(posts, null, 1) + '\n');
       process.stderr.write(`home: ${posts.length} posts to choose from\n`);
     } else {

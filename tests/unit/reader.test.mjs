@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SHARED } from '../../tools/build-extension.mjs';
-import { createReader, absorb, finish, github, guessRepo, isDue, longestUnread, mayRead, nextAllowed, parseRepo, plan, reachesBack, readPage, save, sinceHours } from '../../extension/reader.js';
+import { createReader, absorb, bothTabs, finish, github, guessRepo, isDue, longestUnread, mayRead, nextAllowed, parseRepo, plan, reachesBack, readPage, save, sinceHours } from '../../extension/reader.js';
 import { fillLinks } from '../../pipeline/x/links.mjs';
 import { addPages } from '../../pipeline/pages.mjs';
 import { assembleAccount, missingContext } from '../../pipeline/x/assemble.mjs';
@@ -54,16 +54,18 @@ test('a page answers with a reason to stop, or none', () => {
 test('a read: home, two pages an account, then its threads; a partial one keeps what it has', () => {
   const handles = ['alice', 'bob'];
   let run = { startedAt: NOW, handles, steps: plan(handles), i: 0, posts: {}, back: { alice: 100, bob: 30 }, last: { alice: NOW - 99 * H } };
-  assert.equal(run.steps.length, 5);
+  assert.equal(run.steps.length, 6);
+  assert.deepEqual(run.steps.slice(0, 2).map((s) => s.tab), ['foryou', 'following'], 'both home tabs, every read');
   const page = (posts, stop = null) => ({ posts, stop, session: true, settled: true });
   run = absorb(run, run.steps[0], page([P('9', 'zed', 1), P('8', 'Alice', 1)]), NOW);
-  run = absorb(run, run.steps[1], page([P('1', 'alice', 90), P('5', 'alice', 200)]), NOW);
+  run = absorb(run, run.steps[1], page([]), NOW);
+  run = absorb(run, run.steps[2], page([P('1', 'alice', 90), P('5', 'alice', 200)]), NOW);
   const next = P('2', 'alice', 89, { isReply: true, inReplyToId: '1', inReplyToUser: 'alice', conversationId: '1' });
-  run = absorb(run, run.steps[2], page([P('1', 'alice', 90), next]), NOW);
-  assert.equal(run.steps[3].url, 'https://x.com/alice/status/1', 'a thread from before the last 30 hours is still opened when catching up');
+  run = absorb(run, run.steps[3], page([P('1', 'alice', 90), next]), NOW);
+  assert.equal(run.steps[4].url, 'https://x.com/alice/status/1', 'a thread from before the last 30 hours is still opened when catching up');
   assert.deepEqual(run.done, ['alice'], 'only a fully read account moves its last-read mark');
-  run = absorb(run, run.steps[3], page([]), NOW);
-  run = absorb(run, run.steps[4], page([], 'rate-limited'), NOW);
+  run = absorb(run, run.steps[4], page([]), NOW);
+  run = absorb(run, run.steps[5], page([], 'rate-limited'), NOW);
   const scan = finish(run, NOW);
   assert.deepEqual([scan.status, scan.auth, scan.source], ['rate-limited', 'ok', 'browser']);
   assert.deepEqual(scan.accounts.map((a) => [a.ok, a.posts.length, a.error]), [[true, 2, undefined], [false, 0, 'rate-limited']]);
@@ -119,9 +121,9 @@ test('replies: what they answer is found, chained back, or opened when missing',
   const by = Object.fromEntries(acc.posts.map((p) => [p.id, (p.context || []).map((c) => c.author)]));
   assert.deepEqual(by, { 3: ['zed', 'yan'], 4: [], 5: ['new'] });
   assert.deepEqual(missingContext(all, 'alice').map((p) => p.id), ['4']);
-  let run = { startedAt: NOW, handles: ['alice'], steps: plan(['alice']), i: 2, posts: {}, back: { alice: 30 }, last: {} };
-  run = absorb(run, run.steps[2], { posts: all, stop: null, session: true }, NOW);
-  assert.deepEqual(run.steps.slice(3).map((s) => [s.kind, s.url]), [['context', 'https://x.com/alice/status/4']]);
+  let run = { startedAt: NOW, handles: ['alice'], steps: plan(['alice']), i: 3, posts: {}, back: { alice: 30 }, last: {} };
+  run = absorb(run, run.steps[3], { posts: all, stop: null, session: true }, NOW);
+  assert.deepEqual(run.steps.slice(4).map((s) => [s.kind, s.url]), [['context', 'https://x.com/alice/status/4']]);
 });
 
 test('a computer that sleeps mid-read finishes every account when it wakes, and reads that page again', async () => {
@@ -131,14 +133,14 @@ test('a computer that sleeps mid-read finishes every account when it wakes, and 
   const api = { storage: { local: { get, set: async (o) => { Object.assign(kv, structuredClone(o)); } } }, runtime: { id: 'me', getPlatformInfo: async () => ({}) },
     scripting: { registerContentScripts: async () => {}, unregisterContentScripts: async () => {} }, declarativeNetRequest: { updateSessionRules: async () => {} }, alarms: { create() {}, clear() {} },
     tabs: { create: async () => ({ id: 7 }), get: async () => ({}), remove: async () => {}, sendMessage: async () => {},
-      update: async (id, { url }) => { visited.push(url.replace('https://x.com/', '')); if (visited.length === 3) naps = 1; reader.onMessage({ type: 'x-page', kind: 'settled', page: url, status: 200, session: true }, sender); } } };
+      update: async (id, { url }) => { visited.push(url.replace('https://x.com/', '')); if (visited.length === 4) naps = 1; reader.onMessage({ type: 'x-page', kind: 'settled', page: url, status: 200, session: true }, sender); } } };
   const gh = () => ({ check: async () => {}, shas: async () => ({}), text: async (p) => (p === 'app/state.json' ? JSON.stringify({ docs: { 'state/profile': { accounts: [{ handle: 'one' }, { handle: 'two' }, { handle: 'three' }] } } }) : null), put: async (p, x) => { saved[p] = JSON.parse(x); } });
   // Three hours pass during the third page: longer than a whole read may take awake.
   const wait = async (ms) => { t += naps ? 3 * 3600e3 : ms; naps = 0; };
   reader = createReader(api, { now: () => t, random: () => 0, wait, keys: { get: async () => ({ repo: 'a/b', key: 'k' }) }, gh });
   assert.equal(await reader.start(), 'started');
   for (let i = 0; i < 5000 && kv.reading !== null; i++) await new Promise((r) => setImmediate(r));
-  assert.deepEqual(visited, ['home', 'one', 'one/with_replies', 'one/with_replies', 'two', 'two/with_replies', 'three', 'three/with_replies']);
+  assert.deepEqual(visited, ['home', 'home', 'one', 'one/with_replies', 'one/with_replies', 'two', 'two/with_replies', 'three', 'three/with_replies']);
   assert.ok(saved['scans/latest.json'].accounts.every((a) => a.error !== 'not-reached'));
 });
 
@@ -146,13 +148,32 @@ test('the home page is visited again between accounts until there are enough pos
   const P = (from, n) => Array.from({ length: n }, (_, i) => ({ id: String(from + i), author: 'x', createdAt: 1.8e12, text: 'A post', urls: [] }));
   const go = (per) => {
     let run = { handles: ['a', 'b', 'c', 'd', 'e'], back: {}, steps: plan(['a', 'b', 'c', 'd', 'e']), i: 0, posts: {} }; const kinds = []; let n = 0;
-    while (run.i < run.steps.length) { const s = run.steps[run.i]; kinds.push(s.kind[0]); run = absorb(run, s, { posts: s.kind === 'home' ? P(per === 0 ? 1 : 1000 * n++, 55) : [], session: true }, 1.8e12); }
-    return [kinds.join(''), run.posts[''].length];
+    while (run.i < run.steps.length) { const s = run.steps[run.i]; kinds.push(s.kind[0]); run = absorb(run, s, { posts: s.kind === 'home' ? P(per === 0 ? 1 : 1000 * n++, 20).map((p) => ({ ...p, feed: s.tab })) : [], session: true }, 1.8e12); }
+    return [kinds.join(''), run.posts['home:foryou'].length, run.posts['home:following'].length];
   };
-  assert.deepEqual(go(55), ['hprhprhprhprhpr', 275], 'one account in between each time');
-  assert.deepEqual(go(0), ['hprhprprprpr', 55], 'the same posts again: no third visit');
+  assert.deepEqual(go(20), ['hhprhhprhhprhhprpr', 80, 80], 'one account in between each time, both tabs each time');
+  assert.deepEqual(go(0), ['hhprhhprprprpr', 20, 20], 'the same posts again: no third visit');
 });
 
 test('accounts read longest ago come first, and new ones before them', () => {
   assert.deepEqual(longestUnread(['a', 'b', 'c', 'new'], { a: 30, b: 10, c: 20 }), ['new', 'b', 'c', 'a']);
+});
+
+test('home posts are sorted into For you and Following by what X returned, not by what was clicked', () => {
+  const step = (tab) => ({ kind: 'home', tab }); const P = (id, feed) => ({ id: String(id), author: 'x', text: 'A post', urls: [], ...(feed ? { feed } : {}) });
+  const run = { handles: [], steps: [step('foryou'), step('following')], i: 0, posts: {} };
+  // The page opened on Following, although For you was wanted first.
+  const a = absorb(run, step('foryou'), { posts: [P(1, 'following'), P(2, 'foryou'), P(3)], opened: 'following' }, 1);
+  assert.deepEqual([a.posts['home:foryou'].map((p) => p.id), a.posts['home:following'].map((p) => p.id)], [['2'], ['1', '3']]);
+  // Following could not be opened: For you's posts are not passed off as its own.
+  const b = absorb(run, step('following'), { posts: [P(4, 'foryou'), P(5)], opened: null }, 1);
+  assert.deepEqual([b.posts['home:foryou'].length, b.posts['home:following'].length], [2, 0]);
+});
+
+test('both home tabs get an equal share, and one fills in for the other', () => {
+  const n = (k, from) => Array.from({ length: k }, (_, i) => ({ id: String(from + i) }));
+  const split = (y, f) => { const r = bothTabs({ 'home:foryou': n(y, 0), 'home:following': n(f, 1000) }, 100); return [r.filter((p) => p.feed === 'foryou').length, r.filter((p) => p.feed === 'following').length]; };
+  assert.deepEqual([split(90, 90), split(90, 20), split(10, 95), split(0, 0)], [[50, 50], [80, 20], [10, 90], [0, 0]]);
+  const same = bothTabs({ 'home:foryou': n(3, 0), 'home:following': n(3, 2) }, 100);
+  assert.deepEqual([same.length, same.find((p) => p.id === '2').feed], [5, 'following']);
 });
